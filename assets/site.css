@@ -85,7 +85,8 @@ li { margin: 0 0 6px; }
 
 /* the hero */
 .hero { text-align: center; padding: 26px 22px 22px; }
-.hero .tagline { font-size: 19px; color: #dcdce2; margin: 14px 0 20px; font-style: italic; }
+.hero .slogan { font-size: 24px; font-weight: 700; color: #fff; margin: 14px 0 0; letter-spacing: .02em; }
+.hero .tagline { font-size: 19px; color: #dcdce2; margin: 6px 0 20px; font-style: italic; }
 .screens { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; margin: 0 0 6px; }
 .screens figure { margin: 0; flex: 0 1 240px; }
 .screens img, .shot { display: block; width: 100%; max-width: 240px; image-rendering: pixelated; border-radius: 10px;
