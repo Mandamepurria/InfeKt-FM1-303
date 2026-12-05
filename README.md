@@ -81,6 +81,17 @@ Special thanks go to three sound designers. With their sound designs a synth lik
 - [Alan Marcero](https://alanmarcero.com/), sound designer and trance producer
 - [Sete](https://www.ownsound.space/setednb), sound designer
 
+## From the community
+
+Others have taken the synth further:
+
+- **Plug-in (VST3 / CLAP):** efthymik has released the synth as a plug-in for your DAW:
+  [InfeKt-FM1-plugin](https://github.com/efthymik/InfeKt-FM1-plugin)
+- **SMK-37 Elite:** Fenderberg has released a fork for the SMK-37 Elite:
+  [infekt-elite](https://fenderberg.github.io/infekt-elite/)
+
+These are independent community projects; for questions about them please ask their authors.
+
 ## Support
 
 Want to support this project? Want more synths? An SMK-37 port? → **https://ko-fi.com/j0kerpack**
