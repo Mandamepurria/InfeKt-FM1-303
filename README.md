@@ -94,7 +94,7 @@ These are independent community projects; for questions about them please ask th
 
 ## Support
 
-Want to support this project? Want more synths? An SMK-37 port? → **https://ko-fi.com/j0kerpack**
+Want to support this project? Want more synths? → **https://ko-fi.com/j0kerpack**
 
 ## Credits and licences
 
