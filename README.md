@@ -58,6 +58,15 @@ FLASH B36014). On those newer units the optional m-bootloader is not installed (
 
 The way back to the original firmware is on the installer's first tab.
 
+## Thank you
+
+Special thanks go to three sound designers. With their sound designs a synth like this is particularly great fun:
+
+- Manuel Schleis ([Vengeance Sound](https://www.vengeance-sound.com/)), known worldwide for his legendary soundsets,
+  producer sound packs and VST plug-ins
+- [Alan Marcero](https://alanmarcero.com/), sound designer and trance producer
+- [Sete](https://www.ownsound.space/setednb), sound designer
+
 ## Downloads
 
 See the [downloads](downloads/) folder (also linked from the website's Home page):
@@ -71,15 +80,6 @@ See the [downloads](downloads/) folder (also linked from the website's Home page
 | [`infekt-fm1-1.19.8-fm1-base-src.tar.gz`](downloads/infekt-fm1-1.19.8-fm1-base-src.tar.gz) | the source of the MPL-2.0 platform files (fm1-base, felucca-bsp) as built ([SOURCE.txt](downloads/SOURCE.txt)) |
 
 The website itself: `index.html`, `guide.html`, `install.html` and `app.html` (the installer page) in this repository.
-
-## Thank you
-
-Special thanks go to three sound designers. With their sound designs a synth like this is particularly great fun:
-
-- Manuel Schleis ([Vengeance Sound](https://www.vengeance-sound.com/)), known worldwide for his legendary soundsets,
-  producer sound packs and VST plug-ins
-- [Alan Marcero](https://alanmarcero.com/), sound designer and trance producer
-- [Sete](https://www.ownsound.space/setednb), sound designer
 
 ## From the community
 
