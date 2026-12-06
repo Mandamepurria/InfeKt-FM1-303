@@ -732,7 +732,7 @@
       <p class="note" id="i-updmode" hidden data-t="updmode"></p>
       <div id="i-fwpick">
         <p class="small" id="i-fwnone" hidden data-t="fwnone"></p>
-        <p class="row tight"><label for="i-fwfile" class="small" data-t="fwfile"></label><input type="file" id="i-fwfile" accept=".fwsc"></p>
+        <p class="row tight"><label for="i-fwfile" class="small" data-t="fwfile"></label><input type="file" id="i-fwfile" accept=".fwsc" hidden><button type="button" class="plain small" data-t="filebtn" data-pick="i-fwfile"></button> <span class="small" data-fname="i-fwfile"></span></p>
       </div>
       <div id="i-mbootopt" hidden>
         <p class="opt"><input type="checkbox" id="i-mboot"><label for="i-mboot" data-t="mbootshort"></label>
@@ -776,7 +776,7 @@
             <a href="https://www.m-vave.com/download" target="_blank" rel="noopener"><span data-t="makerdl"></span><span class="sr" data-t="newtab"></span></a></span></span></span></span></h2>
       <ol class="small steps">
         <li><span data-t="stock1"></span> <a id="i-stocklink" href="https://yms-file-store.oss-cn-hongkong.aliyuncs.com/software/firmware/FM-1.fwsc">FM-1.fwsc</a></li>
-        <li><label for="i-stockfile" data-t="stock2"></label> <input type="file" id="i-stockfile" accept=".fwsc"></li>
+        <li><label for="i-stockfile" data-t="stock2"></label> <input type="file" id="i-stockfile" accept=".fwsc" hidden><button type="button" class="plain small" data-t="filebtn" data-pick="i-stockfile"></button> <span class="small" data-fname="i-stockfile"></span></li>
         <li data-t="stock3"></li>
       </ol>
       <p class="igo"><button type="button" id="i-stockgo" disabled data-t="stockinstall"></button></p>
@@ -2263,7 +2263,7 @@ const TEXT = {
     stockh: "Zurück zur Original-Firmware",
     stockwhy: "Per USB · aus " + NAME + ", Safe Mode oder anderer Firmware · Gespeichertes kann verloren gehen.",
     stock1: "Original-Firmware laden:",
-    stock2: "Datei wählen:",
+    stock2: "Datei wählen:", filebtn: "Datei auswählen", filenone: "Keine ausgewählt",
     stock3: "FM-1 per USB anschließen, Knopf drücken.",
     stockinstall: "Original-Firmware installieren",
     stockok: "Original-Firmware erkannt: Knopf drücken.",
@@ -2556,7 +2556,7 @@ const TEXT = {
     stockh: "Back to the stock firmware",
     stockwhy: "Over USB · from " + NAME + ", safe mode or another firmware · saved data may be lost.",
     stock1: "Download the stock firmware:",
-    stock2: "Choose the file:",
+    stock2: "Choose the file:", filebtn: "Choose file", filenone: "No file chosen",
     stock3: "Connect the FM-1 by USB, press the button.",
     stockinstall: "Install the stock firmware",
     stockok: "Stock firmware recognised: press the button.",
@@ -6499,6 +6499,15 @@ const PCT = (() => {
 })();
 
 // ---- start: the language, the tab (the address's #name, else the last one), the device if MIDI is allowed already ----
+// the file choosers in the page's language (the browser's own control speaks the system's)
+function fnames() {
+  document.querySelectorAll("[data-fname]").forEach((e) => { const f = $(e.dataset.fname).files[0]; e.textContent = f ? f.name : t("filenone"); });
+}
+document.querySelectorAll("[data-pick]").forEach((b) => {
+  b.addEventListener("click", () => $(b.dataset.pick).click());
+  $(b.dataset.pick).addEventListener("change", fnames);
+});
+relang.push(fnames);
 applyLang();
 showTab((location.hash || "").slice(1) || store.get("infekt.tab") || "install");
 setDev(navigator.requestMIDIAccess ? "idle" : "nomidi");
