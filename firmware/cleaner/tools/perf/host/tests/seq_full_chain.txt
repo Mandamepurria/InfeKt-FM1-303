@@ -10,6 +10,8 @@
 # once a loop. Now (synth.c off_pre) the off ends only the voices before its place in the queue: the next step
 # sounds again. (The drums NONE: the level is the arp sequencer's)
 wait 1500
+pw46
+# (1.19.47: the power-on patch is favorite 1 or A001; pw46 numbers the patches up as before, INIT, as this script expects)
 listen
 ubput C001 Alpha 10
 mxgv mode 2

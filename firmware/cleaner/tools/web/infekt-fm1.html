@@ -257,6 +257,18 @@
   table.plist tr.bad td { color: var(--bad); }
   .lsbox { margin-top: 14px; }
   .lsbox h2 { margin: 0 0 4px; font-size: 14px; letter-spacing: .12em; text-transform: uppercase; }
+  /* the Program Change test (a dialog opened from the Patches tab): plain controls */
+  dialog.pcbox { width: min(660px, calc(100vw - 24px)); max-width: none; padding: 16px 18px; }
+  .pcbox h2 { margin: 0 0 6px; font-size: 14px; letter-spacing: .12em; text-transform: uppercase; }
+  .pcbox .pcrow { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 8px 0; }
+  .pcbox label { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+  .pcbox select { width: auto; max-width: 16em; padding: 4px 6px; font-size: 13px; }
+  .pcbox input[type=number] { width: 4.8em; padding: 4px 6px; font-size: 13px; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .pcbox #pc-n { width: 5.4em; text-align: center; }
+  .pcbox .pcquick { gap: 4px; }
+  .pcbox .pcquick button { min-width: 2.6em; }
+  .pcbox pre.pclog { margin: 6px 0 0; padding: 6px 8px; min-height: 5em; max-height: 12.5em; overflow: auto; border-radius: 8px; background: #0b0b0d;
+                     font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; color: var(--dim); white-space: pre-wrap; }
   .lsbtn { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
   table.lstab td.ls-a { color: #ff7b52; } table.lstab td.ls-b { color: #6eff8c; } table.lstab tr.empty td { color: var(--dim); }
   table.lstab td:last-child { white-space: nowrap; text-align: right; }
@@ -841,6 +853,7 @@
     <button type="button" class="plain" id="org-open" aria-controls="org-box" data-t="org_open"></button>
     <span class="small"><span data-t="org_barshort"></span>
       <span class="tip"><button type="button" class="tipb" data-tl="moreinfo">?</button><span class="tipt" hidden><span class="tp" data-t="org_bar"></span></span></span></span>
+    <button type="button" class="plain small" id="pc-open" aria-controls="pc-box" data-t="pc_open"></button>
   </div>
   <section id="org-box" class="org" aria-labelledby="org-h" hidden>
     <div class="panel org-head">
@@ -897,9 +910,11 @@
           <button type="button" class="span2" id="org-dwrite"></button>
           <button type="button" class="plain small odanger" id="org-ddiscard" data-t="org_ddiscard_s" data-tl="org_ddiscard"></button>
           <button type="button" class="plain small" id="org-dexp" data-t="org_exp"></button>
+          <button type="button" class="plain small" id="org-editget" data-t="org_editget"></button>
           <button type="button" class="plain small" id="org-dbak" data-t="org_dbak"></button>
           <button type="button" class="plain small" id="org-dbakall" data-t="org_dbakall"></button>
-          <button type="button" class="plain small" id="org-editget" data-t="org_editget"></button>
+          <button type="button" class="plain small span2" id="org-drestore" data-t="org_drestore"></button>
+          <input id="org-rfile" type="file" accept=".syx,.mid,.midi" hidden>
           <button type="button" class="plain small" id="org-factgo" hidden data-t="factgo"></button>
         </div>
       </div>
@@ -1077,6 +1092,35 @@
       <button type="submit" id="i-confirmgo" value="go" disabled data-t="confirmgo"></button></div>
   </form>
 </dialog>
+<!-- the Program Change test: Bank Select and Program Change out of any MIDI output (1.19.28 receives them; docs/program-change.md) -->
+<dialog class="pcbox" id="pc-box" aria-labelledby="pc-h">
+  <h2 id="pc-h" data-t="pc_h"></h2>
+  <p class="small" data-t="pc_hint"></p>
+  <div class="pcrow">
+    <label>MIDI <select id="pc-port" data-tl="pc_port"></select></label>
+    <button type="button" class="plain small" id="pc-scan" data-t="pc_scan"></button>
+    <label>CH <input type="number" id="pc-ch" min="1" max="16" step="1" value="1" inputmode="numeric"></label>
+    <label><span data-t="pc_bank"></span> <select id="pc-bank"></select></label>
+  </div>
+  <p class="small" data-t="pc_chhint"></p>
+  <div class="pcrow">
+    <label><span data-t="pc_patch"></span>
+      <button type="button" class="plain small" id="pc-dec" data-tl="pc_prev">&minus;</button>
+      <input type="number" id="pc-n" min="1" max="128" step="1" value="1" inputmode="numeric">
+      <button type="button" class="plain small" id="pc-inc" data-tl="pc_next">+</button></label>
+    <button type="button" class="small" id="pc-send" data-t="pc_send"></button>
+  </div>
+  <div class="pcrow pcquick" id="pc-quick" role="group" data-tl="pc_quick"></div>
+  <div class="pcrow">
+    <label><span data-t="pc_seq"></span> <input type="number" id="pc-cnt" min="1" max="999" step="1" value="10" inputmode="numeric"></label>
+    <label><span data-t="pc_every"></span> <select id="pc-int"><option value="50">50 ms</option><option value="200" selected>200 ms</option><option value="1000">1000 ms</option></select></label>
+    <button type="button" class="small" id="pc-run" data-t="pc_run"></button>
+    <button type="button" class="plain small" id="pc-stop" data-t="pc_stop" disabled></button>
+  </div>
+  <p id="pc-status" class="status" role="status" aria-live="polite"></p>
+  <pre class="pclog" id="pc-log" data-tl="pc_log"></pre>
+  <div class="btns"><button type="button" class="plain" id="pc-close" data-t="w_close"></button></div>
+</dialog>
 <dialog id="b-warn" aria-labelledby="b-warnt">
   <p id="b-warnt"><strong data-t="b_warn1"></strong> <span data-t="b_warn2"></span></p>
   <p data-t="b_warn3"></p>
@@ -1090,7 +1134,7 @@
   <h2 id="org-confirmh" data-t="org_confirm_h"></h2>
   <p id="org-confirmn"></p>
   <ul id="org-confirmlist"></ul>
-  <p class="small" data-t="org_confirm_note"></p>
+  <p class="small" id="org-confirmnote" data-t="org_confirm_note"></p>
   <div class="btns">
     <button type="button" class="plain" id="org-confirmno" data-t="confirmcancel"></button>
     <button type="button" id="org-confirmyes" data-t="org_confirm_go"></button>
@@ -1632,7 +1676,8 @@ function versionOf(text) {
   for (const p of OWN_IDS) {
     if (!(text || "").startsWith(p)) continue;
     const m = /^(\d\d)(\d\d)(\d\d)$/.exec(text.slice(p.length));
-    if (m) return { family: true, version: `${+m[1]}.${m[2]}${m[3] !== "00" ? "." + +m[3] : ""}` };
+    if (m) return { family: true, version: `${+m[1]}.${m[2]}${m[3] !== "00" || +m[1] * 100 + +m[2] >= 126 ? "." + +m[3] : ""}` };   // (1.26.0
+    // on, the owner's numbering: always three parts, "1.26.0"; before it a ".00" was a two-part release, "1.19")
     if (/^\d{0,6}$/.test(text.slice(p.length))) return { family: true, version: "" };
   }
   return { family: false, version: "" };
@@ -1870,6 +1915,34 @@ const dumpLetter = (b) => (b === 0x7F ? "EDIT" : b < LETTERS.length ? LETTERS[b]
                                          0-5 are shown as A-F) */
 // the classic bank byte of a single for a DUMP bank (the user banks 3..8, the factory's 0x10, 0x11: 1, 2; the edit buffer 0)
 const bankByte = (b) => (b === 0x7F ? 0 : b >= 0x10 ? b - 0x0F : b + 3);
+// a backup of the user banks (the patch manager's "Back up all banks", the same frames since 1.19.8; also its "Back up
+// bank" and a selection exported from the FM-1's side): every single names its place itself, its bank byte a user
+// bank's (bankByte: 3..8 for A..F) and its program number the slot, each place once. A file whose singles carry
+// another bank byte (0 the edit buffer, 1 a plain export or another tool's file, 2 a factory bank) does not say where
+// they belong: refused as a whole, as are a multi dump and the bigger model's 512-byte singles (no backup holds them).
+// r: parseFile's result -> {err, detail, banks: Map(bank 0..5 -> [single] in slot order), bad: [single] (damaged,
+// skipped)}; err: null, "none" (no singles), "multi", "big", "bank" (detail: the other bank bytes), "dup" (detail:
+// [bank, slot] named twice)
+function backupBanks(r) {
+  const out = { err: null, detail: null, banks: new Map(), bad: [] };
+  const no = (err, detail = null) => ({ err, detail, banks: new Map(), bad: [] });
+  if (!r.singles.length) return no("none");
+  if (r.multi) return no("multi");
+  if (r.big) return no("big");
+  const other = [...new Set(r.singles.filter((s) => s.bank < 3 || s.bank > 8 || s.prog > 127).map((s) => s.bank))];
+  if (other.length) return no("bank", other.sort((a, b) => a - b));
+  const seen = new Set();
+  for (const s of r.singles) {
+    const b = s.bank - 3, key = b * 128 + s.prog;
+    if (seen.has(key)) return no("dup", [b, s.prog]);
+    seen.add(key);
+    if (!s.ok) { out.bad.push(s); continue; }
+    if (!out.banks.has(b)) out.banks.set(b, []);
+    out.banks.get(b).push(s);
+  }
+  for (const v of out.banks.values()) v.sort((x, y) => x.prog - y.prog);
+  return out;
+}
 // ---- 512-byte singles of the bigger successor model: read as the reference reads them (version 7) ----
 // F0 00 20 33 01 dd 10 bb pp <256 bytes block 1> cs1 <256 bytes block 2> cs2 F7, 524 bytes. Block 1 is our layout;
 // block 2 ("C n" = its byte n) holds what we do not have: the oscillator models, more matrix destinations, its reverb.
@@ -1946,7 +2019,7 @@ function previewNotes(mode, root) {      // mode "off" | "note" | "chord" (a maj
 }
 function chMsg(status, ch, a, b) { return Uint8Array.from([status | (ch & 15), a & 0x7F, b & 0x7F]); }
 return { SX, BU, sxSum, isSingle, nameOf, buildSingle, framesOfSyx, framesOfMid, parseFile, plan, slotName, buMsg, buReply,
-         EXT, isDefaultExt, buildExt, parseExt, compatData, exportFrames, syxOf, midOf, fileSafe, dumpLetter, bankByte, banksOf, parseSlots,
+         EXT, isDefaultExt, buildExt, parseExt, compatData, exportFrames, syxOf, midOf, fileSafe, dumpLetter, bankByte, backupBanks, banksOf, parseSlots,
          BIG, isBigSingle, bigConvert, BIG_SPEC, pyRound, noteName, previewNotes, chMsg };
 })();
 if (typeof module !== "undefined") module.exports = BK;
@@ -2134,12 +2207,17 @@ const TEXT = {
     // ---- the editor
     e_conn: "Editor verbinden", e_disc: "Editor trennen", e_reload: "Neu laden", e_undo: "UNDO", e_part: "Part", e_name: "Name", e_usb: "nur USB", e_usbt: "Nur USB: Bluetooth-MIDI und TRS ohne SysEx.",
     e_none: "Nicht verbunden", e_wait: "Verbinde …", e_live: "Live", e_ok: "",
-    e_noanswer: "Keine Antwort: InfeKt-FM1 ab 0.98 über USB nötig.", e_nodev: "Kein FM-1 gefunden: per USB anschließen, dann verbinden.",
+    e_noanswer: "Keine Antwort: InfeKt-FM1 ab 0.98 über USB nötig.", e_nodev: "Kein FM-1 gefunden: per USB anschließen, dann verbinden. USB HOST am FM-1 an? Mit eingestecktem Kabel aus- und einschalten oder USB HOST in GLO ausschalten.",
     e_update: "Das FM-1 ist im Update-Modus.", e_lost: "Verbindung verloren.", e_busy: "Die Installation läuft.",
     e_edited: "BEARBEITET", e_saved: "GESPEICHERT", e_sysex: "SYSEX", e_partb: "Part B: am FM-1 erst GLO > MULTI einschalten.",
     e_refused: "Wert vom FM-1 abgelehnt · Edit-Puffer neu geladen.", e_cc: "MIDI CC (live, nicht im Edit-Puffer)",
     e_undone: "UNDO am FM-1 ausgeführt.", e_src: "Quelle", e_dst: "Ziel", e_amt: "Menge", e_shared: "Quelle geteilt: {s}",
     e_mxhelp: "LED an = Slot aktiv (Quelle und Ziel nicht OFF, Menge nicht 0) · Helligkeit = Modulation live.",
+    pc_h: "Program-Change-Test", pc_open: "Program-Change-Test …", pc_hint: "Sendet Bank Select und Program Change an einen MIDI-Ausgang (der FM-1 per USB, oder ein anderes Interface in den TRS-Eingang). Am FM-1: GLO > MIDI > PROG CHG muss RX sein.",
+    pc_chhint: "Part A hört auf den Kanal von A CHANNEL > IN, Part B (LAYER, SPLIT, CHANNELS) auf den von B CHANNEL > IN.",
+    pc_port: "MIDI-Ausgang", pc_scan: "Ports suchen", pc_bank: "Bank", pc_nobank: "ohne Bank Select", pc_patch: "Patch", pc_prev: "Patch zurück", pc_next: "Patch weiter", pc_send: "Senden",
+    pc_quick: "Patch-Schnellwahl", pc_seq: "Folge", pc_every: "Abstand", pc_run: "Folge starten", pc_stop: "Stopp", pc_log: "Gesendet",
+    pc_noport: "Kein MIDI-Ausgang", pc_noacc: "Kein WebMIDI in diesem Browser.", pc_sent: "Gesendet: Patch {n}", pc_running: "Folge: {i} von {n}", pc_done: "Folge fertig ({n})", pc_stopped: "Folge gestoppt ({i} von {n})", pc_fail: "Senden fehlgeschlagen",
     ls_h: "Launcher-Sets", ls_help: "Die 16 Sets des Pattern-Launchers (Reihen, Lautstärken, Drum-Kit, Tempo, Patch A und B als Verweis): als Datei sichern und in einen Slot laden. Ein Import schreibt sofort in den Flash des FM-1 (nur gestoppt).",
     ls_read: "Sets lesen", ls_expall: "Alle exportieren", ls_impall: "Alle importieren", ls_pa: "Part A", ls_pb: "Part B", ls_info: "Inhalt",
     ls_exp: "Export", ls_imp: "Import", ls_empty: "leer", ls_rows: "{n} Reihen · {bpm} BPM", ls_reading: "Lese Set {n} …",
@@ -2156,9 +2234,9 @@ const TEXT = {
     newtab: " (öffnet in einem neuen Tab)", status_h: "Status", stop: "Stopp", clearlist: "Liste leeren",
     d_idle: "Kein Gerät", d_idle2: "Verbinden drücken", d_looking: "Suche …", d_ok: "Verbunden", d_update: "Update-Modus",
     d_lost: "Getrennt", d_notfound: "Kein FM-1 gefunden", d_notfound2: "Kein Port hat geantwortet",
-    d_notfound3: "Nichts gesendet. FM-1 per USB anschließen", d_at: "Port: {p}", d_probing: "fragt {p} …", d_foreign: "fremdes Gerät: {p} – kein FM-1",
+    d_notfound3: "Nichts gesendet. FM-1 per USB anschließen · USB HOST am FM-1 aus?", d_at: "Port: {p}", d_probing: "fragt {p} …", d_foreign: "fremdes Gerät: {p} – kein FM-1",
     d_foreignsel: "Kein FM-1", b_notown: "Auf dem FM-1 läuft nicht " + NAME + ": erst installieren (Tab Installation).",
-    d_manualno: "Keine Antwort", d_manualno2: "Kein FM-1: nichts gesendet", d_writing: "Schreibt …",
+    d_manualno: "Keine Antwort", d_manualno2: "Kein FM-1: nichts gesendet", d_writing: "Injecting …",
     d_nomidi: "Kein Web MIDI", d_nomidi2: "Chrome, Edge oder Brave", d_denied: "MIDI gesperrt", d_denied2: "Website-Einstellungen: MIDI erlauben",
     d_fwunk: "Firmware: unbekannt", d_loader: "Update-Loader", d_stock: "Original-Firmware", d_open: "Open-Firmware des Herstellers",
     d_dev: "Entwickler-Build", d_feat: "Patches {b} · Wellen {w}", d_yes: "ja", d_no: "–",
@@ -2192,11 +2270,11 @@ const TEXT = {
     stockbad: "Nicht die Original-Firmware: Datei vom Link oben wählen.",
     stockdone: "Fertig: Original-Firmware läuft.",
     nomidi: "Kein Web MIDI in diesem Browser: Chrome, Edge oder Brave nutzen.", loadfail: "Konnte nicht geladen werden: ",
-    start: "Start", verify: "Prüfen", loader: "Wechsel in den Update-Modus", write: "Schreiben",
+    start: "Start", verify: "Prüfen", loader: "Wechsel in den Update-Modus", write: "Injecting",
     reboot: "Neustart", done: "Fertig", stopped: "Abgebrochen. USB neu einstecken, erneut „Installieren“.",
     error: "Fehler: ",
     denied: "MIDI (SysEx) nicht erlaubt: in den Website-Einstellungen erlauben, erneut drücken.",
-    notfound: "FM-1 nicht gefunden. USB-Datenkabel prüfen, andere MIDI-Programme und -Tabs schließen, erneut drücken. Von anderer Firmware aus: kein Update-Modus nötig.",
+    notfound: "FM-1 nicht gefunden. USB-Datenkabel prüfen, andere MIDI-Programme und -Tabs schließen, erneut drücken. Von anderer Firmware aus: kein Update-Modus nötig. USB HOST am FM-1 an? Mit eingestecktem Kabel aus- und einschalten oder USB HOST in GLO ausschalten.",
     model: "Das angeschlossene Gerät ist kein FM-1.",
     lost: "USB-Verbindung abgerissen. Neu einstecken, erneut „Installieren“.",
     noloader: "FM-1 im Update-Modus nicht gefunden. USB neu einstecken, erneut „Installieren“ (bleibt im Update-Modus).",
@@ -2219,7 +2297,7 @@ const TEXT = {
     bakok: "Ich habe gesichert oder nichts zu behalten.",
     factshort: "Werkbänke installieren (in Bank A und B)",
     factwhy: "<b class=\"th\">Werkbänke</b><ul><li>Nach der Firmware werden die beiden Werkbänke in die Bänke A und B des FM-1 geschrieben.</li><li class=\"tw\">Das überschreibt, was in A und B gespeichert ist. Haken entfernen, um eigene Patches dort zu behalten.</li><li>Die Bänke C–F bleiben unberührt.</li><li>Auch später möglich: „Werkbänke installieren“ in der Patch-Verwaltung (Tab Patches).</li></ul>",
-    factthanks: "<b class=\"th2\">Dank</b><span class=\"tl\">Besonderer Dank geht an drei Sounddesigner. Mit ihren Sounds macht ein Synth wie dieser besonders viel Spaß:</span><ul class=\"people\"><li><b>Manuel Schleis</b> – <a href=\"https://www.vengeance-sound.com/\" target=\"_blank\" rel=\"noopener\">Vengeance Sound<span class=\"sr\"> (öffnet in einem neuen Tab)</span></a>, weltweit bekannt für seine legendären Soundsets, Producer-Soundpacks und VST-Plug-ins</li><li><b>Alan Marcero</b> – Sounddesigner und Trance-Produzent, <a href=\"https://alanmarcero.com/\" target=\"_blank\" rel=\"noopener\">alanmarcero.com<span class=\"sr\"> (öffnet in einem neuen Tab)</span></a></li><li><b>Sete</b> – Sounddesigner</li></ul>",
+    factthanks: "<b class=\"th2\">Dank</b><span class=\"tl\">Besonderer Dank geht an drei Sounddesigner. Mit ihren Sounds macht ein Synth wie dieser besonders viel Spaß:</span><ul class=\"people\"><li><b>Manuel Schleis</b> – <a href=\"https://www.vengeance-sound.com/\" target=\"_blank\" rel=\"noopener\">Vengeance Sound<span class=\"sr\"> (öffnet in einem neuen Tab)</span></a>, weltweit bekannt für seine legendären Soundsets, Producer-Soundpacks und VST-Plug-ins</li><li><b>Alan Marcero</b> – Sounddesigner und Trance-Produzent, <a href=\"https://alanmarcero.com/\" target=\"_blank\" rel=\"noopener\">alanmarcero.com<span class=\"sr\"> (öffnet in einem neuen Tab)</span></a></li><li><b>Sete</b> – Sounddesigner, <a href=\"https://www.ownsound.space/setednb\" target=\"_blank\" rel=\"noopener\">ownsound.space/setednb<span class=\"sr\"> (öffnet in einem neuen Tab)</span></a></li></ul>",
     factwarn: "Die Werkbänke ersetzen Bank A und B.", facthas: " (Dort liegen jetzt {n} Patches.)",
     factgo: "Werkbänke installieren", factask: "Die Bänke A und B des FM-1 mit den Werkbänken überschreiben? Die Bänke C–F bleiben unberührt.",
     fact_wait: "Warte auf das FM-1 …", fact_prog: "Werkbänke: Bank {bank} {k}/{n}", fact_done: "Fertig, mit Werkbänken (A und B)",
@@ -2228,18 +2306,18 @@ const TEXT = {
     fact_failonly: "Werkbänke nicht installiert ({why}).",
     fact_nodev: "das FM-1 hat sich nicht gemeldet", fact_nolink: "keine Verbindung zum FM-1",
     w_h: "Bitte warten", w_t: "Das FM-1 nicht abziehen und diese Seite nicht schließen.",
-    w_doneh: "Fertig.", w_donet: "Das FM-1 kann jetzt abgezogen werden.", w_failh: "Nicht vollständig", w_close: "Schließen",
+    w_doneh: "Erledigt, Gerät verseucht 😈", w_donet: "Das FM-1 kann jetzt abgezogen werden.", w_failh: "Nicht vollständig", w_close: "Schließen",
     w_fw: "Firmware", w_fwboot: "Firmware und m-bootloader", w_restart: "Neustart", w_waves: "Setes Wellen",
     w_banks: "Werkbänke A und B", w_step: "Schritt {k} von {n}", w_wave: "Welle {k}/{n}", w_bank: "Bank {bank} {k}/{n}",
     w_s_wait: "wartet", w_s_run: "läuft", w_s_done: "fertig", w_s_fail: "fehlgeschlagen", w_s_skip: "übersprungen",
     seteshort: "Setes Wellen installieren (Wellen {a}–{b})",
-    setewhy: "<b class=\"th\">Setes Wellen</b><ul><li>{n} Wellen, eigens für diesen Synth gestaltet</li><li class=\"tw\">Sie ersetzen die eingebauten Wellen ab seiner Nr. 03 (am FM-1: WAVE {a} bis WAVE {b})</li><li>Sinus und Dreieck bleiben</li><li>Wellen lassen sich im Tab Wavetables der Seite bearbeiten und ersetzen</li><li>Auch später möglich: „Setes Wellen installieren“ im Tab Wavetables</li><li>Weitere Wellen von Sete folgen</li></ul><span class=\"tp sep\"><b class=\"th2\">Dank</b><span class=\"tl\">Vielen Dank an den Gestalter dieser Wellen:</span><ul class=\"people\"><li><b>Sete</b> – Sounddesigner</li></ul></span>",
+    setewhy: "<b class=\"th\">Setes Wellen</b><ul><li>{n} Wellen, eigens für diesen Synth gestaltet</li><li class=\"tw\">Sie ersetzen die eingebauten Wellen ab seiner Nr. 03 (am FM-1: WAVE {a} bis WAVE {b})</li><li>Sinus und Dreieck bleiben</li><li>Wellen lassen sich im Tab Wavetables der Seite bearbeiten und ersetzen</li><li>Auch später möglich: „Setes Wellen installieren“ im Tab Wavetables</li><li>Weitere Wellen von Sete folgen</li></ul><span class=\"tp sep\"><b class=\"th2\">Dank</b><span class=\"tl\">Vielen Dank an den Gestalter dieser Wellen:</span><ul class=\"people\"><li><b>Sete</b> – Sounddesigner, <a href=\"https://www.ownsound.space/setednb\" target=\"_blank\" rel=\"noopener\">ownsound.space/setednb<span class=\"sr\"> (öffnet in einem neuen Tab)</span></a></li></ul></span>",
     setewarn: "Setes Wellen ersetzen eigene Wellen auf WAVE {a}–{b}.", setehas: " (Dort liegen jetzt {n} eigene.)",
     setego: "Setes Wellen installieren", seteask: "Setes {n} Wellen auf WAVE {a}–{b} des FM-1 schreiben? Eigene Wellen dort werden ersetzt.",
     sete_prog: "Setes Wellen: {k}/{n}", sete_done: "Setes Wellen installiert ({n}).",
     sete_fail: "Firmware installiert, Setes Wellen aber nicht ({why}). Später: „Setes Wellen installieren“.",
     sete_failonly: "Setes Wellen nicht installiert ({why}).",
-    confirmgo: "Installieren", confirmcancel: "Abbrechen",
+    confirmgo: "Infect it", confirmcancel: "Abbrechen",
     bootstart: "m-bootloader wird installiert", bootwrite: "m-bootloader wird installiert: das FM-1 startet von selbst neu",
     bootdone: "Fertig, mit m-bootloader",
     bootrefused: NAME + " installiert, m-bootloader aber nicht geschrieben (sonst nichts verändert). Auf neueren FM-1 mit UC25HQ80-Flash wird m-bootloader nicht installiert.",
@@ -2320,11 +2398,11 @@ const TEXT = {
     b_refusedbank: "Das FM-1 hat die Bank abgelehnt.",
     b_nobank: "Bank {bank} gibt es erst ab Firmware 1.18C30: diese hat die Bänke A–C. Erst aktualisieren.",
     b_noanswer: "Keine Antwort: Kabel prüfen; läuft " + NAME + " (oder Viral-FM1 ab 0.46)?",
-    b_nofm1: "Kein FM-1 gefunden, nichts gesendet: FM-1 per USB-Datenkabel anschließen, „Neu suchen“.",
+    b_nofm1: "Kein FM-1 gefunden, nichts gesendet: FM-1 per USB-Datenkabel anschließen, „Neu suchen“. USB HOST am FM-1 an? Mit eingestecktem Kabel aus- und einschalten oder USB HOST in GLO ausschalten.",
     b_manualno: "Der gewählte Port antwortet nicht wie ein FM-1: nichts gesendet. Oben den FM-1-Port oder „Port: automatisch“ wählen.",
     b_to: "an: {p}", b_tonone: "an: kein FM-1 verbunden",
     b_noanswer2: "Keine Antwort vom FM-1: läuft " + NAME + " (oder Viral-FM1 ab 0.46), per USB-Datenkabel? Mehrere Ports: oben wählen.",
-    b_nodevice: "Kein MIDI-Gerät: FM-1 per USB-Datenkabel anschließen, „Verbinden“.",
+    b_nodevice: "Kein MIDI-Gerät: FM-1 per USB-Datenkabel anschließen, „Verbinden“. USB HOST am FM-1 an? Mit eingestecktem Kabel aus- und einschalten oder USB HOST in GLO ausschalten.",
     b_armed: "Bank {bank} für {n} vorbereitet", b_sending: "Sende {k} von {n}: {slot} {name} (an: {p})",
     b_stopped_at: "Das FM-1 hat bei {slot} aufgehört zu antworten.", b_slot_err: "{slot}: {e}.",
     b_flashing: "Die letzten Patches werden in den Flash geschrieben …",
@@ -2393,6 +2471,23 @@ const TEXT = {
     org_written: "Geschrieben: {n} Plätze (Bank {banks}).", org_written_n: "{n} Plätze geschrieben.", org_stopped_w: "Gestoppt: {n} Plätze geschrieben.",
     org_notwritten: "Nicht geschrieben.", org_discarded: "Vormerkungen für Bank {bank} verworfen.",
     org_verify: "Nach dem Schreiben anders gelesen: {list}.", org_log_bakpend: "Sicherung: der Stand des FM-1, ohne die vorgemerkten Änderungen.",
+    org_drestore: "Alle Bänke wiederherstellen",
+    org_r_pending: "{n} Änderungen sind für das FM-1 vorgemerkt: erst schreiben oder verwerfen, dann wiederherstellen.",
+    org_r_not: "{file} ist keine Sicherung der Bänke: {why} Nichts geschrieben. Um die Patches einzeln zu platzieren: als lokale Bank öffnen („Öffnen …“) oder hochladen.",
+    org_r_why_none: "keine Single-Dumps darin.", org_r_why_multi: "ein Multi-Dump.", org_r_why_big: "512-Byte-Singles eines anderen Modells.",
+    org_r_why_bank: "die Patches nennen keine Bank A–F (Bank-Byte {list}).", org_r_why_dup: "Platz {slot} kommt zweimal vor.",
+    org_r_nothing: "{file}: kein Patch darin passt auf dieses FM-1.", org_r_nolink: "Keine Verbindung zum FM-1.",
+    org_log_r: "Wiederherstellen: {file}: {n} Patches für Bank {banks}.",
+    org_r_h: "Bänke aus der Sicherung wiederherstellen?",
+    org_r_lead: "{file}: {n} Patches werden auf ihre Plätze in Bank {banks} zurückgeschrieben und überschreiben dort den Flash des FM-1. Plätze, die nicht in der Datei sind, bleiben, wie sie sind (nichts wird geleert).",
+    org_r_line: "Bank {bank}: {n} Patches ({first} … {last})",
+    org_r_skipbad: "Übersprungen: {n} beschädigte Patches ({list}).", org_r_skipbank: "Übersprungen: {n} Patches für Bank {banks} (dieses FM-1 hat die Bänke A–{last}).",
+    org_r_note: "Das lässt sich am Gerät nicht rückgängig machen. Um die jetzigen Patches des FM-1 zu behalten, vorher „Alle Bänke sichern“.",
+    org_r_go: "Wiederherstellen", org_r_prog: "Stelle Bank {bank} wieder her: {k} von {n} …", org_r_cancel: "Nicht wiederhergestellt.",
+    org_r_done_h: "Wiederherstellung fertig", org_r_done: "Wiederhergestellt: {n} Patches in Bank {banks}. Plätze, die nicht in der Datei sind, blieben, wie sie waren.",
+    org_r_fail_h: "Wiederherstellung nicht fertig", org_r_fail: "Wiederherstellung abgebrochen: {why} {k} von {n} Patches geschrieben.",
+    org_r_bank_ok: "Bank {bank}: {n} geschrieben.", org_r_bank_part: "Bank {bank}: {k} von {n} geschrieben, {m} nicht.", org_r_bank_none: "Bank {bank}: nicht geschrieben ({n}).",
+    org_r_again: "Die Wiederherstellung lässt sich wiederholen: noch einmal mit derselben Datei, dann wird jeder Patch darin erneut geschrieben.",
     foot1: NAME + ": Firmware für das FM-1 auf fm1-base und felucca-bsp (aus Felucca von Leo Kuroshita). FM-1 ist eine Marke ihres Inhabers.",
     foot2: "Installer-Teil: MPL-2.0, ohne Gewähr, aus fm1-base von Charles Vestal (mit Teilen von Chris Farrell):",
     foot3: "Offline: alles in dieser einen Datei.",
@@ -2406,12 +2501,17 @@ const TEXT = {
     guide_pdf: "PDF: InfeKt-FM1_Quickstart_EN.pdf in the installer folder.", guide_none: "No guide in this page (make_page.py embeds it).",
     e_conn: "Connect editor", e_disc: "Disconnect editor", e_reload: "Reload", e_undo: "UNDO", e_part: "Part", e_name: "Name", e_usb: "USB only", e_usbt: "USB only: Bluetooth MIDI and TRS carry no SysEx.",
     e_none: "Not connected", e_wait: "Connecting …", e_live: "Live", e_ok: "",
-    e_noanswer: "No answer: InfeKt-FM1 0.98 or later over USB needed.", e_nodev: "No FM-1 found: connect it over USB, then connect.",
+    e_noanswer: "No answer: InfeKt-FM1 0.98 or later over USB needed.", e_nodev: "No FM-1 found: connect it over USB, then connect. USB HOST on at the FM-1? Switch it off and on with the cable plugged in, or switch USB HOST off in GLO.",
     e_update: "The FM-1 is in update mode.", e_lost: "Connection lost.", e_busy: "The installation is running.",
     e_edited: "EDITED", e_saved: "SAVED", e_sysex: "SYSEX", e_partb: "Part B: switch on GLO > MULTI on the FM-1 first.",
     e_refused: "Value refused by the FM-1 · edit buffer reloaded.", e_cc: "MIDI CC (live, not in the edit buffer)",
     e_undone: "UNDO done on the FM-1.", e_src: "Source", e_dst: "Destination", e_amt: "Amount", e_shared: "Source shared: {s}",
     e_mxhelp: "LED on = slot in use (source and destination not OFF, amount not 0) · brightness = modulation, live.",
+    pc_h: "Program Change test", pc_open: "Program Change test …", pc_hint: "Sends Bank Select and Program Change to a MIDI output (the FM-1 over USB, or another interface into the TRS input). On the FM-1: GLO > MIDI > PROG CHG must be RX.",
+    pc_chhint: "Part A listens on A CHANNEL > IN's channel, part B (LAYER, SPLIT, CHANNELS) on B CHANNEL > IN's.",
+    pc_port: "MIDI output", pc_scan: "Search ports", pc_bank: "Bank", pc_nobank: "no Bank Select", pc_patch: "Patch", pc_prev: "Previous patch", pc_next: "Next patch", pc_send: "Send",
+    pc_quick: "Quick patch choice", pc_seq: "Sequence", pc_every: "Interval", pc_run: "Start sequence", pc_stop: "Stop", pc_log: "Sent",
+    pc_noport: "No MIDI output", pc_noacc: "No Web MIDI in this browser.", pc_sent: "Sent: patch {n}", pc_running: "Sequence: {i} of {n}", pc_done: "Sequence done ({n})", pc_stopped: "Sequence stopped ({i} of {n})", pc_fail: "Send failed",
     ls_h: "Launcher sets", ls_help: "The pattern launcher's 16 sets (rows, volumes, drum kit, tempo, patch A and B as references): save them as files, load a file into a slot. An import writes the FM-1's flash at once (stopped only).",
     ls_read: "Read sets", ls_expall: "Export all", ls_impall: "Import all", ls_pa: "Part A", ls_pb: "Part B", ls_info: "Holds",
     ls_exp: "Export", ls_imp: "Import", ls_empty: "empty", ls_rows: "{n} rows · {bpm} BPM", ls_reading: "Reading set {n} …",
@@ -2428,9 +2528,9 @@ const TEXT = {
     newtab: " (opens in a new tab)", status_h: "Status", stop: "Stop", clearlist: "Clear list",
     d_idle: "No device", d_idle2: "Press Connect", d_looking: "Searching …", d_ok: "Connected", d_update: "Update mode",
     d_lost: "Disconnected", d_notfound: "No FM-1 found", d_notfound2: "No port answered",
-    d_notfound3: "Nothing sent. Plug the FM-1 in over USB", d_at: "Port: {p}", d_probing: "asking {p} …", d_foreign: "other device: {p} – not an FM-1",
+    d_notfound3: "Nothing sent. Plug the FM-1 in over USB · USB HOST off at the FM-1?", d_at: "Port: {p}", d_probing: "asking {p} …", d_foreign: "other device: {p} – not an FM-1",
     d_foreignsel: "Not an FM-1", b_notown: "The FM-1 is not running " + NAME + ": install it first (Install tab).",
-    d_manualno: "No answer", d_manualno2: "Not an FM-1: nothing sent", d_writing: "Writing …",
+    d_manualno: "No answer", d_manualno2: "Not an FM-1: nothing sent", d_writing: "Injecting …",
     d_nomidi: "No Web MIDI", d_nomidi2: "Chrome, Edge or Brave", d_denied: "MIDI blocked", d_denied2: "Site settings: allow MIDI",
     d_fwunk: "Firmware: unknown", d_loader: "Update loader", d_stock: "Stock firmware", d_open: "The maker's Open firmware",
     d_dev: "Development build", d_feat: "Patches {b} · Waves {w}", d_yes: "yes", d_no: "–",
@@ -2463,11 +2563,11 @@ const TEXT = {
     stockbad: "Not the stock firmware: choose the file from the link above.",
     stockdone: "Done: the stock firmware is running.",
     nomidi: "No Web MIDI in this browser: use Chrome, Edge or Brave.", loadfail: "Could not load: ",
-    start: "Starting", verify: "Verifying", loader: "Switching to update mode", write: "Writing",
+    start: "Starting", verify: "Verifying", loader: "Switching to update mode", write: "Injecting",
     reboot: "Restarting", done: "Done", stopped: "Stopped. Replug USB, press Install again.",
     error: "Error: ",
     denied: "MIDI (SysEx) not allowed: allow it in the site settings, press again.",
-    notfound: "FM-1 not found. Check the USB data cable, close other MIDI apps and tabs, press Install again. From another firmware: no update mode needed.",
+    notfound: "FM-1 not found. Check the USB data cable, close other MIDI apps and tabs, press Install again. From another firmware: no update mode needed. USB HOST on at the FM-1? Switch it off and on with the cable plugged in, or switch USB HOST off in GLO.",
     model: "The connected device is not an FM-1.",
     lost: "USB connection lost. Replug, press Install again.",
     noloader: "FM-1 in update mode not found. Replug USB, press Install again (it stays in update mode).",
@@ -2490,7 +2590,7 @@ const TEXT = {
     bakok: "I've backed up, or have nothing to keep.",
     factshort: "Install factory banks (into banks A and B)",
     factwhy: "<b class=\"th\">Factory banks</b><ul><li>After the firmware, the two factory banks are written to the FM-1's banks A and B.</li><li class=\"tw\">This overwrites what is stored in A and B. Untick to keep your own patches there.</li><li>Banks C–F stay untouched.</li><li>Also possible later: \"Install factory banks\" in the patch manager (Patches tab).</li></ul>",
-    factthanks: "<b class=\"th2\">Thanks</b><span class=\"tl\">Special thanks go to three sound designers. With their sound designs a synth like this is particularly great fun:</span><ul class=\"people\"><li><b>Manuel Schleis</b> – <a href=\"https://www.vengeance-sound.com/\" target=\"_blank\" rel=\"noopener\">Vengeance Sound<span class=\"sr\"> (opens in a new tab)</span></a>, known worldwide for his legendary soundsets, producer sound packs and VST plug-ins</li><li><b>Alan Marcero</b> – sound designer and trance producer, <a href=\"https://alanmarcero.com/\" target=\"_blank\" rel=\"noopener\">alanmarcero.com<span class=\"sr\"> (opens in a new tab)</span></a></li><li><b>Sete</b> – sound designer</li></ul>",
+    factthanks: "<b class=\"th2\">Thanks</b><span class=\"tl\">Special thanks go to three sound designers. With their sound designs a synth like this is particularly great fun:</span><ul class=\"people\"><li><b>Manuel Schleis</b> – <a href=\"https://www.vengeance-sound.com/\" target=\"_blank\" rel=\"noopener\">Vengeance Sound<span class=\"sr\"> (opens in a new tab)</span></a>, known worldwide for his legendary soundsets, producer sound packs and VST plug-ins</li><li><b>Alan Marcero</b> – sound designer and trance producer, <a href=\"https://alanmarcero.com/\" target=\"_blank\" rel=\"noopener\">alanmarcero.com<span class=\"sr\"> (opens in a new tab)</span></a></li><li><b>Sete</b> – sound designer, <a href=\"https://www.ownsound.space/setednb\" target=\"_blank\" rel=\"noopener\">ownsound.space/setednb<span class=\"sr\"> (opens in a new tab)</span></a></li></ul>",
     factwarn: "Factory banks replace banks A and B.", facthas: " (They hold {n} patches now.)",
     factgo: "Install factory banks", factask: "Overwrite the FM-1's banks A and B with the factory banks? Banks C–F stay untouched.",
     fact_wait: "Waiting for the FM-1 …", fact_prog: "Factory banks: bank {bank} {k}/{n}", fact_done: "Done, with the factory banks (A and B)",
@@ -2499,18 +2599,18 @@ const TEXT = {
     fact_failonly: "Factory banks not installed ({why}).",
     fact_nodev: "the FM-1 did not answer", fact_nolink: "no connection to the FM-1",
     w_h: "Please wait", w_t: "Do not unplug the FM-1 and do not close this page.",
-    w_doneh: "Done.", w_donet: "You can unplug the FM-1 now.", w_failh: "Not complete", w_close: "Close",
+    w_doneh: "Done, device infected 😈", w_donet: "You can unplug the FM-1 now.", w_failh: "Not complete", w_close: "Close",
     w_fw: "Firmware", w_fwboot: "Firmware and m-bootloader", w_restart: "Restart", w_waves: "Sete's wavetables",
     w_banks: "Factory banks A and B", w_step: "Step {k} of {n}", w_wave: "Wave {k}/{n}", w_bank: "Bank {bank} {k}/{n}",
     w_s_wait: "waiting", w_s_run: "running", w_s_done: "done", w_s_fail: "failed", w_s_skip: "skipped",
     seteshort: "Install Sete's wavetables (waves {a}–{b})",
-    setewhy: "<b class=\"th\">Sete's wavetables</b><ul><li>{n} wavetables, created especially for this synth</li><li class=\"tw\">They replace the built-in wavetables from his no. 03 on (on the FM-1: WAVE {a} to WAVE {b})</li><li>Sine and triangle stay</li><li>Wavetables can be edited and replaced on the page's Wavetables tab</li><li>Also possible later: \"Install Sete's wavetables\" on the Wavetables tab</li><li>More wavetables by Sete will follow</li></ul><span class=\"tp sep\"><b class=\"th2\">Thanks</b><span class=\"tl\">With many thanks to the designer of these wavetables:</span><ul class=\"people\"><li><b>Sete</b> – sound designer</li></ul></span>",
+    setewhy: "<b class=\"th\">Sete's wavetables</b><ul><li>{n} wavetables, created especially for this synth</li><li class=\"tw\">They replace the built-in wavetables from his no. 03 on (on the FM-1: WAVE {a} to WAVE {b})</li><li>Sine and triangle stay</li><li>Wavetables can be edited and replaced on the page's Wavetables tab</li><li>Also possible later: \"Install Sete's wavetables\" on the Wavetables tab</li><li>More wavetables by Sete will follow</li></ul><span class=\"tp sep\"><b class=\"th2\">Thanks</b><span class=\"tl\">With many thanks to the designer of these wavetables:</span><ul class=\"people\"><li><b>Sete</b> – sound designer, <a href=\"https://www.ownsound.space/setednb\" target=\"_blank\" rel=\"noopener\">ownsound.space/setednb<span class=\"sr\"> (opens in a new tab)</span></a></li></ul></span>",
     setewarn: "Sete's wavetables replace user waves on WAVE {a}–{b}.", setehas: " (You have {n} there now.)",
     setego: "Install Sete's wavetables", seteask: "Write Sete's {n} wavetables to the FM-1's WAVE {a}–{b}? User waves there are replaced.",
     sete_prog: "Sete's wavetables: {k}/{n}", sete_done: "Sete's wavetables installed ({n}).",
     sete_fail: "Firmware installed, Sete's wavetables not ({why}). Later: \"Install Sete's wavetables\".",
     sete_failonly: "Sete's wavetables not installed ({why}).",
-    confirmgo: "Install", confirmcancel: "Cancel",
+    confirmgo: "Infect it", confirmcancel: "Cancel",
     bootstart: "Installing m-bootloader", bootwrite: "Installing m-bootloader: the FM-1 restarts by itself",
     bootdone: "Done, with m-bootloader",
     bootrefused: NAME + " installed, but m-bootloader not written (nothing else changed). On newer FM-1s with the UC25HQ80 flash m-bootloader is not installed.",
@@ -2589,11 +2689,11 @@ const TEXT = {
     b_refusedbank: "The FM-1 refused the bank.",
     b_nobank: "Bank {bank} needs firmware 1.18C30 or later: this one has banks A–C. Update it first.",
     b_noanswer: "No answer: check the cable; is it running " + NAME + " (or Viral-FM1 0.46+)?",
-    b_nofm1: "No FM-1 found, nothing sent: connect the FM-1 by USB data cable, press Search again.",
+    b_nofm1: "No FM-1 found, nothing sent: connect the FM-1 by USB data cable, press Search again. USB HOST on at the FM-1? Switch it off and on with the cable plugged in, or switch USB HOST off in GLO.",
     b_manualno: "The chosen port does not answer like an FM-1: nothing sent. Choose the FM-1's port above, or “Port: automatic”.",
     b_to: "to: {p}", b_tonone: "to: no FM-1 connected",
     b_noanswer2: "No answer from the FM-1: on " + NAME + " (or Viral-FM1 0.46+), USB data cable? Several ports: choose above.",
-    b_nodevice: "No MIDI device: connect the FM-1 by USB data cable, press Connect.",
+    b_nodevice: "No MIDI device: connect the FM-1 by USB data cable, press Connect. USB HOST on at the FM-1? Switch it off and on with the cable plugged in, or switch USB HOST off in GLO.",
     b_armed: "bank {bank} armed for {n}", b_sending: "Sending {k} of {n}: {slot} {name} (to: {p})",
     b_stopped_at: "The FM-1 stopped answering at {slot}.", b_slot_err: "{slot}: {e}.",
     b_flashing: "Writing the last patches to the flash…",
@@ -2662,6 +2762,23 @@ const TEXT = {
     org_written: "Written: {n} slots (bank {banks}).", org_written_n: "{n} slots written.", org_stopped_w: "Stopped: {n} slots written.",
     org_notwritten: "Not written.", org_discarded: "Queued changes for bank {bank} discarded.",
     org_verify: "Read back differently after the write: {list}.", org_log_bakpend: "Backup: the FM-1's state, without the queued changes.",
+    org_drestore: "Restore all banks",
+    org_r_pending: "{n} changes are queued for the FM-1: write or discard them first, then restore.",
+    org_r_not: "{file} is not a backup of the banks: {why} Nothing written. To place its patches yourself: open it as a local bank (“Open …”) or upload it.",
+    org_r_why_none: "no single dumps in it.", org_r_why_multi: "it is a multi dump.", org_r_why_big: "it holds 512-byte singles of another model.",
+    org_r_why_bank: "its patches name no bank A–F (bank byte {list}).", org_r_why_dup: "slot {slot} is in it twice.",
+    org_r_nothing: "{file}: no patch in it fits this FM-1.", org_r_nolink: "No connection to the FM-1.",
+    org_log_r: "Restore: {file}: {n} patches for bank {banks}.",
+    org_r_h: "Restore banks from the backup?",
+    org_r_lead: "{file}: {n} patches will be written back to their slots in bank {banks}, overwriting those slots in the FM-1's flash. Slots not in the file stay as they are (nothing is cleared).",
+    org_r_line: "Bank {bank}: {n} patches ({first} … {last})",
+    org_r_skipbad: "Skipped: {n} damaged patches ({list}).", org_r_skipbank: "Skipped: {n} patches for bank {banks} (this FM-1 has banks A–{last}).",
+    org_r_note: "This cannot be undone on the device. To keep the FM-1's current patches, use “Back up all banks” first.",
+    org_r_go: "Restore", org_r_prog: "Restoring bank {bank}: {k} of {n} …", org_r_cancel: "Not restored.",
+    org_r_done_h: "Restore finished", org_r_done: "Restored: {n} patches in bank {banks}. Slots not in the file were left as they were.",
+    org_r_fail_h: "Restore not finished", org_r_fail: "Restore stopped: {why} {k} of {n} patches written.",
+    org_r_bank_ok: "Bank {bank}: {n} written.", org_r_bank_part: "Bank {bank}: {k} of {n} written, {m} not.", org_r_bank_none: "Bank {bank}: not written ({n}).",
+    org_r_again: "The restore can be repeated: run it again with the same file and every patch in it is written once more.",
     foot1: NAME + ": firmware for the FM-1 on fm1-base and felucca-bsp (from Felucca by Leo Kuroshita). FM-1 is a trademark of its owner.",
     foot2: "Installer part: MPL-2.0, no warranty, from fm1-base by Charles Vestal (with parts by Chris Farrell):",
     foot3: "Offline: everything in this one file.",
@@ -2920,6 +3037,7 @@ function fillPorts() {                   // the lists (the header's, the editor'
     sel.value = DEV.manual;
     sel.disabled = DEV.writing;
   }
+  if (typeof PCT !== "undefined") PCT.fill();
 }
 relang.push(fillPorts);
 function choosePort(name) {
@@ -4741,28 +4859,37 @@ const org = (() => {
   function changesOf(b) {
     return [...DB.banks[b].pending.entries()].sort((x, y) => x[0] - y[0]);
   }
-  function confirmWrite() {
+  // the dialog (the write's confirmation, the restore's confirmation and summary): its texts set each time. -> a promise
+  // of true (yes) or false (cancelled); cancel false: one button only (a summary), resolved when it is closed
+  function dlg({ h, lead, lines = [], note = "", go, cancel = true }) {
     const d = $o("confirm"), ul = $o("confirmlist");
+    $o("confirmh").textContent = h; $o("confirmn").textContent = lead;
+    $o("confirmnote").textContent = note; $o("confirmnote").hidden = !note;
     ul.textContent = "";
-    let n = 0;
-    DB.banks.forEach((B, b) => {
-      for (const [s, it] of changesOf(b)) {
-        const li = document.createElement("li"), was = B.slots[s];
-        li.textContent = slotName(b, s) + ": " + (it ? (was ? t("org_c_repl", { old: was.name || t("b_noname"), name: it.name || t("b_noname") })
-                                                         : t("org_c_new", { name: it.name || t("b_noname") }))
-                                                  : t("org_c_clear", { old: was ? was.name : "" }));
-        ul.append(li); n++;
-      }
-    });
-    $o("confirmn").textContent = t("org_confirm_n", { n, banks: DB.banks.map((B, b) => (B.pending.size ? dLetter(b) : "")).filter(Boolean).join(", ") });
-    if (!d.showModal) return Promise.resolve(confirm(t("org_confirm_h")));
+    for (const x of lines) { const li = document.createElement("li"); li.textContent = x; ul.append(li); }
+    ul.hidden = !lines.length;
+    $o("confirmyes").textContent = go; $o("confirmno").hidden = !cancel;
+    if (!d.showModal) return Promise.resolve(cancel ? confirm(h) : true);
     return new Promise((res) => {
       $o("confirmyes").onclick = () => { d.close(); res(true); };
       $o("confirmno").onclick = () => { d.close(); res(false); };
-      d.oncancel = () => res(false);
+      d.oncancel = () => res(!cancel);
       d.showModal();
-      $o("confirmno").focus();
+      (cancel ? $o("confirmno") : $o("confirmyes")).focus();
     });
+  }
+  function confirmWrite() {
+    const lines = [];
+    DB.banks.forEach((B, b) => {
+      for (const [s, it] of changesOf(b)) {
+        const was = B.slots[s];
+        lines.push(slotName(b, s) + ": " + (it ? (was ? t("org_c_repl", { old: was.name || t("b_noname"), name: it.name || t("b_noname") })
+                                                       : t("org_c_new", { name: it.name || t("b_noname") }))
+                                                : t("org_c_clear", { old: was ? was.name : "" })));
+      }
+    });
+    return dlg({ h: t("org_confirm_h"), lines, note: t("org_confirm_note"), go: t("org_confirm_go"),
+                 lead: t("org_confirm_n", { n: lines.length, banks: DB.banks.map((B, b) => (B.pending.size ? dLetter(b) : "")).filter(Boolean).join(", ") }) });
   }
   // opts: banks (only these banks' queues), quiet (no confirmation: the caller asked), onSlot(bank, k, n) after each
   // slot written. -> {ok, why}
@@ -4862,6 +4989,73 @@ const org = (() => {
     render();
     return r;
   }
+  // ---- restore all banks: a backup file (BK.backupBanks: each single's bank byte and program number its place) written
+  //      back by write() above (an upload per bank, the flash write, the names read back), after a confirmation of its
+  //      own. Slots the file does not name stay as they are: nothing is cleared. Banks this FM-1 does not have and
+  //      damaged singles are skipped and named. Queued changes refuse it (write or discard them first: not mixed in).
+  //      What a failure leaves queued is dropped again: a run again with the same file writes it all once more ----
+  let restoring = false;
+  async function restore(f) {            // f: a File (or {name, arrayBuffer()}) -> {ok, why?, written, n}
+    if (busy || restoring) return { ok: false };
+    if (pendingN()) { st.say("org_r_pending", { n: pendingN() }, true); return { ok: false }; }
+    let r;
+    try { r = BK.parseFile(new Uint8Array(await f.arrayBuffer()), f.name); }
+    catch (e) { st.raw(f.name + ": " + e.message, true); return { ok: false }; }
+    const P = BK.backupBanks(r);
+    if (P.err) {
+      const d = P.detail;
+      const why = t("org_r_why_" + P.err, P.err === "bank" ? { list: d.join(", ") } : P.err === "dup" ? { slot: slotName(d[0], d[1]) } : null);
+      st.say("org_r_not", { file: f.name, why }, true);
+      log(t("org_r_not", { file: f.name, why }));
+      return { ok: false, why };
+    }
+    restoring = true; render();
+    try {
+      const L = await link();
+      if (!L) return { ok: false };
+      const nb = nbanks();
+      const all = [...P.banks.keys()].sort((a, b) => a - b), want = all.filter((b) => b < nb), gone = all.filter((b) => b >= nb);
+      const nOf = (bs) => bs.reduce((n, b) => n + P.banks.get(b).length, 0);
+      const skips = [];
+      if (P.bad.length) skips.push(t("org_r_skipbad", { n: P.bad.length, list: P.bad.map((s) => slotName(s.bank - 3, s.prog)).join(", ") }));
+      if (gone.length) skips.push(t("org_r_skipbank", { n: nOf(gone), banks: gone.map(dLetter).join(", "), last: dLetter(nb - 1) }));
+      log(t("org_log_r", { file: f.name, n: nOf(all), banks: all.map(dLetter).join(", ") }));
+      skips.forEach((x) => log(x));
+      if (!want.length) { st.say("org_r_nothing", { file: f.name }, true); return { ok: false, why: skips.join(" ") }; }
+      // the names read now (version 4; four frames a bank): the write's read-back compares whole banks, and a patch
+      // saved on the FM-1 since the last read is then not taken for a wrong write
+      if ((L.ver | 0) >= V_ORG && !(await readBanks(want))) return { ok: false };
+      const n = nOf(want), banks = want.map(dLetter).join(", ");
+      const lines = want.map((b) => { const ss = P.banks.get(b); return t("org_r_line", { bank: dLetter(b), n: ss.length, first: slotName(b, ss[0].prog), last: slotName(b, ss[ss.length - 1].prog) }); });
+      if (!(await dlg({ h: t("org_r_h"), lead: t("org_r_lead", { file: f.name, n, banks }), lines: lines.concat(skips), note: t("org_r_note"), go: t("org_r_go") }))) {
+        st.say("org_r_cancel");
+        return { ok: false };
+      }
+      for (const b of want) DB.banks[b].pending = new Map(P.banks.get(b).map((s) => [s.prog, itemOf(s, f.name)]));
+      render();
+      const w = await write({ banks: want, quiet: true, onSlot: (b, k, m) => st.say("org_r_prog", { bank: dLetter(b), k, n: m }) });
+      const left = new Map(want.map((b) => [b, DB.banks[b].pending.size]));
+      for (const b of want) DB.banks[b].pending.clear();   // (not written: not left queued; the restore again writes it)
+      render();
+      const written = n - [...left.values()].reduce((a, x) => a + x, 0);
+      if (w.ok) {
+        st.say("org_r_done", { n, banks });
+        log(t("org_r_done", { n, banks }));
+        dlg({ h: t("org_r_done_h"), lead: t("org_r_done", { n, banks }), lines: want.map((b) => t("org_r_bank_ok", { bank: dLetter(b), n: P.banks.get(b).length })).concat(skips), go: t("w_close"), cancel: false });
+        return { ok: true, written, n };
+      }
+      const why = w.why || t("org_r_nolink");
+      const per = want.map((b) => {
+        const m = P.banks.get(b).length, k = m - left.get(b);
+        return k === m ? t("org_r_bank_ok", { bank: dLetter(b), n: m }) : k ? t("org_r_bank_part", { bank: dLetter(b), k, n: m, m: m - k }) : t("org_r_bank_none", { bank: dLetter(b), n: m });
+      });
+      st.say("org_r_fail", { why, k: written, n }, true);
+      log(t("org_r_fail", { why, k: written, n }));
+      per.forEach((x) => log(x));
+      dlg({ h: t("org_r_fail_h"), lead: t("org_r_fail", { why, k: written, n }), lines: per.concat(skips), note: t("org_r_again"), go: t("w_close"), cancel: false });
+      return { ok: false, why, written, n };
+    } finally { restoring = false; render(); }
+  }
   function discard() {
     if (busy || !DB.banks[DB.cur].pending.size) return;
     snap();
@@ -4912,7 +5106,7 @@ const org = (() => {
     for (const b of banks) {
       const filled = DB.banks[b].slots.map((x, i) => i).filter((i) => DB.banks[b].slots[i]);
       if (!(await need(b, filled))) return;
-      for (const i of filled) list.push({ it: DB.banks[b].slots[i], prog: i, bank: BK.bankByte(b) });
+      for (const i of filled) if (DB.banks[b].slots[i]) list.push({ it: DB.banks[b].slots[i], prog: i, bank: BK.bankByte(b) });   // (emptied on the FM-1 since the names were read: need() found it so)
     }
     if (!list.length) { st.say("org_empty", null, true); return; }
     if (banks.some((b) => DB.banks[b].pending.size)) log(t("org_log_bakpend"));
@@ -5032,6 +5226,7 @@ const org = (() => {
     $o("ren").disabled = busy || filledSel(side).length !== 1;
     $o("undo").disabled = busy || !undo.length;
     for (const id of ["lnew", "lopen", "lclose", "lren", "editget", "dbak", "dbakall"]) $o(id).disabled = busy;
+    $o("drestore").disabled = busy || restoring;
     $o("lclose").disabled = busy || !b; $o("lren").disabled = busy || !b;
     $o("lsave").disabled = busy || !b || !nL;
     $o("lsave").classList.toggle("hot", !!(b && b.dirty));
@@ -5174,6 +5369,12 @@ const org = (() => {
   $o("dexp").onclick = () => exportSel("D");
   $o("dbak").onclick = () => backup(false);
   $o("dbakall").onclick = () => backup(true);
+  $o("drestore").onclick = () => {
+    if (busy || restoring) return;
+    if (pendingN()) { st.say("org_r_pending", { n: pendingN() }, true); return; }
+    $o("rfile").click();
+  };
+  $o("rfile").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) restore(f); };
   $o("editget").onclick = editToLocal;
   $o("dread").onclick = () => readBanks();
   $o("dstop").onclick = () => { stop = true; };
@@ -5220,7 +5421,7 @@ const org = (() => {
     LB.cur = 0;
   }
   xReady = true;
-  const self = { refresh: render, show, addFiles, transfer, swap, clearSel, rearrange, rename, write, writeFactory, readBanks, backup,
+  const self = { refresh: render, show, addFiles, transfer, swap, clearSel, rearrange, rename, write, writeFactory, readBanks, backup, restore,
                  exportSel, saveLocal, doUndo, choose, editToLocal,
                  get LB() { return LB; }, get DB() { return DB; }, get sel() { return sel; }, get busy() { return busy; },
                  set side(v) { side = v; }, get side() { return side; } };
@@ -5367,10 +5568,10 @@ const ed = (() => {
   function options(c) {                  // a list's entries: [value, text]
     const p = def(c), k = kindOf(c), n = maxOf(c), o = [];
     if (isRT(p)) {
-      const l = en(p.e);
-      l.forEach((x, i) => o.push([i, x]));
+      const l = en(p.e), v = buf[c.b];
+      l.forEach((x, i) => { if (x !== "--" || i === v) o.push([i, x]); });   // (1.19.37: a destination that does nothing
+                                         // hidden, as the panel's list (ui.c rt_hid), but the patch's own value)
       if (shim) for (let t = 0; t < X.nt; t++) o.push([X.vd + t, X.tn[t]]);
-      const v = buf[c.b];
       if (v >= l.length && v < X.vd) o.push([v, vtext(c, v)]);   // (a duplicate code of the reference's: as it is)
       return o;
     }
@@ -5392,33 +5593,35 @@ const ed = (() => {
       ["FM/SYNC", [G(["OSCS:FM/SYNC"])]],
       ["MIX", [G(["OSCS:MIX", "OSCS:MIX 2#37,38,39"])]],
       ["UNISON", [G(["OSCS>UNISON"])]],
-      ["VOICE", [G(["OSCS>VOICE"])]],
+      ["VOICE", [G(["OSCS:VOICE", "OSCS:BEND"])]],
       ["VELO", [G(["OSCS>VELOCITY"])]],
     ]],
     ["filter", "s_filter", [
       ["FILTER", [G(["FILTERS:FLT MODES#51", "FILTERS:FILTER 1"], { t: "FILTER 1", half: 1 }),
                   G(["FILTERS:FLT MODES#52", "FILTERS:FILTER 2"], { t: "FILTER 2", half: 1 }),
-                  G(["FILTERS:FLT MODES#53,48", "OSCS:MIX 2#49", "FILTERS>SATURATION"])]],
+                  G(["FILTERS:FLT MODES#53,48", "OSCS:MIX 2#49"])]],
       ["MORE", [G(["FILTERS>ENV POLARITY", "FILTERS>CUTOFF LINK", "FILTERS>KEY BASE"])]],
-      ["VELO", [G(["FILTERS>VELOCITY"])]],
+      ["VELO", [G(["FILTERS:FILT VELO"])]],
     ]],
     ["env", "s_env", [
       ["ENV", [G(["ENV:FILT ENV"], { t: "FILTER ENV", half: 1, env: "flt" }), G(["ENV:AMP ENV"], { t: "AMP ENV", half: 1, env: "amp" })]],
-      ["SLOPES", [G(["ENV>SLOPES"])]],
+      ["SLOPES", [G(["ENV:SLOPES"])]],
     ]],
     ["lfo", "s_lfo", [
-      ["LFO 1", [G(["LFO:LFO 1", "LFO>LFO 1"])]],
-      ["LFO 2", [G(["LFO:LFO 2", "LFO>LFO 2"])]],
-      ["LFO 3", [G(["LFO:LFO 3", "LFO>LFO 3"])]],
+      ["LFO 1", [G(["LFO:LFO 1", "LFO:LFO 1 SET", "LFO:LFO 1 MOD", "LFO>LFO 1"])]],   // (1.19.40: the panel's blocks)
+      ["LFO 2", [G(["LFO:LFO 2", "LFO:LFO 2 SET", "LFO:LFO 2 MOD", "LFO>LFO 2"])]],
+      ["LFO 3", [G(["LFO:LFO 3", "LFO:LFO 3 SET"])]],
     ]],
     ["fx", "s_fx", [
-      ["DLY/REV", [G(["FX>DELAY/REVERB", "FX:DLY/REV", "FX:DELAY", "FX:REVERB", "FX:DELAY MOD"])]],
+      ["DLY/REV", [G(["FX:DLY/REV#112", "FX>DELAY/REVERB", "FX:DLY/REV#113", "FX:DELAY#114,115", "FX:DELAY MOD",
+                      "FX:DLY/REV#119", "FX:REVERB"])]],   // (1.19.42: EDIT > DELAY/REVERB the clock alone; the
+                                         // order and the labels as when that group held all nine)
       ["SHIMMER", [G(["FX:SHIMMER", "FX>SHIMMER"])]],
-      ["CHORUS", [G(["FX>CHORUS", "FX:CHORUS"])]],
+      ["CHORUS", [G(["FX:CHORUS#105,106,107", "FX>CHORUS#108", "FX:CHORUS#109", "FX>CHORUS#110"])]],
       ["PHASER", [G(["FX>PHASER", "FX:PHASER"])]],
-      ["DIST", [G(["FX>DIST/BOOST", "FX:DIST"])]],
+      ["DIST", [G(["FX:DIST"])]],
       ["EQ", [G(["FX>EQ"])]],
-      ["IN/OUT", [G(["FX>INPUT"], { t: "INPUT" }), G(["FX>OUTPUT", "FX:LEVEL"], { t: "OUTPUT" })]],
+      ["IN/OUT", [G(["FX>INPUT"], { t: "INPUT" }), G(["FX:LEVEL"], { t: "OUTPUT" })]],
     ]],
     ["arp", "s_arp", [
       ["ARP", [G(["ARP:ARP"])]],
@@ -6184,6 +6387,114 @@ const LSET = (() => {
   self.importAll = importAll; self.decode = decode;
   Object.defineProperty(self, "busy", { get: () => busy });
   paint();
+  return self;
+})();
+
+// ---- the Program Change test (a dialog opened from the Patches tab): Bank Select (CC 0 = 0, CC 32 = bank 0..5) and Program Change (patch - 1) on a
+//      channel, out of any WebMIDI output; a step helper for quick successions. Nothing is read back. ----
+const PCT = (() => {
+  const self = { sent: [], seq: null };
+  let n = 1;
+  const hex = (m) => m.map((b) => b.toString(16).toUpperCase().padStart(2, "0")).join(" ");
+  const clampN = (v) => Math.max(1, Math.min(128, Math.round(Number(v)) || 1));
+  const chan = () => Math.max(1, Math.min(16, Math.round(Number($("pc-ch").value)) || 1)) - 1;
+  const outs = () => (DEV.access ? [...DEV.access.outputs.values()].filter((o) => o.state !== "disconnected") : []);
+  function say(k, v, bad) { const e = $("pc-status"); e.textContent = k ? t(k, v) : ""; e.className = "status" + (bad ? " err" : ""); }
+  function fill() {
+    const sel = $("pc-port"), keep = sel.value, os = outs();
+    const want = os.some((o) => o.id === keep) ? keep : (DEV.pair && os.some((o) => o.id === DEV.pair.output.id) ? DEV.pair.output.id : (os[0] ? os[0].id : ""));
+    sel.replaceChildren(...(os.length ? os.map((o) => new Option(o.name || o.id, o.id)) : [new Option(t("pc_noport"), "")]));
+    sel.value = want;
+    sel.disabled = !os.length;
+    for (const id of ["pc-send", "pc-dec", "pc-inc", "pc-run"]) $(id).disabled = !os.length || !!self.seq;
+    for (const b of $("pc-quick").children) b.disabled = !os.length || !!self.seq;
+  }
+  function fillBank() {
+    const sel = $("pc-bank"), keep = sel.value;
+    sel.replaceChildren(new Option(t("pc_nobank"), ""), ...[..."ABCDEF"].map((l, k) => new Option(l, String(k))));
+    sel.value = keep;
+  }
+  function logLine(msgs) {
+    self.sent.push(msgs.map(hex).join("  "));
+    if (self.sent.length > 10) self.sent.shift();
+    $("pc-log").textContent = self.sent.join("\n");
+    $("pc-log").scrollTop = $("pc-log").scrollHeight;
+  }
+  function setN(v) { n = clampN(v); $("pc-n").value = String(n); }
+  async function out() {
+    const o = outs().find((x) => x.id === $("pc-port").value);
+    if (!o) return null;
+    try { await o.open(); } catch (_) { /* send opens it on its own */ }
+    return o;
+  }
+  // one patch: Bank Select first when chosen (bank: true), then the Program Change
+  async function sendPatch(num, bank) {
+    const o = await out();
+    if (!o) { say("pc_noport", null, true); return false; }
+    const ch = chan(), msgs = [];
+    const b = $("pc-bank").value;
+    if (bank && b !== "") msgs.push([0xB0 | ch, 0, 0], [0xB0 | ch, 32, Number(b)]);
+    msgs.push([0xC0 | ch, num - 1]);
+    try { for (const m of msgs) o.send(m); } catch (_) { say("pc_fail", null, true); return false; }
+    logLine(msgs);
+    return true;
+  }
+  async function send(num, bank = true) {
+    setN(num);
+    if (await sendPatch(n, bank)) say("pc_sent", { n });
+  }
+  function stop(why) {
+    const q = self.seq;
+    if (!q) return;
+    clearTimeout(q.timer);
+    self.seq = null;
+    $("pc-stop").disabled = true;
+    fill();
+    if (why) say("pc_stopped", { i: q.i, n: q.n });
+  }
+  async function run() {
+    if (self.seq) return;
+    const cnt = Math.max(1, Math.min(999, Math.round(Number($("pc-cnt").value)) || 1)), every = Number($("pc-int").value) || 200;
+    const q = self.seq = { i: 0, n: cnt, timer: 0 };
+    $("pc-stop").disabled = false;
+    fill();
+    const step = async () => {
+      if (self.seq !== q) return;
+      const ok = await sendPatch(n, q.i === 0);         // (the Bank Select once, with the first: it stays set)
+      if (self.seq !== q) return;
+      if (!ok) { stop(false); return; }
+      q.i++;
+      say("pc_running", { i: q.i, n: q.n });
+      if (q.i >= q.n) { stop(false); say("pc_done", { n: q.n }); return; }
+      setN(n % 128 + 1);                                 // (stepping up, 128 -> 1)
+      q.timer = setTimeout(step, every);
+    };
+    await step();
+  }
+  $("pc-send").addEventListener("click", () => send($("pc-n").value));
+  $("pc-dec").addEventListener("click", () => send(Math.max(1, clampN($("pc-n").value) - 1)));
+  $("pc-inc").addEventListener("click", () => send(Math.min(128, clampN($("pc-n").value) + 1)));
+  $("pc-n").addEventListener("change", () => setN($("pc-n").value));
+  $("pc-n").addEventListener("keydown", (e) => { if (e.key === "Enter") send($("pc-n").value); });
+  $("pc-ch").addEventListener("change", () => { $("pc-ch").value = String(chan() + 1); });
+  $("pc-run").addEventListener("click", () => { setN($("pc-n").value); run(); });
+  $("pc-stop").addEventListener("click", () => stop(true));
+  $("pc-open").addEventListener("click", () => { fill(); $("pc-box").showModal(); });
+  $("pc-close").addEventListener("click", () => $("pc-box").close());
+  $("pc-box").addEventListener("close", () => stop(true));       // (a sequence does not run on behind a closed dialog)
+  $("pc-scan").addEventListener("click", async () => {
+    try { await midiAccess(); } catch (_) { say(navigator.requestMIDIAccess ? "pc_noport" : "pc_noacc", null, true); return; }
+    fill();
+  });
+  for (const k of [1, 2, 3, 4, 8, 16, 32, 64, 128]) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "plain small"; b.textContent = String(k);
+    b.addEventListener("click", () => send(k));
+    $("pc-quick").append(b);
+  }
+  self.fill = fill;
+  relang.push(() => { fillBank(); fill(); });
+  fillBank(); fill();
   return self;
 })();
 

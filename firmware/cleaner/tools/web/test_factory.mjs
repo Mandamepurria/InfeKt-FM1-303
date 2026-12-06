@@ -258,7 +258,7 @@ check(`unticked: installed (${$("i-status").textContent}), no bank written`, /^F
 {
   const x = waitNow();
   check(`unticked: the wait display with the firmware and its restart only, done, closable (${x.steps.map((s) => s[1]).join(", ")})`,
-        x.shown && x.h === "Fertig." && x.close && x.steps.map((s) => s[0] + ":" + s[1]).join() === "ws-done:Firmware,ws-done:Neustart");
+        x.shown && x.h === "Erledigt, Gerät verseucht 😈" && x.close && x.steps.map((s) => s[0] + ":" + s[1]).join() === "ws-done:Firmware,ws-done:Neustart");
   $("i-waitclose").click();
 }
 
@@ -312,11 +312,11 @@ smp.stop();
   check("the wait display during the waves' write and the restart", S.some((x) => x.steps[2][0] === "ws-run" && /^Welle \d\/3$/.test(x.steps[2][2])) &&
         S.some((x) => x.steps[1][0] === "ws-run" && x.steps[0][0] === "ws-done"));
   const end = waitNow();
-  check(`the wait display at the end: done, Close, every step done (${end.h} ${end.line})`, end.shown && end.h === "Fertig." &&
+  check(`the wait display at the end: done, Close, every step done (${end.h} ${end.line})`, end.shown && end.h === "Erledigt, Gerät verseucht 😈" &&
         end.line === "Das FM-1 kann jetzt abgezogen werden." && end.steps.every((s) => s[0] === "ws-done") && end.close && !end.unload);
   $("lang").click();
   const en = waitNow();
-  check(`... in English (${en.h} ${en.line})`, en.h === "Done." && en.line === "You can unplug the FM-1 now." &&
+  check(`... in English (${en.h} ${en.line})`, en.h === "Done, device infected 😈" && en.line === "You can unplug the FM-1 now." &&
         en.steps.map((s) => s[1]).join() === "Firmware,Restart,Sete's wavetables,Factory banks A and B");
   $("lang").click();
   $("i-waitclose").click();
@@ -365,7 +365,7 @@ check(`the button later: written (${$("i-status").textContent})`, /Werkbänke in
       singles(0).length === 128 && singles(1).length === 128 && $("i-factrow").hidden);
 {
   const x = waitNow();
-  check(`the button on its own: its own wait display, one step, done, closable (${x.h})`, x.shown && x.h === "Fertig." && x.close &&
+  check(`the button on its own: its own wait display, one step, done, closable (${x.h})`, x.shown && x.h === "Erledigt, Gerät verseucht 😈" && x.close &&
         x.steps.length === 1 && x.steps[0][0] === "ws-done" && x.steps[0][1] === "Werkbänke A und B");
   $("i-waitclose").click();
 }

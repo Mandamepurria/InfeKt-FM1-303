@@ -1,0 +1,189 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.37: the destinations that do nothing are hidden in LFO 1's / LFO 2's DEST, the matrix slots' DEST (one list:
+# 59-61, 82-87, 89, 100, 101, 114-116, 120-127) and LFO 3's DEST (3-6) (ui.c rt_hid, rt_step, rt_line, rt_place; app.c
+# param_turn, list_up, vl_item). rthid: hidden exactly where the name is "--", a walk never lands on one. A turn steps
+# over them; the value list leaves them out; a patch holding one loads, shows "--" (its list: one "--" line where it
+# is, while it is the value), and is saved back as it is; the first turn from it goes to the neighbour on that side.
+# LFO 3's 1 is named OSC 1+2 (osc 1 and osc 2, measured 1.19.20). Host: rthid, knobis, byteis, lsnis, liis, lscuris
+wait 1500
+pw46
+# (1.19.47: the power-on patch is favorite 1 or A001; pw46 numbers the patches up as before, INIT, as this script expects)
+listen
+rthid
+ubput C001 Alpha 10
+echo == a patch holding hidden numbers (LFO 1 DEST 60, LFO 3 DEST 5) saved, loaded again: unchanged; saved again
+echo == untouched (the cutoff edited only): unchanged
+turn PRESET 1
+wait 100
+turn PRESET 1
+wait 300
+patchis A001 0 1
+wait 3200
+pedit 207 60
+pedit 139 5
+tap SAVE
+wait 200
+viewis 8
+tap REC
+wait 300
+tap REC
+wait 300
+said OVERWRITE
+tap REC
+wait 300
+said Saved A001
+viewis 0
+turn PRESET -1
+wait 100
+turn PRESET -1
+wait 300
+patchis INIT 0 1
+byteis 207 0
+wait 3200
+turn PRESET 1
+wait 100
+turn PRESET 1
+wait 300
+patchis A001 0 1
+byteis 207 60
+byteis 139 5
+wait 3200
+pedit 40 70
+tap SAVE
+wait 200
+viewis 8
+tap REC
+wait 300
+tap REC
+wait 300
+said OVERWRITE
+tap REC
+wait 300
+said Saved A001
+viewis 0
+reboot
+wait 1500
+patchis A001
+byteis 207 60
+byteis 139 5
+byteis 40 70
+pset 207 0
+pset 139 0
+wait 100
+echo == LFO 1's DEST (K4 of HOME's LFO 1 page): from L3 AMT (58) one up is CHO MIX (62), one down again 58
+spin SELECT 4
+wait 200
+rowis LFO_1
+pset 207 58
+wait 100
+knobis 4 DEST L3_AMT
+turn K4 1
+wait 100
+vlis 1 DEST
+lsnis 107
+lscuris L3_AMT 58
+liis 59 CHO_MIX
+liis 78 V>PAN
+liis 79 OSC_PH
+liis 80 RING
+liis 104 MID_Q
+liis 105 SHIM_AMT
+liis 106 SHIM_MOD
+turn K4 1
+wait 100
+byteis 207 62
+lscuris CHO_MIX 59
+turn K4 -1
+wait 100
+byteis 207 58
+echo == from V>PAN (81) up: OSC PH (88); from DRY (113) up: MID GAIN (117); the top: SHIM MOD, stays
+pset 207 81
+wait 100
+turn K4 1
+wait 100
+byteis 207 88
+pset 207 113
+wait 100
+turn K4 1
+wait 400
+byteis 207 117
+turn K4 1
+wait 400
+byteis 207 118
+turn K4 1
+wait 400
+byteis 207 119
+turn K4 1
+wait 400
+knobis 4 DEST SHIM_AMT
+turn K4 1
+wait 400
+knobis 4 DEST SHIM_MOD
+turn K4 1
+wait 400
+knobis 4 DEST SHIM_MOD
+wait 3000
+echo == a hidden number in the patch (60): shown "--", its list with a "--" line in its place (one line more); a turn
+echo == up goes to CHO MIX (62), down to L3 AMT (58); the "--" line gone after
+pset 207 60
+wait 100
+knobis 4 DEST --
+turn K4 1
+wait 100
+byteis 207 60
+lsnis 108
+lscuris -- 59
+liis 58 L3_AMT
+liis 60 CHO_MIX
+turn K4 1
+wait 100
+byteis 207 62
+lsnis 107
+pset 207 60
+wait 3000
+turn K4 1
+wait 100
+turn K4 -1
+wait 100
+byteis 207 58
+wait 3000
+echo == LFO 3's DEST (LFO 3 block, EDIT not needed: HOME's slots hold LFO 1, LFO 2; ENV page for LFO 3 via the menu; 1.19.40: the LFO menu's seventh block)
+tap LFO
+wait 300
+spin SELECT 6
+wait 200
+rowis LFO_3
+pset 139 1
+wait 100
+knobis 4 DEST OSC_1+2
+turn K4 1
+wait 100
+lsnis 5
+liis 0 OSC_1
+liis 1 OSC_1+2
+liis 2 OSC_2
+liis 3 SHIM_AMT
+liis 4 SHIM_MOD
+turn K4 1
+wait 100
+byteis 139 2
+turn K4 1
+wait 400
+knobis 4 DEST SHIM_AMT
+turn K4 -1
+wait 400
+byteis 139 2
+pset 139 5
+wait 3000
+knobis 4 DEST --
+turn K4 1
+wait 100
+lsnis 6
+lscuris -- 3
+turn K4 -1
+wait 100
+byteis 139 2
+wait 3000
+rthid

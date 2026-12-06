@@ -1,0 +1,51 @@
+diff --git a/cleaner/fm1/app.c b/cleaner/fm1/app.c
+index c0f8af1..a7b8d77 100644
+--- a/cleaner/fm1/app.c
++++ b/cleaner/fm1/app.c
+@@ -1964,6 +1964,15 @@ static struct {
+                                           * draw again for a learned or moved line, CS_ROWS); when the last was shown;
+                                           * when the rows were drawn for one */
+ } cs PLAT_HIRAM;
++#ifdef CX_TEST_LOG
++/* (1.19.54, a test build only) the controllers' timing for the emulator (docs/v1.19.54.md section 2): the audio
++ * interrupt's blocks counted (tl_blk); CC 40 and CC 74 as they arrive (blk << 8 | value) and every value the engine is
++ * given for patch byte 40 (bit 31 set); read with the emulator's --dump at the end of a run */
++#define TL_N 768u
++static volatile uint32_t tl_log[TL_N] PLAT_HIRAM;
++static volatile uint32_t tl_n PLAT_HIRAM, tl_blk PLAT_HIRAM;
++#define TL_PUT(w) do { if (tl_n < TL_N) tl_log[tl_n++] = (w); } while (0)
++#endif
+ #define CS_WAIT (1u << 24)
+ #define CS_LRN (1u << 25)
+ #define CS_ROWS (1u << 26)
+@@ -2085,6 +2094,9 @@ static UI_LATE void eng_to(uint32_t to, uint32_t st, uint32_t d1, uint32_t d2)
+ {
+     sy_synth *p = to == EM_B ? &SB : &S;
+     if (st == SY_EV_PARAM && d2 > 127u) d2 = 127u;
++#ifdef CX_TEST_LOG
++    if (d1 == 40u && (st == SY_EV_PARAM || (st & 0xF0u) == 0xB0u)) TL_PUT(0x80000000u | tl_blk << 8 | d2);
++#endif
+     if ((st & 0xF0u) == 0xB0u && d1 == 120u) eng_panic();   /* (1.18C49: all sound off, the tails too: the panel's
+                                           * PANICs and MIDI in's CC 120; CC 123, all notes off, releases the notes alone) */
+     if (eng.syn) {
+@@ -4985,6 +4997,9 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
+     static float vg = 1.f;               /* the synth's volume (set.vol) as a gain, glided a block at a time */
+ #ifdef HYB_MULTI
+     sy_xclk_ul = set.ck_fl & CK_FL_UNLOCK;   /* (1.19.14: CLK LOCK locks the patch arpeggiator too, synth.c arp_cph) */
++#endif
++#ifdef CX_TEST_LOG
++    tl_blk++;
+ #endif
+     if (patch_req >= 0) {                /* a patch change: between two blocks */
+ #ifdef HYB_MULTI
+@@ -5063,6 +5078,10 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
+                                           * the clock) */
+         uint32_t st = (pkt >> 8) & 0xFFu, cin = pkt & 0x0Fu;
+         const uint32_t rt = st == 0xF8u || st == 0xFAu || st == 0xFBu || st == 0xFCu;   /* (clock and transport) */
++#ifdef CX_TEST_LOG
++        if ((st & 0xF0u) == 0xB0u && ((pkt >> 16 & 0x7Fu) == 40u || (pkt >> 16 & 0x7Fu) == 74u))
++            TL_PUT(tl_blk << 8 | (pkt >> 24 & 0x7Fu));
++#endif
+         if ((uint32_t)port < NPORTS && (set.in_off >> port & 1u))
+             continue;                    /* (an IN port off: nothing from it, not even thru; SysEx comes another way,
+                                           * the platform's, and is not touched) */

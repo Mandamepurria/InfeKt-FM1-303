@@ -1,0 +1,267 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.37: the parameters' lists in alphabetical order (app.c PL_ORD, pl_build, ub_walk): PLAY mode's ASSIGN choices
+# (the fixed DEFAULT, SMART, PRESET, TEMPO, VOLUME on top; MASTER's DEFAULT, SMART, TEMPO, VOLUME), a USER knob's (NONE
+# on top, the shimmer's values merged in) and GLO > ALGO KNOB's (TEMPO on top). plsort: every list sorted, each
+# parameter once, the table complete. Choosing a line still stores its parameter's code (pmis, ukis, akis); the cursor
+# opens on the current assignment (lscuris); settings stored by 1.19.36 (codes) mean the same parameters. OCT- / OCT+
+# with a list open jump by first letter (pj_jump; "LETTER X" in the strip), the octave unchanged. Lines (USER list):
+# AEnv Slope 1, Amp Attack 2, B 11, C 15, Cutoff 21, LFO3 Rate 100, Mx3B Dest 114, Shim Tone 170, Tempo 177,
+# Vel>Shape 2 192 (ASSIGN: + 4, less the shimmer's nine after them)
+# (1.19.67: MOD WHEEL a fixed choice after VOLUME, the parameters one line later; SELECT's default MOD WHEEL, SMART
+# before: mod_wheel_c11967)
+wait 1500
+listen
+plsort
+echo == ASSIGN: K1's choices, the fixed ones first, then AEnv Slope .. Vel>Shape 2
+press PLAY
+wait 600
+release PLAY
+wait 300
+said Play mode ON
+press OCT-
+wait 600
+tap PLAY
+release OCT-
+wait 300
+viewis 7
+tap REC
+wait 200
+lscuris DEFAULT|Cutoff 0
+pcis 0 DEFAULT|Cutoff 0
+pcis 1 SMART|Osc1_PW
+pcis 2 PRESET
+pcis 3 TEMPO
+pcis 4 VOLUME
+pcis 5 MOD_WHEEL
+pcis 6 PLAY_OVER
+pcis 7 ARP_ON/OFF
+pcis 8 AEnv_Slope
+pcis 9 Amp_Attack
+pcis 28 Cutoff
+pcis 107 LFO3_Rate
+pcis 175 Tempo
+pcis 190 Vel>Shape_2
+echo == OCT+ / OCT-: by first letter; the octave stays
+octis 0
+tap OCT+
+wait 200
+said LETTER A
+lscuris AEnv_Slope 8
+tap OCT+
+wait 200
+said LETTER B
+lscuris Bend_Down 18
+tap OCT+
+wait 200
+said LETTER C
+lscuris Chorus_Delay 22
+lsgo Cutoff
+wait 200
+tap OCT-
+wait 200
+said LETTER C
+lscuris Chorus_Delay 22
+tap OCT-
+wait 200
+said LETTER B
+lscuris Bend_Down 18
+tap OCT-
+wait 200
+tap OCT-
+wait 200
+said TOP
+lscuris DEFAULT|Cutoff 0
+lsgo Vel>Shape_2
+wait 200
+tap OCT+
+wait 200
+said LETTER V
+lscuris Vel>Shape_2 190
+octis 0
+echo == K1 to Amp Attack (by name): its code 3b; REC again: the cursor on it
+lsgo Amp_Attack
+wait 200
+tap REC
+wait 200
+said K1 Amp Attack
+pmis 0 Amp_Attack 3b
+tap REC
+wait 200
+lscuris Amp_Attack 9
+tap HOME
+wait 200
+echo == K2 LFO3 Rate, K3 TEMPO (fixed), K4 Tempo (GROOVE's), SELECT Vel>Shape 2, ALGO Mx3B Dest
+turn SELECT 1
+wait 200
+tap REC
+wait 200
+lsgo LFO3_Rate
+wait 200
+tap REC
+wait 200
+pmis 1 LFO3_Rate
+turn SELECT 1
+wait 200
+tap REC
+wait 200
+lsgo TEMPO
+wait 200
+tap REC
+wait 200
+pmis 2 Tempo 103
+turn SELECT 1
+wait 200
+tap REC
+wait 200
+lsgo Tempo
+wait 200
+lscuris Tempo 175
+tap REC
+wait 200
+pmis 3 Tempo
+turn SELECT 1
+wait 200
+tap REC
+wait 200
+lsgo Vel>Shape_2
+wait 200
+tap REC
+wait 200
+pmis 4 Vel>Shape_2
+turn SELECT 2
+wait 200
+tap REC
+wait 200
+lsgo Mx3B_Dest
+wait 200
+tap REC
+wait 200
+pmis 6 Mx3B_Dest
+tap REC
+wait 200
+lscuris Mx3B_Dest 121
+tap HOME
+wait 200
+echo == MASTER: its four fixed choices, then the same order
+turn SELECT 1
+wait 200
+tap REC
+wait 200
+pcis 3 VOLUME
+pcis 4 AEnv_Slope
+pcis 24 Cutoff
+lsgo Cutoff
+wait 200
+tap REC
+wait 200
+mkis Cutoff
+tap HOME
+wait 300
+tap HOME
+wait 300
+press PLAY
+wait 600
+release PLAY
+wait 300
+said Play mode OFF
+echo == GLO > ALGO KNOB: TEMPO, MOD WHEEL (1.19.68), then AEnv Slope ..; LFO3 Rate by name; the cursor on it again; OCT+ the next letter
+tap GLO
+wait 200
+glopos ALGO_KNOB
+tap REC
+wait 100
+lscuris TEMPO 0
+liis 1 MOD_WHEEL
+liis 2 PLAY_OVER
+liis 3 ARP_ON/OFF
+liis 4 AEnv_Slope
+liis 173 Shim_Tone
+liis 195 Vel>Shape_2
+lsgo LFO3_Rate
+wait 100
+tap REC
+wait 200
+akis LFO3_Rate
+tap REC
+wait 100
+lscuris LFO3_Rate 103
+tap OCT+
+wait 200
+said LETTER M
+lscuris Mx1_Amount 105
+akis Mx1_Amount
+tap REC
+wait 200
+tap HOME
+wait 300
+echo == a USER knob's list: NONE, MOD WHEEL (1.19.68), then the same with the shimmer's values; Shim Tone (code f3) and Mx3B Dest by name
+spin SELECT 1
+wait 200
+spin SELECT 5
+wait 200
+spin SELECT 1
+wait 200
+viewis 1
+lsgo EDIT_USER_1
+wait 200
+tap REC
+wait 200
+tap REC
+wait 200
+lscuris Cutoff 24
+liis 0 NONE
+liis 1 MOD_WHEEL
+liis 2 PLAY_OVER
+liis 3 ARP_ON/OFF
+liis 4 AEnv_Slope
+liis 167 Shim_Amount
+liis 195 Vel>Shape_2
+lsgo Shim_Tone
+wait 200
+tap REC
+wait 300
+ukis 1 1 Shim_Tone
+tap REC
+wait 200
+lscuris Shim_Tone 173
+tap OCT-
+wait 200
+said LETTER S
+lscuris Satur_Type 166
+lsgo Mx3B_Dest
+wait 200
+tap REC
+wait 300
+ukis 1 1 Mx3B_Dest
+echo == SAVE, reboot: kept
+tap GLO
+wait 200
+tap SAVE
+wait 500
+tap HOME
+wait 300
+edzero
+reboot
+wait 1500
+ukis 1 1 Mx3B_Dest
+akis Mx1_Amount
+plsort
+echo == settings as 1.19.36 stored them (codes): the same parameters (K1 Osc1 Shape 17, USER 1 POT 2 Shim Tone 243,
+echo == ALGO KNOB Cutoff 40, MASTER Resonance 42)
+setpoke pm0 17
+setpoke pm1 0
+setpoke ub1 243
+setpoke ak 40
+setpoke mk 42
+reboot
+wait 1500
+ukis 1 2 Shim_Tone 243
+akis Cutoff 40
+pmis 0 Osc1_Shape 11
+press PLAY
+wait 600
+release PLAY
+wait 300
+mkis Resonance 42

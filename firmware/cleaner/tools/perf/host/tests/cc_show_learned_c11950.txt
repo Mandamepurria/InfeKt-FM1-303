@@ -1,0 +1,327 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# (ccshow-learned, on 1.19.50) GLO > MIDI > CC SHOW for a controller on a learned or moved line of the MIDI CC map
+# (set.cm[c] set: cm_in queues it, cm_run sets the parameter through edit_set): the strip's parameter display shows the
+# parameter's name and the value edit_set took, as for a fixed-map controller (the same rate CS_MS, the same two-up
+# form, dropped over a question, nothing with CC SHOW OFF or while LEARN waits). Its knob cell follows (edit_set), so
+# its cell is framed as its knob's would be (ui.last; the second one held: tw_two); a fixed-map controller's slot still
+# gets no frame. An edit as before: an undo step, the edited mark.
+wait 1500
+pw46
+csis 0 -
+echo == 1: a learned line (CC 74 given to Cutoff's line, CC 40 none): name and value (HOME's status page: no cells)
+cmraw 74 41
+cmraw 40 255
+csmsg clr
+midi B0 4A 64
+wait 100
+byteis 40 100
+stripis Cutoff 100
+csmsg 1
+frameis -1 -1
+editedis 1
+undois 1
+shot learned_single.png
+echo == the same value again: shown again (as the fixed map's)
+wait 200
+csmsg clr
+midi B0 4A 64
+wait 100
+csmsg 1
+undois 1
+wait 10100
+echo == 2: HOME's knob row up (K3 turned, its hold over): a learned line frames its cell as its knob's would
+turn K3 1
+wait 10100
+frameis 2 -1
+midi B0 4A 64
+wait 100
+stripis Cutoff 100
+frameis 0 -1
+echo == a second learned line (CC 71 to Resonance's line, CC 42 none) within the hold: two-up, both cells framed
+cmraw 71 43
+cmraw 42 255
+midi B0 47 7F
+wait 100
+stripis CUT_100_|_RES_127 -
+frameis 1 0
+shot learned_two.png
+echo == the values change: names stay, the value boxes only
+lcd2is clr
+midi B0 4A 20
+wait 100
+midi B0 47 10
+wait 100
+stripis CUT_032_|_RES_016 -
+lcd2is 0 2
+frameis 1 0
+wait 10100
+echo == 3: a learned line and a panel knob (K2 RES on HOME): both, both frames
+cmraw 71 0
+cmraw 42 0
+turn K2 1
+wait 100
+midi B0 4A 30
+wait 100
+stripis RES_017_|_CUT_048 -
+frameis 0 1
+shot learned_knob.png
+wait 10100
+echo == 4: a learned line and a fixed-map controller (CC 44 Filt Env Amt): both; the fixed one gets no frame
+midi B0 4A 31
+wait 100
+midi B0 2C 50
+wait 100
+stripis CUT_049_|_ENV_080 -
+frameis 0 -1
+wait 10100
+echo == 5: a moved line scales: Filt1 Mode (CC 51's line, 0..p_max) moved to CC 20: the value edit_set took
+cmraw 20 52
+cmraw 51 255
+csmsg clr
+midi B0 14 7F
+wait 100
+stripis Filt1_Mode ANALOG_4
+csmsg 1
+wait 10100
+cmraw 20 0
+cmraw 51 0
+echo == 6: the rate limit: 40 values 2 ms apart on the learned line: a few updates, the last value shown
+wait 1500
+csmsg clr
+midi B0 4A 00
+midi B0 4A 01
+midi B0 4A 02
+midi B0 4A 03
+midi B0 4A 04
+midi B0 4A 05
+midi B0 4A 06
+midi B0 4A 07
+midi B0 4A 08
+midi B0 4A 09
+midi B0 4A 0A
+midi B0 4A 0B
+midi B0 4A 0C
+midi B0 4A 0D
+midi B0 4A 0E
+midi B0 4A 0F
+midi B0 4A 10
+midi B0 4A 11
+midi B0 4A 12
+midi B0 4A 13
+midi B0 4A 14
+midi B0 4A 15
+midi B0 4A 16
+midi B0 4A 17
+midi B0 4A 18
+midi B0 4A 19
+midi B0 4A 1A
+midi B0 4A 1B
+midi B0 4A 1C
+midi B0 4A 1D
+midi B0 4A 1E
+midi B0 4A 1F
+midi B0 4A 20
+midi B0 4A 21
+midi B0 4A 22
+midi B0 4A 23
+midi B0 4A 24
+midi B0 4A 25
+midi B0 4A 26
+midi B0 4A 27
+csmsg <3
+wait 100
+stripis Cutoff 39
+byteis 40 39
+wait 10100
+echo == 7: CHANNELS (B CHANNEL 2): the learned line acts on the part edited, shown with its part
+mxmode 3
+chb 2
+wait 200
+midi B0 4A 11
+wait 100
+stripis A_Cutoff 17
+partedit 1
+wait 1500
+midi B1 4A 12
+wait 100
+stripis B_Cutoff 18
+wait 10100
+partedit 0
+mxmode 0
+wait 300
+echo == 8: SAVE's slot list owns the strip: dropped, nothing shown then or after (the parameter set as before)
+tap SAVE
+wait 300
+csmsg clr
+midi B0 4A 22
+wait 200
+csmsg 0
+byteis 40 34
+tap HOME
+wait 300
+csmsg 0
+wait 10100
+echo == 9: CC SHOW OFF: nothing shown, the parameter set as before
+tap GLO
+wait 200
+glopos MIDI
+tap REC
+wait 200
+glopos CC_SHOW
+tap REC
+wait 200
+glolcdhas OFF -
+csis 1 -
+tap HOME
+wait 200
+tap HOME
+wait 200
+csmsg clr
+midi B0 4A 23
+wait 200
+csmsg 0
+byteis 40 35
+msgis none
+stripis INIT_Init_Saw -
+tap GLO
+wait 200
+glopos MIDI
+tap REC
+wait 200
+glopos CC_SHOW
+tap REC
+wait 200
+csis 0 -
+tap HOME
+wait 200
+tap HOME
+wait 200
+echo == 10: LEARN waiting (GLO > MIDI > MIDI CC, REC on Cutoff's line): the controller is learned, nothing shown
+tap GLO
+wait 200
+glopos MIDI
+tap REC
+wait 200
+glopos MIDI_CC
+tap REC
+wait 200
+ccpos 40
+wait 100
+tap REC
+wait 200
+csmsg clr
+midi B0 15 40
+wait 200
+csmsg 0
+cmis 40 21 0
+tap HOME
+wait 200
+tap HOME
+wait 200
+tap HOME
+wait 1500
+viewis 0
+echo == the line learned now shows as it moves
+midi B0 15 40
+wait 100
+stripis Cutoff 64
+csmsg 1
+echo == 11: undo: the learned line's edit is an undo step as before
+undois 1
+wait 10100
+echo == 12: the reader: a learned line's sweep is said once it settles (CC 21 now Cutoff's)
+listen
+said_none
+midi B0 15 10
+wait 100
+midi B0 15 20
+wait 100
+midi B0 15 30
+wait 100
+said_none
+wait 600
+said Cutoff 48
+wait 10100
+echo == 13: PLAY mode (K1 Cutoff, K2 Resonance): two learned lines, both cells framed; the strip as on HOME
+cmraw 71 43
+cmraw 42 255
+press PLAY
+wait 600
+release PLAY
+wait 300
+viewis 6
+midi B0 15 40
+wait 100
+frameis 0 -1
+midi B0 47 50
+wait 100
+frameis 1 0
+wait 1300
+stripis CUT_064_|_RES_080 -
+shot learned_play.png
+wait 10100
+press PLAY
+wait 600
+release PLAY
+wait 300
+wait 10100
+echo == 16: LEARN onto a number another line has (Cutoff taught CC 74, LFO1>Osc1's own number): from fresh. Cutoff takes
+echo == 74, LFO1>Osc1 has no number ("--"), CC 40 drives nothing; said "CC74" "FROM LFO1>Osc1" while learning
+tap HOME
+wait 1500
+tap GLO
+wait 200
+glopos MIDI
+tap REC
+wait 200
+glopos MIDI_CC
+tap REC
+wait 200
+ccpos reset
+tap REC
+wait 100
+tap REC
+wait 1500
+cmis 40 40 0
+cmis 74 74 0
+ccpos 40
+wait 100
+tap REC
+wait 200
+shot learn_wait.png
+midi BLE B0 4A 40
+wait 50
+msgis CC74 FROM_LFO1>Osc1
+shot learn_taken.png
+cmis 40 74 0
+cmis 74 -- 0
+wait 1500
+ccis 40 74__Cutoff*
+ccis 74 --__LFO1>Osc1*
+ccpos 74
+wait 300
+shot learn_lost_line.png
+tap HOME
+wait 200
+tap HOME
+wait 200
+tap HOME
+wait 1500
+viewis 0
+echo == CC SHOW after it: CC 74 shows Cutoff (what it drives); CC 40 nothing (no line), LFO1>Osc1 unchanged
+csmsg clr
+midi BLE B0 4A 30
+wait 100
+stripis Cutoff 48
+csmsg 1
+wait 10100
+csmsg clr
+byteis 74 64
+midi BLE B0 28 7F
+wait 200
+csmsg 0
+msgis none
+byteis 74 64
+byteis 40 48

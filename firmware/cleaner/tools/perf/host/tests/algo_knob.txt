@@ -1,0 +1,137 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.30: GLO > ALGO KNOB (app.c set.ak, ak_p, ak_here, gv_* G_ALGO). As shipped TEMPO: ALGO turns the tempo as before.
+# Its list is the USER knobs' (PLAY mode's list, the shimmer's) with TEMPO in NONE's place; another choice makes ALGO
+# turn that parameter of the part edited wherever it turned the tempo (param_turn: the strip, a list's first detent,
+# undo, the edited mark), except on the sequencers' pages, the drum kit's and the launcher, where ALGO stays the tempo.
+# SHIFT + ALGO stays the part's volume. Global, saved with GLO's settings (SAVE); an older object (or a code no
+# parameter has) loads as TEMPO
+# 1.19.68: the list holds MOD WHEEL on line 1 (UB_MODW, modwheel_user_c11968), the parameters from line 2.
+wait 1500
+listen
+echo == as shipped: TEMPO, ALGO on HOME the tempo
+akis TEMPO
+tpis 120
+spin ALGO 3
+wait 200
+tpis 123
+lastpis Tempo
+echo == GLO > ALGO KNOB: TEMPO, its list (1.19.37: alphabetical, AEnv Slope the first parameter): FX Mode (by its
+echo == name: lsgo) taken at once, REC keeps it
+tap GLO
+wait 200
+glopos ALGO_KNOB
+glolcdis GLOBAL TEMPO
+glofit
+tap REC
+wait 100
+liis 1 MOD_WHEEL
+liis 2 PLAY_OVER
+liis 3 ARP_ON/OFF
+liis 4 AEnv_Slope
+lsgo FX_Mode
+wait 100
+akis FX_Mode
+tap REC
+wait 200
+glolcdis GLOBAL FX_Mode
+stripfit glo
+echo == the list again: HOME leaves it as it was
+tap REC
+wait 100
+turn SELECT 30
+wait 100
+tap HOME
+wait 200
+akis FX_Mode
+echo == HOME: ALGO turns FX Mode, a list: its first detent shows the list, the next changes it
+tap HOME
+wait 200
+tap HOME
+wait 300
+qposis 0
+byteis 112 0
+undois 0
+spin ALGO 1
+wait 200
+byteis 112 0
+lastpis FX_Mode
+spin ALGO 1
+wait 200
+byteis 112 1
+tpis 123
+editedis 1
+undois 1
+echo == SHIFT + ALGO: the part's volume as before
+press OCT-
+wait 600
+spin ALGO -2
+wait 200
+release OCT-
+wait 200
+pvolis 98 100
+byteis 112 1
+echo == SAVE in GLO: kept over a reboot
+tap GLO
+wait 200
+tap SAVE
+wait 500
+tap HOME
+wait 300
+akis FX_Mode 112
+edzero
+reboot
+wait 1500
+akis FX_Mode 112
+echo == a number (Osc1 Shape, set in the store): ALGO turns it by its detents, on HOME and on a page
+setpoke ak 17
+reboot
+wait 1500
+akis Osc1_Shape 17
+qposis 0
+byteis 17 64
+spin ALGO 2
+wait 200
+byteis 17 66
+lastpis Osc1_Shape
+tpis 123
+spin K1 -1
+wait 200
+qposis 1
+byteis 40 126
+spin ALGO -1
+wait 200
+byteis 17 65
+tpis 123
+echo == the sequencer's page: ALGO the tempo there
+tap SEQ
+wait 300
+viewis 10
+spin ALGO 1
+wait 200
+tpis 124
+byteis 17 65
+tap HOME
+wait 300
+echo == a code no parameter has: TEMPO (the tempo as saved, 123)
+setpoke ak 250
+reboot
+wait 1500
+akis TEMPO 250
+qposis 0
+tpis 123
+spin ALGO 1
+wait 200
+tpis 124
+echo == 1.19.29's object (its padding 0): TEMPO
+setpoke ak 0
+reboot
+wait 1500
+akis TEMPO 0
+echo == an older object (1.19.28's, 348 B): TEMPO
+setpoke ak 17
+settrunc 348
+reboot
+wait 1500
+akis TEMPO -1

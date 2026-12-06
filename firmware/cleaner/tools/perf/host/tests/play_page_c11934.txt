@@ -1,0 +1,207 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.34: PLAY mode's page as bar cells and a status area (app.c py_*). K1..K4 a row of cells; MASTER, SELECT /
+# PRESET, ALGO a 2 x 2 grid; the status BPM, VOICES, HOLD, CPU. Host "pyis N TEXT" (hostcmd.c):
+# the page's items as text, 0..7 the cells (K1..K4, SELECT, PRESET, ALGO, MASTER; "LABEL=VALUE:A-B" the bar's fill of
+# 48, ":S" SMART, ":idle", ":ghostN" MASTER not picked up with the pot's mark at N, ":#" framed), 8..11 the status lines
+# (BPM, VOICES, HOLD, CPU; "*" in the accent state). MASTER's pick-up indication follows mst (1.19.30). 1.19.36: the
+# note lamp gone (its checks out; the notes played as before, the later checks unchanged)
+wait 1500
+pw46
+# (1.19.47: the power-on patch is favorite 1 or A001; pw46 numbers the patches up as before, INIT, as this script expects)
+# (1.19.67: MOD WHEEL a fixed choice after VOLUME, the parameters one line later; SELECT's default MOD WHEEL, SMART
+# before: mod_wheel_c11967)
+listen
+ubput C001 Alpha 10
+ubput C002 Bravo 20
+master 2048
+echo == PLAY mode: the defaults (the init patch), MASTER on the volume, the status
+press PLAY
+wait 600
+release PLAY
+wait 300
+said Play mode ON
+viewis 6
+pyshow
+pyis 0 CUTOFF=127:0-48
+pyis 1 RESO=0:0-0
+pyis 2 ATTACK=0:0-0
+pyis 3 RELEASE=4:0-2
+pyis 4 MOD_WH=0:0-0
+pyis 5 PRESET=INIT/Init_Saw
+pyis 6 RATE=48:0-18
+pyis 7 VOL_dB=-12:0-24
+pyis 8 BPM=120
+pyis 9 VOIC=0/14
+pyis 10 HOLD=OFF
+pyis 11 CPU=*
+echo == MASTER on the volume moved: its cell framed, dB and the bar the pot's
+master 3000
+wait 100
+pyis 7 VOL_dB=-5:0-35:#
+echo == K1 turned: CUTOFF, framed (MASTER no longer)
+spin K1 -40
+wait 200
+byteis 40 87
+pyis 0 CUTOFF=87:0-33:#
+pyis 7 VOL_dB=-5:0-35
+echo == a key's note (1.19.34: the note lamp)
+key 5 down 100
+wait 30
+wait 300
+key 5 up
+wait 100
+echo == MIDI in's note
+midi 90 40 64
+wait 30
+wait 300
+midi 80 40 0
+wait 30
+echo == HOLD (REC on the page): ON in the accent
+tap REC
+wait 200
+pyis 10 HOLD=ON*
+tap REC
+wait 200
+pyis 10 HOLD=OFF
+echo == BPM: an external clock's tempo in the accent while it comes in, the tempo set after it stops
+xm 132
+wait 1500
+pyis 8 BPM=132*
+xm stop
+wait 1500
+pyis 8 BPM=120
+echo == PRESET after a patch change: the tag and the name; an empty slot INIT
+turn PRESET 1
+wait 200
+turn PRESET 1
+wait 3800
+viewis 6
+pyis 5 PRESET=A001/Alpha
+pyis 0 CUTOFF=10:0-4
+turn PRESET 1
+wait 200
+turn PRESET 1
+wait 3800
+pyis 5 PRESET=A002/Bravo
+turn PRESET 1
+wait 200
+turn PRESET 1
+wait 3800
+pyis 5 PRESET=A003/INIT
+turn PRESET 1
+wait 200
+turn PRESET -2
+wait 3800
+pyis 5 PRESET=A001/Alpha
+echo == MASTER on CUTOFF (the editor; 1.19.37: picked by name, lsgo; Cutoff line 24): not picked up, the value dim and the pot's mark (3000: 35 of 48)
+press OCT-
+wait 600
+tap PLAY
+release OCT-
+wait 300
+viewis 7
+spin SELECT 7
+wait 200
+tap REC
+wait 200
+lsgo Cutoff
+wait 200
+tap REC
+wait 200
+mkis Cutoff
+tap HOME
+wait 300
+viewis 6
+pyis 7 CUTOFF=10:0-4:ghost35
+master 2000
+wait 100
+pyis 7 CUTOFF=10:0-4:ghost23:#
+echo == the pot crosses the value's place: picked up, the mark gone, the value follows
+master 200
+wait 100
+byteis 40 5
+pyis 7 CUTOFF=5:0-2:#
+master 2048
+wait 100
+byteis 40 64
+pyis 7 CUTOFF=64:0-24:#
+pyis 0 CUTOFF=64:0-24
+echo == the value changed by K1: picked up again (the mark at the pot)
+spin K1 6
+wait 200
+byteis 40 70
+pyis 0 CUTOFF=70:0-26:#
+pyis 7 CUTOFF=70:0-26:ghost24
+master 1900
+wait 100
+pyis 7 CUTOFF=70:0-26:ghost22:#
+master 2300
+wait 100
+byteis 40 71
+pyis 7 CUTOFF=71:0-27:#
+echo == another patch: picked up again
+turn PRESET 1
+wait 200
+turn PRESET 1
+wait 3800
+viewis 6
+pyis 5 PRESET=A002/Bravo
+pyis 7 CUTOFF=20:0-8:ghost26*
+master 300
+wait 100
+byteis 40 8
+pyis 7 CUTOFF=8:0-3*
+echo == back to the volume (DEFAULT): VOL dB again, no mark
+press OCT-
+wait 600
+tap PLAY
+release OCT-
+wait 300
+spin SELECT 7
+wait 200
+tap REC
+wait 200
+spin SELECT -24
+wait 200
+tap REC
+wait 200
+mkis MASTER_VOL
+tap HOME
+wait 300
+viewis 6
+pyis 7 VOL_dB=*
+echo == the drum machine runs: BPM in the accent state while the beat runs
+tap SEQ
+wait 300
+tap SEQ
+wait 300
+viewis 11
+key w1 down
+wait 100
+key w1 up
+wait 100
+tap PLAY
+wait 300
+tap HOME
+wait 300
+viewis 6
+pyis 8 BPM=120*
+wait 4200
+tap PLAY
+wait 600
+pyis 8 BPM=120
+echo == part B (LAYER, part B edited): its patch, part A's FX MODE keeps its value (as before 1.19.34)
+pyset 3 112
+wait 100
+tap HOME
+wait 400
+mxgv mode 1
+wait 300
+partedit 1
+wait 3300
+viewis 6
+pyis 3 MODE=OFF:0-0
+pyis 5 PRESET=INIT/Init_Saw
+pyis 4 MOD_WH=0:0-0

@@ -24,8 +24,16 @@ ram_text_kb = 96              # the voices' control blocks and the effects in RA
 ram_kb = 72                   # (RAM .data+.bss ~73 KB without the benchmark: the pool gets the rest)
 font_full = ["M", "L"]        # lower case in the LCD strip (the patch's name in the full height)
 ble = true                     # Bluetooth MIDI (--no-ble builds without it)
-no_ble_cflags = ["-DHYB_MULTI", "-DHYB_RV_BITS=32"]   # the USB build (--no-ble): two parts in the memory Bluetooth frees
+no_ble_cflags = ["-DHYB_MULTI", "-DHYB_RV_BITS=32", "-DSY_OSC_CLEAN=0"]   # the USB build (--no-ble): two parts in the memory Bluetooth frees
+                              #; (1.19.28) the CLEAN oscillators compiled out as in build_multi_ble.sh
                               #; its reverb ring float (REVERB FULL as the single build's: 0.81)
 ble_central = true             # and the FM-1 connects to Bluetooth MIDI devices (a keyboard, a controller)
+usb_host = true                # (1.19.58; 1.19.57 off: 3,844 B over the slot) GLO > MIDI > USB HOST: the USB port the host of a USB MIDI keyboard or
+                               # controller (through a powered hub; felucca-bsp's FELUCCA_USB_HOST); only while Bluetooth is off (app.c uh_*)
+gen = ["hat/mk_ext.py hat/hat_tab.h {gen}/hat_ext.bin {gen}/hat_ext.h"]   # (1.19.58) the sampled hat's tables as the
+                               # object for PLAT_XDATA0 and its layout for the image (HYB_HAT_EXT: build_multi_ble.sh)
+xdata0 = "{gen}/hat_ext.bin"   # (1.19.58) written by the update at 0x93000 with the app area (fm1-base tools/build.py)
+boot_pack = true               # (1.19.61) .ram_text and .data stored LZMA-packed in the image, unpacked at boot (fm1-base
+                               # tools/boot_pack.py, device/boot_lzma.h: platform/patches/1.19.61-boot-pack.diff); every build of this app
 cpu2 = true                    # the second core renders half the voices (a failure restarts the FM-1, the reason kept)
 usb_audio_out = false         # a computer playing through the FM-1: not wanted (the recording over the cable stays)

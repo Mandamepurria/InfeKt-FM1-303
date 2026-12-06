@@ -1,0 +1,281 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.9: PRESET on the sequencers' pages changes the patch (app.c sq_preset, ps_ret, pm_home). Before it every
+# sequencer page said "Preset HOME ONLY". SEQ A's page: part A's patch; SEQ B's (LAYER / SPLIT / CHANNELS): part B's,
+# part B edited first ("Edit PART B", kept); the drums' page: the part edited's. The first detent shows the patch
+# list over HOME's screen, the next load, OCT- / OCT+ its banks while it is up; when it closes (3 s, HOME) the page
+# comes back by itself, the sequencers running on. SEQ B in SINGLE: "MIDI ONLY NO PATCH". Blocked, the page stays:
+# RECORD (armed, its count, running; the drums' RECORD): "Preset REC ON"; a step key held (CHORD ENTRY too):
+# "Preset STEP HELD"; the page's EDIT list up: "Preset HOME ONLY" (1.19.47: as the page, its EDIT list again after).
+# The list left another way (a menu): no way back.
+# (Host tags: "C001" is the first user bank's slot 1, shown "A001"; "D001" shown "B001")
+# 1.19.29: the empty slots are INIT patches in PRESET's order (not skipped): from B002 PRESET goes on to B003 (empty),
+# the checks after it moved one slot on (B002 -> B003, B001 -> B002); what the script tests is unchanged
+wait 1500
+pw46
+# (1.19.47: the power-on patch is favorite 1 or A001; pw46 numbers the patches up as before, INIT, as this script expects)
+listen
+ubput C001 Alpha 10
+ubput C002 Bravo 20
+ubput C003 Charlie 30
+ubput D001 Delta 40
+ubput D002 Echo 50
+mxmode 1
+patchis INIT 0 0
+thmis 0 0
+echo == SEQ A's page (LAYER), the sequencers running: the first detent the list over HOME, the next loads
+tap SEQ
+wait 300
+pageis 10 0 0
+tap PLAY
+wait 300
+qrun 0 1
+qrun 2 1
+turn PRESET 1
+wait 100
+viewis 0
+patchis INIT 0 1
+turn PRESET 1
+wait 200
+patchis A001 0 1
+turn PRESET 1
+wait 200
+patchis A002 0 1
+qrun 0 1
+echo (the list's time: the page again by itself, still running, the patch kept)
+wait 3200
+viewis 10
+pageis 10 0 0
+patchis A002 0 0
+qrun 0 1
+qrun 2 1
+tpis 120
+thmis 0 0
+echo == HOME closes the list: the page at once
+turn PRESET 1
+wait 100
+viewis 0
+tap HOME
+wait 200
+viewis 10
+patchis A002 0 0
+echo == OCT+ / OCT- switch the bank while the list is up, then OCT+ is the page's block again
+turn PRESET 1
+wait 100
+tap OCT+
+wait 200
+viewis 0
+patchis B002 0 1
+tap OCT-
+wait 200
+patchis A002 0 1
+tap OCT+
+wait 200
+patchis B002 0 1
+wait 3200
+viewis 10
+patchis B002 0 0
+pageis 10 0 0
+echo (the list away: OCT+ / OCT- the page's again, not the bank)
+tap OCT+
+wait 200
+tap OCT-
+wait 200
+viewis 10
+patchis B002 0 0
+octis 0
+echo == SEQ B's page: part B's patch, part B edited first and kept
+tap SEQ
+wait 300
+pageis 10 0 1
+thmis 1 0
+turn PRESET 1
+wait 100
+said Edit PART B
+viewis 0
+thmis 1 1
+patchis INIT 0 1
+turn PRESET 2
+wait 200
+patchis A002 0 1
+tap HOME
+wait 200
+pageis 10 0 1
+thmis 1 1
+patchis A002 0 0
+qrun 0 1
+echo (part A's patch kept)
+partedit 0
+patchis B002 0 0
+partedit 1
+patchis A002 0 0
+echo == back on SEQ A's page: part A edited again
+tap SEQ
+wait 300
+pageis 11 0 1
+tap SEQ
+wait 300
+pageis 10 0 0
+turn PRESET 1
+wait 100
+said Edit PART A
+patchis B002 0 1
+tap HOME
+wait 200
+pageis 10 0 0
+thmis 0 0
+echo == the drums' page: the part edited's patch, the drums' page again
+tap SEQ
+wait 300
+tap SEQ
+wait 300
+pageis 11 0 1
+turn PRESET 1
+wait 100
+viewis 0
+turn PRESET 1
+wait 200
+patchis B003 0 1
+wait 3200
+viewis 11
+patchis B003 0 0
+qrun 2 1
+thmis 2 0
+echo == blocked: the drums' RECORD
+tap REC
+wait 300
+said Record ON
+turn PRESET 1
+wait 200
+said Preset REC ON
+viewis 11
+patchis B003 0 0
+tap REC
+wait 300
+said Record OFF
+echo == blocked: the arp sequencer's RECORD, armed and running
+tap SEQ
+wait 300
+pageis 10 0 0
+tap REC
+wait 300
+said Record ON
+turn PRESET 1
+wait 200
+said Preset REC ON
+viewis 10
+patchis B003 0 0
+tap REC
+wait 300
+said Record OFF
+echo == blocked: a step key held; CHORD ENTRY
+key w2 down
+wait 200
+turn PRESET 1
+wait 200
+said Preset STEP HELD
+viewis 10
+patchis B003 0 0
+key w2 up
+wait 300
+echo == 1.19.47: the page's EDIT list up (up to 1.19.46 "Preset HOME ONLY"): the list over HOME, then the page with its EDIT list on its line
+tap EDIT
+wait 300
+turn SELECT 1
+wait 200
+placemark
+turn PRESET 1
+wait 200
+viewis 0
+patchis B003 0 1
+wait 3200
+viewis 10
+placeis
+patchis B003 0 0
+tap HOME
+wait 300
+echo == the transport stopped: the arp RECORD's count blocks too
+tap PLAY
+wait 300
+qrun 0 0
+tap REC
+wait 300
+said Record ON
+tap PLAY
+wait 100
+turn PRESET 1
+wait 200
+said Preset REC ON
+patchis B003 0 0
+tap PLAY
+wait 300
+qrun 0 0
+echo == the list left another way (a menu): no way back to the page
+turn PRESET 1
+wait 100
+viewis 0
+tap FX
+wait 300
+viewis 2
+tap HOME
+wait 300
+viewis 0
+echo == PLAY mode on: the list comes back to the sequencer's page, HOME then to PLAY mode's
+press PLAY
+wait 700
+release PLAY
+wait 300
+said Play mode ON
+viewis 6
+tap SEQ
+wait 300
+viewis 10
+turn PRESET 1
+wait 100
+viewis 0
+turn PRESET -1
+wait 200
+patchis B002 0 1
+wait 3200
+viewis 10
+patchis B002 0 0
+tap HOME
+wait 300
+viewis 6
+press PLAY
+wait 700
+release PLAY
+wait 300
+said Play mode OFF
+viewis 0
+echo == SINGLE: SEQ B's page is MIDI only, no patch
+mxmode 0
+sqbcyc 1
+tap SEQ
+wait 300
+pageis 10 0 0
+tap SEQ
+wait 300
+pageis 10 0 1
+turn PRESET 1
+wait 200
+said MIDI ONLY NO PATCH
+viewis 10
+pageis 10 0 1
+patchis B002 0 0
+thmis 3 0
+echo (SEQ A's page in SINGLE: part A's patch)
+tap SEQ
+wait 300
+pageis 11 0 1
+tap SEQ
+wait 300
+pageis 10 0 0
+turn PRESET 2
+wait 200
+patchis B003 0 1
+tap HOME
+wait 200
+pageis 10 0 0
+patchis B003 0 0

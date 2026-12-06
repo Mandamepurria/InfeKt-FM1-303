@@ -59,6 +59,18 @@ def main():
     w('#define CO_FIR_N %d' % len(rows))
     w('static const float CO_FIR[CO_FIR_N][4] = {')
     w(',\n'.join('    {%s}' % ', '.join('%.7ff' % x for x in r) for r in rows) + '};')
+    o2 = F['osc2']
+    r02, dr2, rows2 = co_design.taps(o2['c1'], o2['c2'])
+    w('/* osc 2\'s own step response on the clock (1.19.56; osc_top.py fit: black-box renders of the reference, osc 2 alone')
+    w(' * read 0.1 / 0.3 / 0.5 / 0.8 / 1.3 / 2.2 dB brighter at 4 / 8 / 10 / 12.8 / 16 / 20 kHz with osc 1\'s response, at')
+    w(' * every key and semitone), outside the 6-voice state, and the tables\' filter for it (co_design.py taps) */')
+    w('#ifndef CO_O2_C1')
+    w('#define CO_O2_C1 %s' % fl(o2['c1']))
+    w('#define CO_O2_C2 %s' % fl(o2['c2']))
+    w('#endif')
+    assert (r02, dr2) == (r0, dr)
+    w('static const float CO_FIR2[CO_FIR_N][4] = {')
+    w(',\n'.join('    {%s}' % ', '.join('%.7ff' % x for x in r) for r in rows2) + '};')
     v6 = F['v6']
     r60, r6d, rows6 = co_design.taps(0.0, 0.0, co_design.R6_0, co_design.R6_D, co_design.R6_N)
     w('/* the 6-voice state (v6.py, v6load.py taps; synth.c CO_V6): osc 2\'s step response at half the ticks (osc 1: a straight line over')

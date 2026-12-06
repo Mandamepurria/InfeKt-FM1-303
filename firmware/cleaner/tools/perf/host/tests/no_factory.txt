@@ -2,13 +2,24 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 J0KERPACK
 # The cleaner without factory banks (CLEANER_NO_FACTORY): nothing to load at power-on but the init patch (no user
-# patch saved yet), PRESET and OCT- / OCT+ with the list up find no bank A or B (they are hidden)
+# patch saved yet), PRESET and OCT- / OCT+ with the list up find no factory bank (the index space below the user
+# banks is hidden). 1.19.29: the user banks' empty slots are INIT patches, so PRESET and OCT+ reach them (shown A / B:
+# the user banks' letters); before, nothing was found and the init patch stayed
 wait 1500
+pw46
+# (1.19.47: the power-on patch is favorite 1 or A001; pw46 numbers the patches up as before, INIT, as this script expects)
 patchis INIT 0 0
 spin PRESET 1
 turn PRESET 3
 wait 100
-patchis INIT 0 1
+patchis A003 0 1
+byteis 40 127
 tap OCT+
+wait 100
+patchis B003 0 1
+tap OCT-
+wait 100
+patchis A003 0 1
+tap OCT-
 wait 100
 patchis INIT 0 1

@@ -24,7 +24,7 @@ for t in "$D"/*.txt; do
     if [ "$HT" = 0 ] && head -1 "$t" | grep -q "^# requires: hat"; then echo "skip $(basename "$t") (no hat table)"; continue; fi
     if [ "$HT" = 1 ] && head -1 "$t" | grep -q "^# requires: nohat"; then echo "skip $(basename "$t") (a hat table)"; continue; fi
     if [ "$RZ" = 0 ] && head -1 "$t" | grep -q "^# requires: rand"; then echo "skip $(basename "$t") (no RANDOMIZE)"; continue; fi
-    if [ "$SB" = 0 ] && head -1 "$t" | grep -q "^# requires: shimbt"; then echo "skip $(basename "$t") (not the Bluetooth two-part build with Bluetooth on)"; continue; fi
+    if [ "$SB" = 0 ] && head -1 "$t" | grep -q "^# requires: .*shimbt"; then echo "skip $(basename "$t") (not the Bluetooth two-part build with Bluetooth on)"; continue; fi
     out=$("$H" "$t" "$O" 2>&1); rc=$?
     if [ $rc -ne 0 ] || echo "$out" | grep -q "^FAIL"; then echo "FAIL $(basename "$t")"; echo "$out" | grep -E "FAIL|fail"; r=1
     else echo "  ok $(basename "$t")"; fi

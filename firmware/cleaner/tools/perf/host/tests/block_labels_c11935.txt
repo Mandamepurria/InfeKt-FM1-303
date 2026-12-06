@@ -1,0 +1,140 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.35: the menus' blocks draw each knob's label in FONT_M on one line under the knob (ui.c row_body_col, p_short:
+# the short name of a label wider than a column's 53 px, LB_SHORT), in both BLOCK VIEWs; the strip still names the
+# parameter in full while a knob turns (p_name); the knobs' own labels (knobis: u_param_t.label) and PLAY mode's page
+# keep the full label. lbis reads the lit row's four labels as drawn and fails on one wider than 53 px of ink; lball
+# every row's (all fit). A USER page shows its parameters' short names (USER 1: CUT RES ATK REL; USER 3: RATE AMT
+# SEND MIX)
+wait 1500
+listen
+echo == every row's labels: FONT_M, one line, at most 53 px
+lball
+echo == HOME page 1, USER 1 (cutoff, resonance, amp attack, amp release)
+spin SELECT 1
+wait 200
+rowis USER_1
+lbis CUT,RES,ATK,REL
+knobis 1 CUTOFF
+knobis 4 RELEASE
+echo == a turn: the strip names it in full
+spin K3 1
+wait 200
+lastnm Amp_Attack
+echo == HOME's other pages
+spin SELECT 1
+wait 200
+rowis FILTER_1
+lbis CUT,RES,ENV,KEYF
+spin SELECT 1
+wait 200
+rowis AMP_ENV
+lbis ATK,DEC,SUS,REL
+spin SELECT 1
+wait 200
+rowis LFO_1
+lbis RATE,SHP,AMT,DEST
+echo == SEL: FILTER 1, FILTER 2, FLT MODES; page 2: the oscillators and mixers
+tap SEL
+wait 300
+spin SELECT -9
+wait 200
+rowis FILTER_1
+lbis CUT,RES,ENV,KEYF
+spin K4 1
+wait 200
+lastnm Filt_Keyflw
+spin SELECT 2
+wait 200
+rowis FLT_MODES
+lbis FLT_1,FLT_2,ROUT,BAL
+tap SEL
+wait 300
+spin SELECT -9
+wait 200
+rowis OSC_1
+lbis SHP,PW,SEMI,KEYF
+spin SELECT 1
+wait 200
+rowis OSC_2
+lbis SHP,PW,SEMI,DTUN
+spin SELECT 2
+wait 200
+rowis MIX
+lbis BAL,SUB,OSC,SHP
+spin SELECT 1
+wait 200
+rowis MIX_2
+lbis SAT,NOIS,RING,NCOL
+spin SELECT 1
+wait 200
+rowis FM/SYNC
+lbis OSC_3,SYNC,FM,MODE
+echo == ENV, LFO, ARP
+tap ENV
+wait 300
+spin SELECT -9
+wait 200
+rowis AMP_ENV
+lbis ATK,DEC,SUS,REL
+spin SELECT 1
+wait 200
+rowis FILT_ENV
+lbis ATK,DEC,SUS,REL
+tap ARP
+wait 300
+spin SELECT -9
+wait 200
+rowis ARP
+lbis MODE,PTRN,OCT,CLK
+spin SELECT 1
+wait 200
+rowis GROOVE
+lbis LEN,SWG,HOLD,BPM
+echo == FX (a delay mode: DLY/REV, DELAY, DELAY MOD, PHASER, ...)
+tap FX
+wait 300
+spin SELECT -9
+wait 200
+rowis DLY/REV
+spin K1 1
+wait 200
+spin K1 1
+wait 3000
+tap FX
+wait 300
+spin SELECT -9
+wait 200
+lbis MODE,SEND,TIME,COLR
+spin SELECT 1
+wait 200
+rowis DELAY
+lbis TIME,FDBK,CLK,COLR
+spin SELECT 2
+wait 200
+rowis PHASER
+lbis MIX,RATE,DPTH,FDBK
+echo == a USER page with mixed parameters: slot 2 set to USER 3 in the slots' list
+tap HOME
+wait 300
+spin SELECT 8
+wait 200
+qlis 2 FILTER_1
+tap REC
+wait 200
+spin SELECT 40
+wait 100
+spin SELECT -1
+wait 200
+tap REC
+wait 300
+tap HOME
+wait 300
+spin SELECT 2
+wait 200
+rowis USER_3
+lbis RATE,AMT,SEND,MIX
+spin K2 1
+wait 200
+lastnm LFO1_Amount

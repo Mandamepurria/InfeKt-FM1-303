@@ -1,0 +1,87 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.48 (the owner's): two controls moved at the same time are shown together (app.c tw_*, ui.c draw_lcd2). While a
+# second control moves within the first one's hold (the parameter display's LCD_EDIT_MS, 10 s), the strip shows both:
+# each half a short name (the block's label) at a fixed place and the value's number in three digits at a fixed place;
+# only a value that changed is drawn again (lcd2is: full draws, value boxes). A control keeps its slot while held; a
+# third takes the slot moved longest ago. One held: the strip as before. In the blocks and PLAY mode both knobs' cells
+# are framed (frameis: the first, the second; -1 none). Panel knobs, a knob and a controller (CC SHOW), two controllers
+wait 1500
+pw46
+echo == one knob (FX's first block, K2 SEND): the strip as before, its frame
+tap FX
+wait 300
+turn K2 1
+wait 100
+stripis FX_Send 1
+frameis 1 -1
+shot single_block.png
+echo == a second knob (K3 TIME) within the hold: both, K2's in the left half; both frames
+turn K3 1
+wait 100
+stripis SEND_001_|_TIME_065 -
+frameis 2 1
+shot two_block.png
+echo == the values change: the names stay where they are, only the value boxes are drawn again
+lcd2is clr
+turn K2 1
+wait 100
+turn K3 1
+wait 100
+turn K2 1
+wait 100
+stripis SEND_003_|_TIME_066 -
+lcd2is 0 3
+frameis 1 2
+echo == a third knob (K4): it takes K3's slot (the right half, moved longest ago); SEND stays in the left half
+wait 300
+turn K2 1
+wait 2000
+turn K4 1
+wait 100
+stripis SEND_004_|_COLR_065 -
+frameis 3 1
+shot third_replace.png
+echo == the hold ends for the older one: the other alone, as before (its full name), its frame alone
+wait 8000
+stripis FX_Colour -
+frameis 3 -1
+echo == the hold ends for both: the block's line again
+wait 2000
+stripis DLY/REV -
+echo == a knob and a controller (CC SHOW): both in the strip, the knob's cell framed (the controller's Cutoff has no cell on FX's block)
+turn K2 1
+wait 100
+midi B0 28 40
+wait 100
+stripis SEND_005_|_CUT_064 -
+frameis 1 -1
+shot knob_cc.png
+wait 10100
+echo == PLAY mode: two controls, both cells framed
+tap HOME
+wait 300
+press PLAY
+wait 600
+release PLAY
+wait 300
+viewis 6
+turn K1 1
+wait 100
+turn K2 1
+wait 100
+frameis 1 0
+wait 1300
+# (1.19.54: the controller's Cutoff 64 above is in the buffer now: K1 turns it on from there)
+stripis CUT_065_|_RES_001 -
+shot two_play.png
+turn K1 1
+wait 100
+frameis 0 1
+wait 10100
+frameis 0 -1
+press PLAY
+wait 600
+release PLAY
+wait 300

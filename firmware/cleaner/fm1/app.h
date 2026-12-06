@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include "plat.h"
 
-#define HYB_VERSION "1.19.8"            /* the firmware's version, shown in GLO > ABOUT: the one place to change it (the
+#define HYB_VERSION "1.26.0"             /* the firmware's version, shown in GLO > ABOUT: the one place to change it (the
                                           * 1.19.7: OCT- / OCT+ the octave while RECORD is armed.
                                           * release package script reads it from here for build_multi_ble.sh --release,
                                           * the page's --version and the file names). 1.19: the first public
@@ -14,19 +14,78 @@
                                           * 1.19.3: SEQ B in SINGLE (MIDI only), DRUM OUT.
                                           * 1.19.4: A / B CHANNEL's IN and OUT, CLK OFFSET.
                                           * 1.19.5: CLK LOCK, phase lock to an external clock.
+                                          * 1.19.9: PRESET changes the patch on the sequencers' pages.
+                                          * 1.19.10: the external clock read over windows of ticks (no delay crackle).
+                                          * 1.19.11: PLAY mode: any control takes PRESET, TEMPO, VOLUME too.
+                                          * 1.19.12: PLAY acts on the release of a short press.
+                                          * 1.19.13: the TRS jack's ring read by its content (an even clock).
+                                          * 1.19.14: the patch arpeggiator locked to an external clock, the clock's
+                                          * tempo always recovers; HOLD on the ARP page, HOME's part in PLAY mode.
+                                          * 1.19.15: the ARP page's HOLD knob works (the patch's arp hold).
+                                          * 1.19.16: USB MIDI after the USB audio interface (macOS 13-15 audio input).
+                                          * 1.19.17: GLO > AUDIO > USB LEVEL (KNOB / FIXED: USB audio at full level).
+                                          * 1.19.18: USB LEVEL FIXED keeps the USB tap at the play time, as KNOB.
+                                          * 1.19.19: osc 3 mode 1 sounds with one voice per note; FM mode byte 13-127 = mode 0.
+                                          * 1.19.20: LFO 3 destination 1 moves osc 2 too; decay / release 114-127 measured.
+                                          * 1.19.21: GLO > VELOCITY > FIXED defaults to 127 (was 100).
+                                          * 1.19.22: osc 3 band-limited by the polyBLEP alone, after the mix's roll-off.
+                                          * 1.19.23: the load state's onset refitted: v6_on, effects and chorus as part costs.
+                                          * 1.19.24: FM index law refitted; LFO 2 / velocity add FM indices; LFO key-trigger byte as start phase.
+                                          * 1.19.25: tuning step counter start, LFO rate time base, chorus swing / mix law, osc 3 detune.
+                                          * 1.19.26: portamento glide law and key modes; start phases of fresh voices drawn per block.
+                                          * 1.19.27: split routing panned per side and the pan law; LFO rates by the note's tuning step; matrix random sources per voice; patch versions 5 / 6 load defaults.
+                                          * 1.19.28: a saving round (no change of sound); MIDI Program Change and Bank Select received.
+                                          * 1.19.29: USER 1-4 blocks (four knobs each, any parameter), K1-K4 on HOME go to page 1; empty slots load as INIT.
+                                          * 1.19.30: GLO > ALGO KNOB (TEMPO or any parameter); MASTER assignable in PLAY mode, with pick-up.
+                                          * 1.19.31: GLO > TEMPO (the global tempo, whatever ALGO KNOB is set to).
+                                          * 1.19.32: a test build: GLO > BLOCK VIEW (STACK / TABS, a row of the list's names under the lit block).
+                                          * 1.19.33: a test build: BLOCK VIEW TABS in short names, five equal cells, no arrows.
+                                          * 1.19.34: a test build: PLAY mode's page as bar cells with a status area (MASTER's pick-up shown).
+                                          * 1.19.35: the Bluetooth libraries' own log output off (platform patch; -16 kB of flash).
+                                          * 1.19.36: a test build: ENV's SLOPES a block after AMP ENV and FILT ENV (no EDIT list in ENV).
+                                          * 1.19.37: a test build: the parameters' lists alphabetical (OCT- / OCT+ by letter); dead destinations hidden.
+                                          * 1.19.38: a test build: fm1-base's screen mirror on (FM-1 Big Screen; FM1B_MIRROR=0 builds without).
+                                          * 1.19.39: SEQ EDIT > PLAY OVER: the keys play the part over its running sequence.
+                                          * 1.19.40: a test build: the LFO menu's blocks LFO n SET (MODE, KEYF, CLK, TRIG / FADE) and LFO 1 / 2 MOD.
+                                          * 1.19.41: a test build: 1.19.38's mirror, 1.19.39's PLAY OVER, 1.19.40's LFO blocks and the idle-cost fix in one.
+                                          * 1.19.42: a test build: LATENCY one block deeper each (LOW 1, MED 2: the default, HIGH 3 blocks ahead).
+                                          * 1.19.43: a test build: SINGLE after a two-part mode: no stale part B send into A's effects (they rest again).
+                                          * 1.19.44: a test build: the effects' rest robust to the lent memory's old content; HOME held shows why they are awake.
+                                          * 1.19.45: a test build: the effects rest with the shimmer on once it is silent (no more G0 from power-on).
+                                          * 1.26.0: the public beta, 1.19.70's code; the new numbering (the owner's): one digit at
+                                          * the right, every ten the middle number up (1.19.70 = 1.26.0, 1.19.71 would be 1.26.1).
                                           * Before it the cleaner's test builds "1.18Cnn" ("C": the cleaner build of 1.18;
                                           * C3: the own reverb and shimmer; a build with the own reverb in the development engine's
                                           * place shows an "R" after it, app.c HYB_RVTAG) */
 #define APP_NAME "INFEKT-FM1"            /* the product name (the splash, GLO > ABOUT; a former name until 0.97) */
-#define APP_SPLASH                       /* the boot image (splash.c, 0.99): drawn if one is stored, else the name: */
-#define APP_SPLASH_RGB RGB(232, 28, 20)  /* red on the image's dark background */
+#if FM1B_MIRROR                          /* (1.19.38) fm1-base's screen mirror (device/mirror.c: the screen and the panel
+                                          * over USB-MIDI to a viewer, e.g. FM-1 Big Screen; build_multi_ble.sh turns it
+                                          * on, FM1B_MIRROR=0 builds without). RAM and the pool have no room for it: */
+#ifndef FM1B_MIRROR_HI
+#define FM1B_MIRROR_HI 1                 /* its ring, buffers and state in the NOINIT region's free end (PLAT_HIRAM,
+                                          * zeroed at boot), past the crash record and the boot guard */
+#endif
+#ifndef MRQ
+#define MRQ 2048u                        /* the frame ring (4096 upstream): a power of two, above the largest frame
+                                          * (1,134 B); a frame finding it full waits for room (MR_PACE_MS) */
+#endif
+#ifndef MR_SEGW
+#define MR_SEGW 240u                     /* one hash a row (30 upstream: eight): the UI draws rows in part (x 4, w 232),
+                                          * which the segments' cache never matches anyway */
+#endif
+#define APP_REDRAW                       /* app_redraw (app.c): the mirror starts, a refresh, or a part was dropped */
+void app_redraw(void);
+#endif
+#define APP_SPLASH                       /* the boot image (splash.c: since 1.19.63 the built-in logo, held 1.5 s); the */
+#define APP_SPLASH_RGB RGB(232, 28, 20)  /* platform's name fallback (never drawn: app_splash answers 1): red on the dark */
 #define APP_SPLASH_BG RGB(14, 8, 10)
 int app_splash(void);
 #define APP_BLOCK 128u                   /* frames per audio block = the engine's block (2.9 ms at 44.1 kHz) */
 #define FM1B_UAC_TAP_PLAY 1              /* (after 1.05) the USB audio input fed as the I2S plays each block (fm1-base
                                           * main_fm1.c uac_tap_play), not when its render ends: the renders' load (often
                                           * past the ~40 % the ring's band allows at the render) no longer runs it dry,
-                                          * the recording's clicks */
+                                          * the recording's clicks. 1.19.18: so with USB LEVEL FIXED too (the speaker's
+                                          * MASTER applied where the half goes to the I2S: main_fm1.c uac_full_out) */
 #define FM1B_UAC_PAT 1                   /* (1.18C35) the USB audio input's packets 44 or 45 frames only (fm1-base usb.c
                                           * uac_packet: never 43 or 46, the sizes a 44.1 kHz clock gives; a host that
                                           * measures the rate from them, an iPhone, sees no steps) */
@@ -38,6 +97,17 @@ int app_splash(void);
                                           * messages over USB and Bluetooth (app.c app_sysex, waves.c) */
 #define APP_BLE_AT_BOOT (!hybrid_ble_off())   /* Bluetooth at power-on: as the player left it (REC held) */
 int hybrid_ble_off(void);
+extern volatile uint32_t app_mfz;        /* (1.19.30) MASTER's volume held: the position it holds + 1, 0 none (the pot's
+                                          * own). Set by the app's main loop (app.c mst_poll: PLAY mode's MASTER assigned
+                                          * to a parameter freezes the volume; once left, the pot picks it up again) */
+static inline uint32_t app_gain(uint32_t m)   /* the render's gain from MASTER's position m: the square (fm1-base's
+                                          * default), of the held position while one is held */
+{
+    const uint32_t f = app_mfz;
+    if (f) m = f - 1u;
+    return m * m >> 12;
+}
+#define APP_GAIN(m) app_gain(m)
 
 /* the store: the settings, the panel calibration (the platform's), Bluetooth's address and pairing; until 1.18C29 the
  * user banks C, D, E (app.c ub_*): 9 objects a bank, 15 patches of 256 bytes an object (the ninth holds 8), 27 objects

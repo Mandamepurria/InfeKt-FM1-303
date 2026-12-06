@@ -1,0 +1,284 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.32 (a test build): GLO > BLOCK VIEW (app.c G_BVIEW, set.bv, bv_tabs, tb_*): the place under the lit block shows
+# the next block dim (STACK, as before) or a row of the list's names (TABS, this build's default). A line on GLO's
+# first page after KEY LIGHTS; REC switches it (as KEY LIGHTS); saved with GLO's settings (SAVE), a change not saved is
+# gone after a reboot. set.bv 0 is the build's default (TABS here): an older settings object (1.19.28's, shorter) and
+# 1.19.29 .. 1.19.31's (the byte was padding, 0) load as the default, a damaged byte too. SELECT steps the same in both
+# views. (The pixels: the simulator cannot assert on them; tools/perf/host/blockview/shots.py renders the pages and
+# docs/v1.19.32.md compares STACK's with 1.19.31's byte for byte.)
+# 1.19.33: TABS shows every name in its short form in 5 equal cells (app.c TB_SHORT, tb_s0); "tbis" reads the row as
+# text and fails if a previous / next name exists but none is in view, or a cell is empty while the list has a name
+# for it: HOME, SEL's two pages and FX (in a delay mode, its longest list) stepped through from the first place to the
+# last, the row as expected at each step ("*" the current one, "<" / ">" more beyond, the cell's side left open).
+# 1.19.35: no BACK tab; a menu's EDIT tab after its last block's, SELECT past that block goes into the EDIT list
+# (viewis 3), a group's tabs its rows only.
+wait 1500
+listen
+echo == as shipped: the default, TABS; the line on GLO's first page after KEY LIGHTS, it fits
+bvis 0 TABS -
+tap GLO
+wait 200
+glopos BLOCK_VIEW
+glolcdis GLOBAL TABS
+glofit
+stripfit glo
+echo == REC: STACK (chosen), REC again: TABS (chosen); nothing written yet
+tap REC
+wait 200
+bvis 1 STACK -
+glolcdis GLOBAL STACK
+tap REC
+wait 200
+bvis 2 TABS -
+glolcdis GLOBAL TABS
+echo == SELECT steps the same in either view: HOME's list, a menu's to EDIT and BACK
+tap HOME
+wait 300
+spin SELECT 1
+wait 200
+rowis USER_1
+spin SELECT 1
+wait 200
+rowis FILTER_1
+tap SEL
+wait 300
+spin SELECT -9
+wait 200
+rowis FILTER_1
+spin SELECT 2
+wait 200
+rowis FLT_MODES
+spin SELECT 2
+wait 200
+rowis -
+tap GLO
+wait 200
+glopos BLOCK_VIEW
+tap REC
+wait 200
+bvis 1 STACK -
+tap HOME
+wait 300
+spin SELECT 1
+wait 200
+rowis USER_1
+spin SELECT 1
+wait 200
+rowis FILTER_1
+tap SEL
+wait 300
+spin SELECT -9
+wait 200
+rowis FILTER_1
+spin SELECT 2
+wait 200
+rowis FLT_MODES
+spin SELECT 2
+wait 200
+rowis -
+echo == SAVE in GLO: STACK stored, kept over a reboot
+tap GLO
+wait 200
+tap SAVE
+wait 500
+bvis 1 STACK 1
+tap HOME
+wait 300
+edzero
+reboot
+wait 1500
+bvis 1 STACK 1
+tap GLO
+wait 200
+glopos BLOCK_VIEW
+glolcdis GLOBAL STACK
+echo == a change by REC (TABS): 1.19.70 written at once (no SAVE): kept over a reboot
+tap REC
+wait 200
+bvis 2 TABS 2
+tap HOME
+wait 300
+edzero
+reboot
+wait 1500
+bvis 2 TABS 2
+echo == TABS saved: kept (SAVE writes nothing more)
+tap GLO
+wait 200
+glopos BLOCK_VIEW
+tap SAVE
+wait 500
+bvis 2 TABS 2
+tap HOME
+wait 300
+edzero
+reboot
+wait 1500
+bvis 2 TABS 2
+echo == 1.19.29 .. 1.19.31's object (the byte 0, padding there): the default, TABS
+setpoke bv 0
+reboot
+wait 1500
+bvis 0 TABS 0
+echo == STACK stored, then an older object (1.19.28's, 348 bytes: no USER blocks, no byte): the default, TABS
+setpoke bv 1
+reboot
+wait 1500
+bvis 1 STACK 1
+settrunc 348
+reboot
+wait 1500
+bvis 0 TABS -
+echo == a damaged byte (9): the default (a full object first: TABS chosen and saved)
+tap GLO
+wait 200
+glopos BLOCK_VIEW
+tap REC
+wait 200
+tap REC
+wait 200
+tap SAVE
+wait 500
+bvis 2 TABS 2
+tap HOME
+wait 300
+setpoke bv 9
+reboot
+wait 1500
+bvis 0 TABS 9
+echo == TABS (1.19.33): every list's row stepped through; previous and next always in view
+tap GLO
+wait 200
+glopos BLOCK_VIEW
+bvis 0 TABS -
+echo == HOME
+tap HOME
+wait 300
+spin SELECT -9
+wait 200
+spin SELECT 1
+wait 200
+tbis *USR1,FLT1,AENV,LFO1,LFO2>
+spin SELECT 1
+wait 200
+tbis USR1,*FLT1,AENV,LFO1,LFO2>
+spin SELECT 1
+wait 200
+tbis USR1,FLT1,*AENV,LFO1,LFO2>
+spin SELECT 1
+wait 200
+tbis <FLT1,AENV,*LFO1,LFO2,EDIT
+spin SELECT 1
+wait 200
+tbis <FLT1,AENV,LFO1,*LFO2,EDIT
+spin SELECT 1
+wait 200
+qlis 0 USER_1
+echo == SEL page 1
+tap SEL
+wait 300
+spin SELECT -9
+wait 200
+tbis *FLT1,FLT2,FLTM,FVEL,EDIT
+spin SELECT 1
+wait 200
+tbis FLT1,*FLT2,FLTM,FVEL,EDIT
+spin SELECT 1
+wait 200
+tbis FLT1,FLT2,*FLTM,FVEL,EDIT
+spin SELECT 1
+wait 200
+tbis FLT1,FLT2,FLTM,*FVEL,EDIT
+echo == (1.19.35) past the last block its EDIT list (no EDIT or BACK place), left from its first line the last block
+echo == (1.19.37: FILT VELO the last block)
+spin SELECT 1
+wait 200
+viewis 3
+spin SELECT -1
+wait 200
+tbis FLT1,FLT2,FLTM,*FVEL,EDIT
+echo == SEL page 2
+tap HOME
+wait 300
+tap SEL
+wait 300
+tap SEL
+wait 300
+spin SELECT -9
+wait 200
+tbis *OSC1,OSC2,OSC3,MIX,MIX2>
+spin SELECT 1
+wait 200
+tbis OSC1,*OSC2,OSC3,MIX,MIX2>
+spin SELECT 1
+wait 200
+tbis OSC1,OSC2,*OSC3,MIX,MIX2>
+spin SELECT 1
+wait 200
+tbis <OSC2,OSC3,*MIX,MIX2,FM>
+spin SELECT 1
+wait 200
+echo == (1.19.37: eight blocks, VOICE and BEND after FM; the tabs scroll)
+tbis <OSC3,MIX,*MIX2,FM,VOIC>
+spin SELECT 1
+wait 200
+tbis <MIX,MIX2,*FM,VOIC,BEND>
+spin SELECT 1
+wait 200
+tbis <MIX2,FM,*VOIC,BEND,EDIT
+spin SELECT 1
+wait 200
+tbis <MIX2,FM,VOIC,*BEND,EDIT
+spin SELECT 1
+wait 200
+viewis 3
+echo == FX in a delay mode
+tap FX
+wait 400
+spin SELECT -9
+wait 200
+spin K1 1
+wait 200
+spin K1 1
+wait 3000
+tap FX
+wait 400
+spin SELECT -9
+wait 200
+tbis *D/R,DLY,DMOD,PHAS,CHOR>
+spin SELECT 1
+wait 200
+tbis D/R,*DLY,DMOD,PHAS,CHOR>
+spin SELECT 1
+wait 200
+tbis D/R,DLY,*DMOD,PHAS,CHOR>
+spin SELECT 1
+wait 200
+tbis <DLY,DMOD,*PHAS,CHOR,DIST>
+spin SELECT 1
+wait 200
+tbis <DMOD,PHAS,*CHOR,DIST,LVL>
+spin SELECT 1
+wait 200
+tbis <PHAS,CHOR,*DIST,LVL,EDIT
+spin SELECT 1
+wait 200
+tbis <PHAS,CHOR,DIST,*LVL,EDIT
+spin SELECT 1
+wait 200
+viewis 3
+echo == a 1-place list (LFO > EDIT > LFO 2: its row (1.19.40; LFO 3 until 1.19.37); 1.19.35 no BACK)
+tap LFO
+wait 300
+spin SELECT 9
+wait 200
+tap REC
+wait 300
+tbis *PG_1
+spin SELECT 1
+wait 200
+tbis *PG_1
+tap HOME
+wait 300

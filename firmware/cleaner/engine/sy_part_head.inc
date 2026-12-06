@@ -104,7 +104,7 @@
     {
         static const int RATE[3] = {L1_RATE, L2_RATE, B_L3_RATE}, CLK[3] = {B_CLK_L1, B_CLK_L2, B_CLK_L3};
         for (i = 0; i < 3; i++) {
-            lfo_advance(&s->glfo[i], SY_FAR(lfo_hz)(s, s->pv[RATE[i]], s->patch[CLK[i]], 0, 60.f), s->bdt, 0);
+            lfo_advance(&s->glfo[i], SY_FAR(lfo_hz)(s, s->pv[RATE[i]], s->patch[CLK[i]], 0, 60.f, LFO_UF_G(i)), s->bdt, 0);
         }
     }
 

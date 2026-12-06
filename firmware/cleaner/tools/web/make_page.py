@@ -83,7 +83,8 @@ def version_of(product):
     m = re.fullmatch(r'FM-1_(?:49|13)(\d\d)(\d\d)(\d\d)', product)   # (OWN_IDS: FM-1_49, the former FM-1_13)
     if not m:
         return ''
-    return f'{int(m[1])}.{m[2]}' + (f'.{int(m[3])}' if m[3] != '00' else '')
+    three = m[3] != '00' or int(m[1]) * 100 + int(m[2]) >= 126   # (1.26.0 on: always three parts, the page's versionOf)
+    return f'{int(m[1])}.{m[2]}' + (f'.{int(m[3])}' if three else '')
 
 
 def main():

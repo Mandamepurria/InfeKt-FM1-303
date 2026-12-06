@@ -1,0 +1,423 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.10: the external MIDI clock read over whole windows of ticks (engine/synth.c sy_xclk_tick; sy_fx.c fx_vals
+# dl_bpm). The engine's tempo (S.bpm_now: the delay, the arpeggiator, the LFOs) follows windows of 6, then 12, then 24
+# ticks from the first tick after START; the delay's own tempo (S.dl_bpm) holds until the first window is full and then
+# moves only by more than 1 % (so it may stay up to 1 % off the clock's: the patch's tempo before START, or the first
+# window's coarser reading): under an even or jittered clock it does not change (before 1.19.10 it followed every
+# tick: ~48 changes a second at 120 BPM, the crackle). A tempo change still reaches it; a lost tick keeps the tempo;
+# without a clock everything is the patch's tempo as before. Host commands: dlmark / dlstat (hostcmd.c), xbpmis.
+wait 1500
+listen
+echo == no clock: the patch's tempo, the delay's the same, no change
+dlmark
+wait 2000
+dlstat 0 0 120 120
+echo == START, ticks 21 ms apart (119.05 BPM): settled within the first windows
+midi FA
+clock 72 21
+xbpmis 118.8 119.3
+dlstat 0 1 117.6 120.5
+echo (from here on: no change of the delay's tempo at all)
+dlmark
+clock 240 21
+xbpmis 118.8 119.3
+dlstat 0 0 117.6 120.5
+echo == +-1 ms jitter (20 and 22 ms in turn, then 22 and 20)
+dlmark
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+clock 1 20
+clock 1 22
+clock 1 22
+clock 1 20
+xbpmis 118.5 119.6
+dlstat 0 0 117.6 120.5
+echo == bunches: three ticks at once every 63 ms (the same block)
+dlmark
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+clock 3 0
+wait 63
+xbpmis 118.5 119.6
+dlstat 0 0 117.6 120.5
+echo == a lost tick (one gap of 42 ms): the tempo kept
+dlmark
+clock 24 21
+clock 1 42
+clock 48 21
+xbpmis 118.8 119.3
+dlstat 0 0 117.6 120.5
+echo == a tempo change to 18 ms a tick (138.9 BPM): taken whole, then still
+dlmark
+clock 72 18
+xbpmis 138.4 139.4
+dlstat 0.05 1 138.4 139.4
+dlmark
+clock 240 18
+dlstat 0 0 138.4 139.4
+echo == STOP, the clock gone: after a second the patch's tempo again, the delay's too
+midi FC
+wait 1500
+dlmark
+wait 500
+tpis 120
+dlstat 0 0 120 120
+echo == CONTINUE at 25 ms a tick (100 BPM): the windows afresh
+midi FB
+clock 72 25
+xbpmis 99.6 100.4
+dlmark
+clock 120 25
+dlstat 0 0 98.8 101.2

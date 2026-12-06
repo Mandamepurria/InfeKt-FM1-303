@@ -1,0 +1,146 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.57: GLO > MIDI > USB HOST (OFF / ON, app.c uh_*): the USB port the host of a USB MIDI device (the platform's
+# stand-in, plat_host.c "usbh"). ON at once by REC, saved by itself as GLO's settings are; every power-on the port is a
+# device first and a host UH_BOOT_MS (2 s) later; the strip's status ("USB ON MIDI" over "S13/13 R1"); the device's
+# MIDI in as USB's; OUT PORTS USB to it; what it held let go when it goes (the platform's FELUCCA_USB_HOST_RELEASE)
+# (1.19.58: the host only while Bluetooth is OFF: switched off first and saved; usb_host_bt_c11958.txt the rule)
+wait 1500
+bleoff 1
+listen
+echo == 1: fresh settings: USB HOST OFF, the port a device
+tap GLO
+wait 300
+glopos USB_HOST
+glolcdis GLOBAL OFF
+uhis 0 0
+expect usbh 0
+echo == 2: REC: ON at once (looking), "USB HOST ON" said, the strip's status; written at once (1.19.69; ~2 s later before)
+wrmark
+tap REC
+wait 200
+said USB HOST
+uhis 1 1
+wris 1
+expect usbh 1
+glolcdis USB_ON S1/0
+stripfit glo
+wait 2500
+wris 1
+uhis 1 1
+echo == 3: a device without MIDI: NO MIDI
+usbh nomidi
+wait 200
+said NO MIDI
+glolcdis USB_NO_MIDI S14/7_R1
+expect usbh 1
+echo == 4: a MIDI device: "MIDI DEVICE", all notes and pedals off to it on all channels, ON MIDI
+out
+usbh device
+wait 200
+said MIDI DEVICE
+glolcdis USB_ON_MIDI S13/13_R1
+stripfit glo
+expect usbh 2
+expect_out USB B0 7B 00
+expect_out USB BF 7B 00
+expect_out USB B0 40 00
+expect_out USB BF 40 00
+echo == 5: its notes and pedal in (USB's port): they sound and hold
+tap HOME
+wait 300
+tap HOME
+wait 300
+peakreset
+midi USB 90 3C 7F
+midi USB 90 40 7F
+midi USB B0 40 7F
+wait 400
+expect peak_db_min -40
+pedis 1
+expect midi_in_from 1
+echo == 6: unplugged while holding them: LOST said, the notes and the pedal let go (as its own input), all quiet
+usbh away
+wait 200
+said LOST
+expect usbh 1
+pedis 0
+wait 4000
+vfree
+echo == 7: plugged again: its clock in, and a key's note out to it (OUT PORTS USB)
+usbh device
+wait 200
+said MIDI DEVICE
+out
+tapkey w0
+wait 200
+expect_out USB 90 35 64
+expect_out USB 80 35 00
+out
+clock 24
+wait 200
+echo == 8: THRU ON: the device's notes not sent back to it
+tap GLO
+wait 300
+glopos MIDI
+tap REC
+wait 200
+glopos THRU
+tap REC
+wait 200
+out
+midi USB 90 3E 7F
+wait 100
+midi USB 80 3E 00
+wait 100
+expect_no_out USB 90 3E 7F
+glopos THRU
+tap REC
+wait 200
+echo == 9: a note held, USB HOST OFF: the note let go, the port a device, OFF saved
+midi USB 90 3C 7F
+wait 200
+tap HOME
+wait 200
+glopos USB_HOST
+tap REC
+wait 200
+said USB HOST
+uhis 0 -
+expect usbh 0
+glolcdis GLOBAL OFF
+wait 4000
+vfree
+uhis 0 0
+echo == 10: ON again, kept over a reboot: a device for the first 2 s, then a host (looking)
+tap REC
+wait 200
+uhis 1 -
+tap HOME
+wait 300
+tap HOME
+wait 300
+wait 2500
+uhis 1 1
+edzero
+reboot
+wait 500
+expect usbh 0
+uhis 1 1
+wait 2000
+expect usbh 1
+tap GLO
+wait 300
+glopos USB_HOST
+glolcdis USB_ON S1/0
+echo == 11: OFF again for the scripts after
+tap REC
+wait 200
+uhis 0 -
+tap HOME
+wait 300
+tap HOME
+wait 300
+wait 2500
+uhis 0 0

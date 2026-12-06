@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "The page tests' jsdom (run_tests.sh loads it from the working directory's node_modules): npm install here, then run the tests from this folder. Playwright (organizer, install view, websynth) is optional: a global install, NODE_PATH=$(npm root -g).",
+  "dependencies": {
+    "jsdom": "24.1.3"
+  }
+}

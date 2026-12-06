@@ -91,12 +91,14 @@ int main(int argc, char **argv)
     sy_init(&S, fs);
     if (op) S.opt = (uint32_t)strtoul(op, 0, 0);
 #endif
+#if SY_OSC_CLEAN
     if (getenv("SY_OSC_CLEAN")) {       /* osc 1 and 2: 0 ORIGINAL .. 1 CLEAN (GLO > AUDIO > OSC) */
         S.osc_clean = (float)atof(getenv("SY_OSC_CLEAN"));
 #ifdef HYB_MULTI
         SB.osc_clean = S.osc_clean;
 #endif
     }
+#endif   /* (1.19.28: built with -DSY_OSC_CLEAN=0, as the firmware: the variable ignored, ORIGINAL) */
     if (getenv("SY_FLT_SMOOTH")) {      /* the filters' base values: 0 ORIGINAL, 1 SMOOTH (GLO > AUDIO > FILT KNOBS) */
         S.flt_sm = (uint8_t)atoi(getenv("SY_FLT_SMOOTH"));
 #ifdef HYB_MULTI

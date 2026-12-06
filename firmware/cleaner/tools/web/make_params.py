@@ -184,15 +184,21 @@ def main():
         if not g0.isdigit(): g0 = re.search(r"#define %s (\d+)u" % g0, ui).group(1)   # (MX_N)
         menus.append({"name": m.group(1), "nb": int(m.group(2)), "ng": int(g0),
                       "ng_shim": "U_NSHG" in m.group(3)})
-    # rows to menus: the blocks by the menus' counts (the blocks past them, LEVEL and SHIMMER, are FX's: FX_BLK),
+    # rows to menus: the blocks by the menus' counts (the blocks past them, LEVEL and SHIMMER, are FX's: FX_BLK;
+    # SLOPES ENV's: ENV_BLK; FILT VELO the filters': SEL1_BLK; LFO n SET, LFO n MOD LFO's: LFO_BLK),
     # the groups' rows by the groups, the groups by the menus' counts
     blocks = [r for r in rows if r["blk"]]
     k = 0
     for mi, m in enumerate(menus):
         for _ in range(m["nb"]):
             blocks[k]["menu"] = m["name"]; k += 1
-    for r in blocks[k:]:
-        r["menu"] = menus[0]["name"]
+    for r in blocks[k:]:                 # (1.19.36: ENV's SLOPES too, ui.c ENV_BLK; 1.19.37 SEL 1's FILT VELO, SEL1_BLK,
+                                         # SEL 2's VOICE and BEND, SEL2_BLK; 1.19.40 LFO's LFO n SET and LFO n MOD,
+                                         # LFO_BLK; the others FX's)
+        r["menu"] = ("ENV" if r["tag"] == "SLOPES" else "FILTERS" if r["tag"] == "FILT VELO"
+                     else "OSCS" if r["tag"] in ("VOICE", "BEND")
+                     else "LFO" if r["tag"] in ("LFO 1 SET", "LFO 1 MOD", "LFO 2 SET", "LFO 2 MOD", "LFO 3 SET")
+                     else menus[0]["name"])
     gi, gk = 0, 0
     for mi, m in enumerate(menus):
         n = m["ng"]

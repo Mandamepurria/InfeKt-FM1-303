@@ -52,7 +52,7 @@ FS = 46875
 BLK = 128
 B = dict(hostcases.B, VOL=91, AE_R=63, PH_STAGES=128 + 84, PH_MIX=128 + 85, PH_RATE=128 + 86, PH_DEPTH=128 + 87,
          PH_FREQ=128 + 88, PH_FB=128 + 89, EQ_MID=128 + 92, EQ_MIDF=128 + 93, EQ_Q=128 + 94, EQ_LOW=128 + 95,
-         EQ_HIGH=128 + 96, EQ_LOWF=128 + 45, BOOST=128 + 97, BOOST_T=128 + 98)
+         EQ_HIGH=128 + 96, EQ_LOWF=128 + 45, BOOST=128 + 97, BOOST_T=128 + 98, DAMP=118)
 RV = dict(FX_MODE=2, FX_SEND=86, FX_TIME=20, FX_DECAY=104, FX_DEPTH=12, FX_COLOUR=49)
 PAD = dict(OSC2_DET=40, CUT1=90, AE_A=20, AE_R=64)
 FULL, HALF, NOLEND = {"SY_RVQ": "1"}, {"SY_RVQ": "0"}, {"SY_NOLEND": "1"}
@@ -122,6 +122,10 @@ def cases():
                    secs=30, due=None, wake=20.0))
         c.append(T("held127_" + tag, "decay 127 (held): no rest, as before", dict(pad, FX_DECAY=127), bld, env, notes=[60],
                    secs=12, due=None, same=True))
+        c.append(T("damp96_" + tag, "(2026-12) damping 96, decay 112: the rest by its shorter tail", dict(pad, FX_DECAY=112, DAMP=96),
+                   bld, env, secs=40, due=30))
+        c.append(T("damp127_" + tag, "(2026-12) decay 127 with damping 127: held as at damping 0 (no rest)",
+                   dict(pad, FX_DECAY=127, DAMP=127), bld, env, notes=[60], secs=12, due=None))
     m16 = dict(FULL, **NOLEND)
     c.append(T("pad_d104_m16", "the 16-bit ring (Bluetooth on): its fade", pad, M, m16, kind="fade", due=None))
     c.append(T("pad_d120_m16", "the 16-bit ring, decay 120: its fade", dict(pad, FX_DECAY=120), M, m16, secs=60,
@@ -138,6 +142,10 @@ def cases():
                kind="fadewake", due=None))
     c.append(T("held127_m16", "the 16-bit ring, decay 127 (held): no gate, as before", dict(pad, FX_DECAY=127), M, m16,
                notes=[60], secs=12, due=None, same=True))
+    c.append(T("damp96_m16", "(2026-12) the 16-bit ring, damping 96, decay 112: its fade", dict(pad, FX_DECAY=112, DAMP=96),
+               M, m16, secs=40, kind="fade", due=None))
+    c.append(T("damp96_mh16", "(2026-12) HALF, Bluetooth on, damping 96, decay 112", dict(pad, FX_DECAY=112, DAMP=96),
+               M, dict(HALF, **NOLEND), secs=40, due=30, kind="eq"))
     c.append(T("pad_d104_mh", "HALF, Bluetooth's memory lent: the 32-bit build's float HALF", pad, M, HALF, kind="eq"))
     c.append(T("pad_d104_mh16", "HALF, Bluetooth on: the 32-bit build's float HALF", pad, M, dict(HALF, **NOLEND),
                kind="eq"))

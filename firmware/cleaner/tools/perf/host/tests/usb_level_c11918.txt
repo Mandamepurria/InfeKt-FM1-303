@@ -1,0 +1,148 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.18: GLO > AUDIO > USB LEVEL FIXED keeps the USB audio input's tap where KNOB has it (the platform's play-time
+# tap; the speaker's MASTER applied where its half goes to the I2S, the full-level half held in the USB ring until its
+# tap: fm1-base main_fm1.c uac_full_out, usb.c uac_tap_hold / uac_tap_release; the tap's timing itself is the platform
+# test tests/uac_tap_test.c, the host has no I2S). Here what the host sees: the levels as 1.19.17's (KNOB and FIXED at
+# MASTER 4096 and 2048, the USB tap against the speaker), and MASTER swept down and up again (4096 -> 0 -> 4096 in
+# steps of 256, 40 ms each) while a note sounds: in FIXED the USB tap stays at full level throughout, and the
+# speaker's largest 4th difference (a step or a click: plat_host.c spk_d4) no larger than KNOB's (+3 %; the held
+# note's own edges set it; the speaker against KNOB's sample by sample: cleaner/docs/v1.19.18.md, within 1 LSB).
+wait 1500
+echo == KNOB (as shipped), a held note
+usblis 0
+master 4096
+midi 90 3C 7F
+wait 300
+tapreset
+peakreset
+wait 800
+tapis -18.1 -17.95
+expect peak_db_max -17.95
+expect peak_db_min -18.1
+master 2048
+tapreset
+peakreset
+wait 800
+tapis -30.15 -30.0
+expect peak_db_max -30.0
+expect peak_db_min -30.15
+echo == KNOB: MASTER swept 4096 -> 0 -> 4096 while the note sounds
+master 4096
+wait 200
+peakreset
+master 4096
+master 3840
+master 3584
+master 3328
+master 3072
+master 2816
+master 2560
+master 2304
+master 2048
+master 1792
+master 1536
+master 1280
+master 1024
+master 768
+master 512
+master 256
+master 0
+master 256
+master 512
+master 768
+master 1024
+master 1280
+master 1536
+master 1792
+master 2048
+master 2304
+master 2560
+master 2816
+master 3072
+master 3328
+master 3584
+master 3840
+master 4096
+spkd4mark
+expect spk_d4 >0
+echo == FIXED (the list in GLO > AUDIO > USB LEVEL, kept)
+tap GLO
+wait 200
+glopos AUDIO
+tap REC
+wait 200
+glopos USB_LEVEL
+wait 100
+tap REC
+wait 100
+turn SELECT 1
+wait 100
+tap REC
+wait 200
+glolcdis AUDIO FIXED
+usblis 1
+tap HOME
+wait 100
+tap HOME
+wait 300
+echo == FIXED: MASTER 2048, the USB tap at full level, the speaker at MASTER; 4096 both full
+master 2048
+tapreset
+peakreset
+wait 800
+mqis 4096
+tapis -18.1 -17.95
+expect peak_db_max -30.0
+expect peak_db_min -30.15
+master 4096
+tapreset
+peakreset
+wait 800
+tapis -18.1 -17.95
+expect peak_db_max -17.95
+expect peak_db_min -18.1
+echo == FIXED: the same sweep; the USB tap at full level throughout, the speaker's steps KNOB's
+wait 200
+peakreset
+tapreset
+master 4096
+master 3840
+master 3584
+master 3328
+master 3072
+master 2816
+master 2560
+master 2304
+master 2048
+master 1792
+master 1536
+master 1280
+master 1024
+master 768
+master 512
+master 256
+master 0
+master 256
+master 512
+master 768
+master 1024
+master 1280
+master 1536
+master 1792
+master 2048
+master 2304
+master 2560
+master 2816
+master 3072
+master 3328
+master 3584
+master 3840
+master 4096
+expect spk_d4_pct <103
+expect spk_d4_pct >90
+tapis -18.1 -17.95
+mqis 4096
+midi 80 3C 00
+wait 300

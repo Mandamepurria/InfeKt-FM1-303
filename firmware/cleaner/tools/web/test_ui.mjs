@@ -243,7 +243,7 @@ for (const L of ["de", "en"]) {
         [...d.querySelectorAll("#org-box .org-head h2 .hsub > span:first-child, #ls-box p.small > span:first-child")].map((e) => e.textContent).join(" | ")
           .match(/(Auf FM-1 schreiben|Write to FM-1).*(Flash|flash)/) &&
         !d.querySelector("#panel-waves .drop .small") && !d.querySelector("#panel-patches .drop .small"));
-  check(`${L}: the Ko-fi card`, /SMK-37/.test($("panel-install").querySelector(".ic-kofi").textContent) &&
+  check(`${L}: the Ko-fi card`, /Mehr Synths|more synths/.test($("panel-install").querySelector(".ic-kofi").textContent) &&
         $("panel-install").querySelector('.ic-kofi a[href="https://ko-fi.com/j0kerpack"][target="_blank"]'));
   check(`${L}: visible: the backup warning, the file chooser, the install button, progress and log`,
         /Zuerst sichern|Back up first/.test($("panel-install").querySelector(".ic-inst .note:not([hidden])").textContent) && $("i-fwfile") && $("i-go") &&
@@ -396,7 +396,7 @@ $("i-bakok").checked = true; $("i-bakok").dispatchEvent(new w.Event("change"));
 check("ticked: Install on", !$("i-confirmgo").disabled);
 $("i-confirm").close("go");
 await until(() => w.infekt.DEV.writing, 2000);
-check(`writing: ${lcd()}`, /Schreibt/.test(lcd()) && $("d-connect").disabled);
+check(`writing: ${lcd()}`, /Injecting/.test(lcd()) && $("d-connect").disabled);
 await w.infekt.bk.upload();
 check("the patches wait while it writes", /Firmware installiert/.test($("b-status").textContent));
 await until(() => /Fertig/.test($("i-status").textContent), 30000, 100);

@@ -5,6 +5,9 @@
                                          * 0: the 1.18C31 code (sy_cln_osc_ref.inc) */
 #endif
 #if !CO_FAST
+#if !SY_OSC_CLEAN
+#error "the 1.18C31 code (CO_FAST 0) has no SY_OSC_CLEAN 0"
+#endif
 #include "sy_cln_osc_ref.inc"
 #else
 /* CLEANER (own design; PROVENANCE.md 1, tools/measure/osc/): osc 1 and 2 as band-limited steps, minBLEP-style.
@@ -28,6 +31,11 @@
  * filter. A phase set from outside (a note's start) is a step from the last value to the new wave (the
  * clock's past as the development engine's: its last ticks are the old wave's). */
 #include "sy_cln_osc.h"
+#if SY_OSC_CLEAN
+#define CO_KQ(K) ((K)->q)               /* (the CLEAN share; 1.19.28: SY_OSC_CLEAN 0, a constant 0: CLEAN's code left out) */
+#else
+#define CO_KQ(K) 0.f
+#endif
 #define CO_RESTRICT restrict            /* (the block's output: not the records' buffer, scr) */
 #ifndef CO_PTRI
 #define CO_PTRI 1                       /* (CLEANER, cpu-p1b) the triangle and the narrow pulse by events too (co_runp: a
@@ -80,6 +88,30 @@
 #ifndef CO_V6_LAT1
 #define CO_V6_LAT1 1
 #endif
+#ifndef CO_QS2_V6
+#define CO_QS2_V6 6.f                   /* (CLEANER, 1.19.51) co_runs in the 6-voice state (synth.c CO_V6): the fewest ticks a
+                                         * cycle of osc 1 (else 12; osc 2: CO_QS2_V6B). A step lives up to K's lim, 5
+                                         * ticks, osc 1's pulse rise a tick more: from 6 (osc 2: 5) ticks on a record holds
+                                         * one cycle's steps, as from 12; at most a tick a sample in this state (r
+                                         * 0.39-0.5). The same values as co_rung within the floats' rounding (host test
+                                         * CO_CMP, tools/perf/co_cmp_sweep.py: osc 1 from 6 ticks, osc 2 from 4, as from
+                                         * 12; osc 1 at 5 and under not). 12: 1.19.50 (the state halves the ticks since
+                                         * 1.19.23 and so moved this path's limit an octave down: docs/cavepizz-load.md) */
+#endif
+#ifndef CO_QS2_V6B
+#define CO_QS2_V6B 5.f                  /* (osc 2: its steps live 5 ticks, no rise a tick later; host test: from 4 ticks on
+                                         * as from 12, under 4 not) */
+#endif
+#ifdef CO_CMP
+#include <stdlib.h>
+static float co_cmp_th(void) { static float t = -1.f; if (t < 0.f) { const char *e = getenv("CO_CMP_TH"); t = e ? (float)atof(e) : CO_QS2_V6; } return t; }
+static float co_cmp_th2(void) { static float t = -1.f; if (t < 0.f) { const char *e = getenv("CO_CMP_TH2"); t = e ? (float)atof(e) : CO_QS2_V6B; } return t; }
+#define CO_QS2_V6X co_cmp_th()          /* (host test only: CO_CMP_TH, CO_CMP_TH2) */
+#define CO_QS2_V6X2 co_cmp_th2()
+#else
+#define CO_QS2_V6X CO_QS2_V6
+#define CO_QS2_V6X2 CO_QS2_V6B
+#endif
 #ifndef CO_LAT
 #define CO_LAT 3.f                      /* the naive wave's delay, ticks (the step response's middle, 2.5, + half a tick;
                                          * kernel.py) */
@@ -91,9 +123,16 @@
 typedef struct { float gn[6], bn[6], s2, c1, c2, ft[5], lat; } co_resp;
 #define CO_RESP(c1, c2) {{1.f, 1.f - (c1), 1.f - (c2), (c2), (c1), 0.f}, {3.f, 2.f, 1.f + (c1), (c1) + (c2), (c1), 0.f}, \
     2.f * (3.f * (c1) + (c2)), (c1), (c2), {(c1), (c2) - (c1), 1.f - 2.f * (c2), (c2) - (c1), (c1)}, CO_LAT}
-static const co_resp CO_R[4] = {CO_RESP(CO_C1, CO_C2), CO_RESP(0.f, 0.f), CO_RESP(CO_V6_C1, CO_V6_C2),
+/* osc 2's own step response outside the 6-voice state (1.19.56; CO_O2_C1, CO_O2_C2, sy_cln_osc.h; fitted by
+ * tools/measure/osc_top.py fit on black-box renders of the reference, docs/treble-survey.md part 2: with osc 1's
+ * response osc 2 alone read 0.1 / 0.3 / 0.5 / 0.8 / 1.3 / 2.2 dB brighter than the reference at 4 / 8 / 10 / 12.8 / 16 /
+ * 20 kHz at every key and semitone, osc 1 within 0.05 dB; with its own within 0.05 dB to 16 kHz, rms 4-20 kHz 1.05 ->
+ * 0.12 dB). CO_O2_C1 = CO_C1, CO_O2_C2 = CO_C2 gives 1.19.55's sound (bit-identical) */
+static const co_resp CO_R[5] = {CO_RESP(CO_C1, CO_C2), CO_RESP(0.f, 0.f), CO_RESP(CO_V6_C1, CO_V6_C2),
     /* osc 1's line two ticks earlier: over in one tick, the naive wave a tick late (the steps' window 1 tick) */
-    {{1.f, 0.f, 0.f, 0.f, 0.f, 0.f}, {1.f, 0.f, 0.f, 0.f, 0.f, 0.f}, 0.f, 0.f, 0.f, {0.f, 0.f, 1.f, 0.f, 0.f}, 1.f}};
+    {{1.f, 0.f, 0.f, 0.f, 0.f, 0.f}, {1.f, 0.f, 0.f, 0.f, 0.f, 0.f}, 0.f, 0.f, 0.f, {0.f, 0.f, 1.f, 0.f, 0.f}, 1.f},
+    CO_RESP(CO_O2_C1, CO_O2_C2)};       /* (4: osc 2's own) */
+#define CO_R_O2 4
 #undef CO_RESP
 /* 1 - C(tau): what is left of a step tau ticks after its tick (tau < 5: the callers' test) */
 static inline __attribute__((always_inline)) float co_g(float tau, const co_resp *C)
@@ -225,9 +264,9 @@ static inline __attribute__((always_inline)) float co_gk(float tau, const co_k *
 {
     float o, g;
     o = tau - K->ex;
-    if (K->q == 0.f) return o < 5.f ? co_g(o, K->C) : 0.f;
+    if (CO_KQ(K) == 0.f) return o < 5.f ? co_g(o, K->C) : 0.f;
     g = o < 5.f ? co_g(o, K->C) : 0.f;
-    return g + K->q * (co_gc(tau) - g);
+    return g + CO_KQ(K) * (co_gc(tau) - g);
 }
 
 /* the sine's two ticks (osc 1: a tick before its last restart by the cycle before, its jump D: the phase the clock
@@ -407,7 +446,7 @@ static inline __attribute__((always_inline)) void co_lin(const co_o *o, float t,
 static SY_HOT __attribute__((noinline)) void co_recx(const co_o *o, float t, float c, float D, float sg, co_ev *R,
                                                     const co_k *K)
 {
-    co_lin(o, t, c, D, K->q, sg, R, K);   /* (co_runp's ORIGINAL: K's q 0) */
+    co_lin(o, t, c, D, CO_KQ(K), sg, R, K);   /* (co_runp's ORIGINAL: K's q 0) */
 }
 
 /* the record a sample on (nt ticks later, the clock's fraction c, the delayed phase td): its pieces where td is, its
@@ -418,7 +457,7 @@ static inline __attribute__((always_inline)) int co_prop(co_ev *R, const co_k *K
     int j;
     R->fa += nt;
     if (R->nf && R->fm + R->fa + c >= 0.f) {
-        if (K->q != 0.f) return 1;
+        if (CO_KQ(K) != 0.f) return 1;
         R->fm = -1e30f;
         for (j = 0; j < R->nf; ) {
             const float of = R->fo[j] + R->fa;
@@ -432,7 +471,7 @@ static inline __attribute__((always_inline)) int co_prop(co_ev *R, const co_k *K
     for (j = 0; j < R->n; ) {
         float of = R->of[j] + (R->pf[j] ? nt * R->pr : nt);
         if (of + c >= K->lim) { R->n--; R->of[j] = R->of[R->n]; R->dl[j] = R->dl[R->n]; R->pf[j] = R->pf[R->n]; continue; }
-        if (K->q != 0.f && of + c >= 0.f && R->of[j] + c + nt - K->rr < 0.f) return 1;
+        if (CO_KQ(K) != 0.f && of + c >= 0.f && R->of[j] + c + nt - K->rr < 0.f) return 1;
         R->of[j++] = of;
     }
     for (j = 0; j < R->nc; ) {
@@ -447,7 +486,7 @@ static inline __attribute__((always_inline)) int co_prop(co_ev *R, const co_k *K
 static inline __attribute__((always_inline)) void co_skip(co_ev *R, const co_k *K, float nt)
 {
     int j;
-    if (K->q != 0.f) { R->st = 1; return; }
+    if (CO_KQ(K) != 0.f) { R->st = 1; return; }
     R->fa += nt;
     for (j = 0; j < R->n; j++) R->of[j] += nt;
     for (j = 0; j < R->nc; j++) R->co[j] += nt;
@@ -516,8 +555,8 @@ SY_BLKR static void co_quiet(co_o *o, const co_k *K)
      * a, its record until lim ticks after that tick (osc 1's pulse rises a tick later: lim + 1 after the restart);
      * the pulse's second tick 1 / tkn later (e from -0.5 to 0.5); CLEAN: a step's own time half a tick off its tick,
      * a pulse's fall up to 1.5 ticks before its tick: a tick more each side) */
-    float w = (K->lim + 2.f + CO_QS + (K->q != 0.f ? 1.f : 0.f)) * o->a + (o->pul ? 1.f / o->tkn : 0.f);
-    o->ql = K->q != 0.f ? o->a : 0.f;
+    float w = (K->lim + 2.f + CO_QS + (CO_KQ(K) != 0.f ? 1.f : 0.f)) * o->a + (o->pul ? 1.f / o->tkn : 0.f);
+    o->ql = CO_KQ(K) != 0.f ? o->a : 0.f;
     if (o->sin) { w = (K->lim + 3.f) * o->a; o->ql = o->a; }   /* (osc 1's sine: co_sinr's ticks after its restart, the
                                          * ring's sines: 1.18C31's windows, 3 ticks more in co_span) */
     o->fast = o->on && !o->trl && !o->pul0 && w < 0.3f;
@@ -710,9 +749,35 @@ typedef struct {
     uint32_t i1, i2;
     int ring, rsm, rf, tab, qs, qp, qr, nsd, on1, on2, qs2;
 } co_blk;
+#ifdef CO_CMP
+static int co_cmp_qs2o, co_cmp_v6;      /* (host test only: the selector's choice with 12 ticks in every state) */
+#endif
+/* osc 2's own step response (1.19.56; CO_O2_C1, CO_O2_C2, CO_R[CO_R_O2]) outside the 6-voice state (its taps there:
+ * co_setup): its steps (K2, set by cln_osc after co_setup), and here its sine's gain and its table alone (the ring's
+ * product, a start's step and two tables keep osc 1's response). co_init's sine gain and the tables' taps (co_setup,
+ * osc 1's) recomputed with osc 2's, the same arithmetic; a call a block for a voice with osc 2 a sine or a table */
+static __attribute__((noinline)) void co_o2own(co_blk *S)
+{
+    const co_resp *const C2 = &CO_R[CO_R_O2];
+    co_o *const o2 = &S->o2;
+    if (o2->sin) {
+        const float a2 = (float)S->i2 * U2F;
+        o2->sg = o2->ws * (C2->ft[2] + 2.f * C2->ft[1] * sy_cos2pi(a2) + 2.f * C2->ft[0] * sy_cos2pi(2.f * a2));
+    }
+    if (o2->tab && !S->o1.tab && !S->rsm) {   /* (co_fir_taps' interpolation in CO_FIR2) */
+        float x = (2.f * S->r - CO_FIR_R0) * (1.f / CO_FIR_DR), f;
+        int i, k;
+        if (x < 0.f) x = 0.f;
+        if (x > (float)(CO_FIR_N - 1)) x = (float)(CO_FIR_N - 1);
+        i = (int)x;
+        if (i > CO_FIR_N - 2) i = CO_FIR_N - 2;
+        f = x - (float)i;
+        for (k = 0; k < 4; k++) S->h[k] = CO_FIR2[i][k] + f * (CO_FIR2[i + 1][k] - CO_FIR2[i][k]);
+    }
+}
 static void co_setup(co_blk *S, sy_voice_t *v, const sy_vblk_t *b, float *x0)
 {
-    const float r = b->tk_r, g1 = b->g1, g2 = b->g2, rg = b->ring_g, rgr = rg * b->o1.ring * b->o2.ring, q = b->co_q;
+    const float r = b->tk_r, g1 = b->g1, g2 = b->g2, rg = b->ring_g, rgr = rg * b->o1.ring * b->o2.ring, q = SY_COQ(b);
     const uint32_t i1 = b->tk_inc1, i2 = b->tk_inc2;
     const float c = v->tk_c;
     const uint32_t p1 = v->ph1, p2 = v->ph2;
@@ -730,7 +795,7 @@ static void co_setup(co_blk *S, sy_voice_t *v, const sy_vblk_t *b, float *x0)
     K->rr = r + r;
     K->C = &CO_R[b->co_v6 ? 1 : 0];     /* (the 6-voice state: osc 1's line; osc 2, the ring and a start: below) */
     {   /* the sine's gain by the phase a tick: the response's taps (C's steps) at its frequency */
-        const co_resp *C2 = &CO_R[b->co_v6 ? 2 : 0];
+        const co_resp *C2 = &CO_R[b->co_v6 ? 2 : 0];   /* (outside the 6-voice state osc 2's own: at the end) */
         float a1 = (float)i1 * U2F, a2 = (float)i2 * U2F;
         sma = K->C->ft[2] + 2.f * K->C->ft[1] * sy_cos2pi(a1) + 2.f * K->C->ft[0] * sy_cos2pi(2.f * a1);
         SY_BLKC(co_init)(o1, &b->o1, i1, 1, S->on1, sma);
@@ -790,11 +855,17 @@ static void co_setup(co_blk *S, sy_voice_t *v, const sy_vblk_t *b, float *x0)
                                          * or more: a record's steps within CO_NR) */
 #undef CO_QP
 #if CO_PSIN
-#define CO_QS2(o) (!(o)->on || (!(o)->tab && !(o)->pul0 && (o)->ia >= (q != 0.f && (o)->pul ? 24.f : 12.f) \
-                                  && !(q != 0.f && (o)->npl) && !((o)->pul && ((o)->trl || (o)->npl))))
-    S->qs2 = !S->qp && (o1->sin || o2->sin) && (q == 0.f || (q == 1.f && !S->ring && r >= 0.7f)) && CO_QS2(o1)
-        && CO_QS2(o2);                  /* (co_runs: sines with saws, pulses, triangles, the narrow pulse, the ring of them;
-                                         * no table) */
+#define CO_QS2(o, v6, n6) (!(o)->on || (!(o)->tab && !(o)->pul0 \
+                                   && ((o)->ia >= (q != 0.f && (o)->pul ? 24.f : 12.f) || ((v6) && (o)->ia >= (n6))) \
+                                   && !(q != 0.f && (o)->npl) && !((o)->pul && ((o)->trl || (o)->npl))))
+    S->qs2 = !S->qp && (o1->sin || o2->sin) && (q == 0.f || (q == 1.f && !S->ring && r >= 0.7f)) && CO_QS2(o1, b->co_v6, CO_QS2_V6X)
+        && CO_QS2(o2, b->co_v6, CO_QS2_V6X2);        /* (co_runs: sines with saws, pulses, triangles, the narrow pulse, the ring of them;
+                                         * no table; the 6-voice state looked at only under 12 ticks: no work above) */
+#ifdef CO_CMP
+    co_cmp_qs2o = !S->qp && (o1->sin || o2->sin) && (q == 0.f || (q == 1.f && !S->ring && r >= 0.7f)) && CO_QS2(o1, 0, 0.f)
+        && CO_QS2(o2, 0, 0.f);
+    co_cmp_v6 = b->co_v6;
+#endif
 #undef CO_QS2
 #else
     S->qs2 = 0;
@@ -833,7 +904,7 @@ static void co_setup(co_blk *S, sy_voice_t *v, const sy_vblk_t *b, float *x0)
     }
     if (S->tab) {                       /* the table waves' past three samples (the filter's), from the phases now */
         float ra = 2.f * r, t1 = (float)p1 * U2F, t2 = (float)p2 * U2F;
-        co_fir_taps(ra, S->h, b->co_v6);   /* (both oscillators' tables: osc 1's response, ASSUMPTION for osc 2) */
+        co_fir_taps(ra, S->h, b->co_v6);   /* (osc 1's response; osc 2's table alone: its own, co_o2own) */
         for (i = 0; i < 6; i++) {
             float dc = c + ra * (float)(i - 2) - K->lat, u, u1, u2;
             u1 = t1 + dc * o1->a; u1 -= (float)sy_floori(u1); S->va[(i + 5) & 7] = S->rsm ? co_sm(o1, u1) : 0.f;
@@ -1628,7 +1699,7 @@ static SY_HOT __attribute__((noinline)) void co_runp(co_scr *Z, float *CO_RESTRI
     co_pst P;
     int i, nk = 0, ev = 0, xl = -1, lm = -1;   /* (lm: the last sample a pushed step lives) */
 #if CO_PCL
-    const int mk = Z->S.K.q != 0.f ? 2 * CO_PH - 1 : CO_PH - 1;   /* (CLEAN: T 16 samples, vt and va; no ring) */
+    const int mk = CO_KQ(&Z->S.K) != 0.f ? 2 * CO_PH - 1 : CO_PH - 1;   /* (CLEAN: T 16 samples, vt and va; no ring) */
     for (i = 0; i < CO_PH; i++) T[i] = G1[i] = G2[i] = 0.f;
     P.mk = mk; P.psh = co_push;
     P.hs[0] = P.hs[1] = P.hp[0] = P.hp[1] = -1e30f;
@@ -1650,7 +1721,7 @@ static SY_HOT __attribute__((noinline)) void co_runp(co_scr *Z, float *CO_RESTRI
     if (Z->S.o1.trl || Z->S.o1.npl || Z->S.o2.trl || Z->S.o2.npl) P.pev = co_pevt;
 #endif
 #if CO_PCL
-    if (Z->S.K.q != 0.f) { P.pev = co_pevq; P.psh = co_pushq; }
+    if (CO_KQ(&Z->S.K) != 0.f) { P.pev = co_pevq; P.psh = co_pushq; }
 #endif
     P.z[0] = P.z[1] = P.d[0] = P.d[1] = P.s[0] = P.s[1] = P.tb[0] = P.tb[1] = 0.f;
     P.ev = 0;
@@ -1776,7 +1847,7 @@ static void co_pini(co_scr *Z, co_pst *P, const co_lst *L, int rs)
     if (rs) for (i = 0; i < 8; i++) { X->sv[0][i] = Z->S.va[i]; X->sv[1][i] = Z->S.ve[i]; X->sv[2][i] = Z->S.vt[i]; }
     for (i = 0; i < CO_PH; i++) Z->S.vt[i] = Z->S.va[i] = Z->S.ve[i] = X->hb[0][i] = X->hb[1][i] = 0.f;
 #if CO_PCL
-    P->mk = Z->S.K.q != 0.f ? 2 * CO_PH - 1 : CO_PH - 1; P->psh = co_push;
+    P->mk = CO_KQ(&Z->S.K) != 0.f ? 2 * CO_PH - 1 : CO_PH - 1; P->psh = co_push;
     P->hs[0] = P->hs[1] = P->hp[0] = P->hp[1] = -1e30f;
 #endif
     P->rr = 2.f * Z->S.r; P->D = L->D; P->p[0] = L->p1; P->p[1] = L->p2; P->ns[0] = P->ns[1] = 0;
@@ -1798,7 +1869,7 @@ static void co_pini(co_scr *Z, co_pst *P, const co_lst *L, int rs)
     if (o1->trl || o1->npl || o2->trl || o2->npl) P->pev = co_pevt;
 #endif
 #if CO_PCL
-    if (Z->S.K.q != 0.f) { P->pev = co_pevq; P->psh = co_pushq; }
+    if (CO_KQ(&Z->S.K) != 0.f) { P->pev = co_pevq; P->psh = co_pushq; }
 #endif
     P->z[0] = P->z[1] = P->d[0] = P->d[1] = P->s[0] = P->s[1] = P->tb[0] = P->tb[1] = 0.f;
     P->ev = 0;
@@ -1853,7 +1924,7 @@ static SY_HOT __attribute__((noinline)) void co_runs(co_scr *Z, float *CO_RESTRI
     const co_k *const K1 = &Z->S.K1, *const K2 = &Z->S.K2;
     const int ring = Z->S.ring, rf = Z->S.rf, n1 = o1->sin, n2 = o2->sin;
     const int v1 = n1 && g1 != 0.f, v2 = n2 && g2 != 0.f, rs = ring && (n1 || n2), pr = rs && n1 && n2;
-    const int kwn = (int)(K1->latn + 4.f), mk = Z->S.K.q != 0.f ? 2 * CO_PH - 1 : CO_PH - 1;   /* (kwn: co_sinr's reach,
+    const int kwn = (int)(K1->latn + 4.f), mk = CO_KQ(&Z->S.K) != 0.f ? 2 * CO_PH - 1 : CO_PH - 1;   /* (kwn: co_sinr's reach,
                                          * the ticks since osc 1's restart, a margin) */
     float *const T = Z->S.vt, *const G1 = Z->S.va, *const G2 = Z->S.ve, *const H1 = X->hb[0], *const H2 = X->hb[1];
     float *const va = X->sv[0], *const ve = X->sv[1], *const vt = X->sv[2];
@@ -2045,17 +2116,92 @@ static SY_HOT __attribute__((noinline)) void co_tabr(co_scr *Z, float *CO_RESTRI
     L->em += yp;
 }
 #endif
+#ifdef CO_CMP
+/* (host test only, never in the firmware: every block co_runs takes is rendered by co_rung too from the same state, the
+ * two compared; per class (0: 12 ticks or more, 1: the same in the 6-voice state, 2: under 12 ticks in the 6-voice
+ * state: CO_QS2_V6's) and per the fewer ticks a cycle of the two oscillators: the largest difference, the largest
+ * value, the blocks; printed at the exit (CO_CMP_OUT or stderr). CO_CMP_TH sets CO_QS2_V6) */
+#include <stdio.h>
+#include <string.h>
+#include <math.h>
+typedef struct { double md, mo, me; long nb; int nst; } co_cst;
+static co_cst co_cs[3][64];
+static int co_cmp_reg;
+static void co_cmp_dump(void)
+{
+    const char *fn = getenv("CO_CMP_OUT");
+    FILE *f = fn ? fopen(fn, "a") : stderr;
+    int k, j;
+    if (!f) return;
+    for (k = 0; k < 3; k++)
+        for (j = 0; j < 64; j++) {
+            const co_cst *c = &co_cs[k][j];
+            if (!c->nb) continue;
+            fprintf(f, "cls %d ia %2d%s blocks %7ld maxdiff %.3e maxval %.3e rel %7.1f dB em %.3e state %d\n", k, j,
+                    j == 63 ? "+" : " ", c->nb, c->md, c->mo, c->md > 0 ? 20. * log10(c->md / (c->mo > 0 ? c->mo : 1.)) : -999.,
+                    c->me, c->nst);
+        }
+    if (f != stderr) fclose(f);
+}
+#endif
 static SY_HOT __attribute__((noinline)) void cln_osc(sy_voice_t *v, const sy_vblk_t *b, float *CO_RESTRICT out, float *x0, void *scr)
 {
     co_scr *const Z = (co_scr *)scr;
     co_ev *const A = &Z->A, *const E = &Z->E;   /* (each oscillator's record: none taken yet) */
     co_lst L;
     SY_FAR(co_setup)(&Z->S, v, b, x0);
+    if (Z->S.K.C == CO_R) {             /* (outside the 6-voice state: osc 2's own response, 1.19.56; here, not in
+                                         * co_setup: there it cost the FM-1 ~20 instructions a call in register spills) */
+        Z->S.K2.C = &CO_R[CO_R_O2];
+        if (Z->S.o2.sin | Z->S.o2.tab) SY_FAR(co_o2own)(&Z->S);
+    }
     A->n = A->nc = E->n = E->nc = A->ovf = E->ovf = A->zs = E->zs = A->nf = E->nf = 0;
     A->fs = E->fs = A->fa = E->fa = 0.f; A->st = E->st = 1; A->xs = E->xs = 0.f;
     A->kn = A->yn = E->kn = E->yn = 99;   /* (the sines' phasors: taken at their first use) */
     A->b = A->s = A->bc = A->bk = E->b = E->s = E->bc = E->bk = 0.f;
     L.c = v->tk_c; L.em = v->tk_em; L.D = Z->S.D; L.sa = Z->S.sa; L.sg = Z->S.sg; L.p1 = v->ph1; L.p2 = v->ph2;
+#ifdef CO_CMP
+    if (Z->S.qs2 && !Z->S.qp) {
+        static float zs[3 * SY_BLOCK], o2[SY_BLOCK];
+        co_lst L2 = L;
+        const int cls = co_cmp_qs2o ? (co_cmp_v6 ? 1 : 0) : 2;
+        float ia = Z->S.o1.on ? Z->S.o1.ia : 1e9f;
+        int j, ib;
+        co_cst *cs;
+        if (Z->S.o2.on && Z->S.o2.ia < ia) ia = Z->S.o2.ia;
+        ib = ia >= 63.f ? 63 : (int)ia;
+        cs = &co_cs[cls][ib];
+        if (!co_cmp_reg) { co_cmp_reg = 1; atexit(co_cmp_dump); }
+        memcpy(zs, scr, sizeof zs);
+        co_rung(Z, o2, &L2);
+        memcpy(scr, zs, sizeof zs);
+        co_runs(Z, out, &L);
+        {
+            double bd = 0., bo = 0.;
+            for (j = 0; j < SY_BLOCK; j++) {
+                const double d = fabs((double)out[j] - (double)o2[j]);
+                if (d > bd) bd = d;
+                if (fabs(o2[j]) > bo) bo = fabs(o2[j]);
+            }
+            if (bd > cs->md) cs->md = bd;
+            if (bo > cs->mo) cs->mo = bo;
+            if (getenv("CO_CMP_V") && bd > 1e-4 * (bo > 1e-3 ? bo : 1e-3)) {
+                const co_o *p = &Z->S.o1, *q = &Z->S.o2;
+                fprintf(stderr, "co_cmp cls %d v6 %d ring %d rf %d d %.2e v %.2e | o1 on %d ia %.2f saw %d pul %d npl %d trl %d sin %d wp %.3f"
+                        " | o2 on %d ia %.2f saw %d pul %d npl %d trl %d sin %d wp %.3f | r %.3f nsd %d\n", cls, co_cmp_v6, Z->S.ring,
+                        Z->S.rf, bd, bo, p->on, p->ia, p->saw, p->pul, p->npl, p->trl, p->sin, p->wp, q->on, q->ia, q->saw, q->pul,
+                        q->npl, q->trl, q->sin, q->wp, Z->S.r, Z->S.nsd);
+            }
+        }
+        if (fabs((double)L.em - (double)L2.em) > cs->me) cs->me = fabs((double)L.em - (double)L2.em);
+        if (L.c != L2.c || L.p1 != L2.p1 || L.p2 != L2.p2 || L.D != L2.D) cs->nst++;   /* (sa, sg: not kept, co_setup's) */
+        cs->nb++;
+        SY_FAR(co_save)(&Z->S.o1, &Z->S.o2, v, b, L.p1, L.p2, L.D);
+        v->tk_c = L.c; v->tk_em = L.em; v->tk_D1 = L.D;
+        v->ph1 = L.p1; v->ph2 = L.p2; v->tk_pe1 = L.p1; v->tk_pe2 = L.p2;
+        return;
+    }
+#endif
 #if CO_PTAB
     if (Z->S.qp && Z->S.tab) {          /* (with table waves: their filter after, co_tabr) */
         const co_lst L0 = L;

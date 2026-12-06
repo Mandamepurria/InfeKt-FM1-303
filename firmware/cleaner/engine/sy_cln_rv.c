@@ -22,6 +22,15 @@
 #include "sy_int.h"
 #include "sy_cln_rv.h"
 #include "sy_tables.h"
+#ifndef RV_DAMP
+#define RV_DAMP 1                       /* the damping, A 118 (2026-12, rv_par_make); 0: as 1.19.47, the byte unread */
+#endif
+/* decay 127 holds the tail (no rest, no gate), with the damping too: MEASURED 2026-12 (reverb/rv_damp.py t30, decay 127,
+ * SECS 12): the reference's lows hold at every damping (T30 at 125 Hz 13.6 s at 127, 18-25 s below) */
+#define RV_HELD(p) ((p)[116] >= 127)
+#ifdef RV_DAMP_TEST
+#include <stdlib.h>
+#endif
 
 #if defined(SY_FX_RAM) || defined(SY_RV_RAM)
 #define RVR __attribute__((section(".ram_text")))   /* (the per-sample loops in RAM: a cold flash line costs ~500
@@ -106,7 +115,7 @@
 #define RV_MIXC(fn) SY_FAR(fn)          /* (a call from a variant: through a register) */
 #ifndef RV_SLOT_BYTES
 #if RV_HALF_F
-#define RV_SLOT_BYTES 3184              /* (1.18C41: >= the largest variant, rv_net_hf 3134 B (3182 in 1.18C40); HALF's
+#define RV_SLOT_BYTES 3216              /* (1.19.49: 3216, rv_net_hf 3214 B; 1.18C41: 3184 for 3134 B (3182 in 1.18C40); HALF's
                                          * float rv_net_fh 2500 B in place of rv_net_h's 3198: 80 B of the RAM code's
                                          * region back) */
 #else
@@ -137,6 +146,12 @@ extern uint32_t hyb_rv_clk;             /* (sy_fx.c: the delay clock's pre-delay
 #endif
 #ifndef RV_LSTH
 #define RV_LSTH 2
+#endif
+#ifndef SY_RV_PMOD
+#define SY_RV_PMOD 0                    /* (band-causes.md 1: the pre-delay's modulation depth, frames p-p; 0 off) */
+#endif
+#ifndef RV_PM_PH
+#define RV_PM_PH 0.f                    /* (its phase against the pairs' LFO, cycles) */
 #endif
 #ifndef RV_MOD2
 #define RV_MOD2 0                       /* (DESIGN: 1, the second pair, lines 2 and 3, modulated too, CP_MOD2: the
@@ -421,7 +436,7 @@ static void rv_states_clear(void);
  * (the flash: while the input sounds hyb_rv_run does not call it) */
 static __attribute__((noinline)) SY_COLD void rvf_gate(const uint8_t *p, float a)
 {
-    if (RV.qdone == 1 || p[116] >= 127
+    if (RV.qdone == 1 || RV_HELD(p)
 #ifdef HYB_SHIMMER
         || hyb_rv_shim_on()
 #endif
@@ -533,6 +548,22 @@ typedef struct {
     float gate;                         /* (16-bit words: the gate's level, steps of the output's peak) */
 } rv_par;
 static rv_par rv_qc;                    /* (hyb_rv_run: the last block's, rv_qk) */
+/* q = the parameters for the bytes p and mode, made again only when what they depend on changed (rv_par_make with
+ * rvlf_par and its sines, cosines, exp2 and sqrt: ~11,700 instructions of the device's core in the FM-1 emulator, all
+ * of it flash code, cold each block; ~11,600 x86 ones on the host; a pure function of the key, the layout's change
+ * clears rv_qk[1]). hyb_rv_run and hyb_rv_quiet (the effects at rest) both: before 1.19.36 the resting block made them
+ * anew each block, so an idle patch with the reverb on (modes 2-4) cost that much more than one with it off
+ * (docs/idle-cost.md) */
+#define RV_PAR_GET(q, p, mode) do { \
+        const uint32_t k0_ = (uint32_t)(p)[114] | (uint32_t)(p)[115] << 8 | (uint32_t)(p)[116] << 16 | (uint32_t)(p)[117] << 24; \
+        const uint32_t k1_ = (uint32_t)(p)[118] | (uint32_t)(p)[119] << 8 | (uint32_t)(mode) << 16 | (uint32_t)RV.room << 24 \
+                           | (uint32_t)RV.half << 28 | (uint32_t)RV.w16 << 29 | 1u << 31; \
+        if (k0_ != rv_qk[0] || k1_ != rv_qk[1] || hyb_rv_clk != rv_qk[2]) { \
+            SY_FAR(rv_par_make)(&rv_qc, (p), (mode)); \
+            rv_qk[0] = k0_; rv_qk[1] = k1_; rv_qk[2] = hyb_rv_clk; \
+        } \
+        (q) = rv_qc; \
+    } while (0)
 #ifndef RV_LF
 #define RV_LF 1                         /* the low-frequency path (rvbal, section 17); 0: the network alone */
 #endif
@@ -573,6 +604,50 @@ static float tpt_g(float hz, float fs)  /* the bilinear one-pole's g / (1 + g), 
     return t / (1.f + t);
 }
 
+#if RV_DAMP
+/* The damping (A 118 in modes 2-4; the delay modes read it as their shape). MEASURED 2026-12 (reverb/rv_damp.py: an
+ * impulse, mode 2, decay 64 / 100, rooms 0-3, A 118 = 0-127; modes 3 and 4 the same to 0.01 s; docs/user-patches-2026-12.md
+ * part 3): 0 and 1 leave the tail as it is; from 2 up the highs decay faster, at 96 and above the lows too, by room
+ * (room 0, 8 kHz: 2.5 dB/s more at 16, 16.6 at 64, 103 at 96, 274 at 127; 125 Hz: 0.2 at 96, 20 at 127), the extra decay
+ * nearly the same at decay 64 and 100. Built on what the tank already has, in the parameters only (no work per sample):
+ * RVD_8 the extra loss of every line's one pole at 8 kHz (dB/s x 10; FITTED: reverb/rv_damp_fit.py, the octaves' T30
+ * against A 118 = 0, 125 Hz - 8 kHz up to 64, 500 Hz - 8 kHz from 80 on, where the low-frequency bank decays the
+ * lows), RVD_LF the low-frequency bank's extra decay at 125 and 250 Hz (dB/s x 10; MEASURED, decay 100), each mode's by
+ * its frequency on the line through the two (log-log). Between the values straight. Limit: from 96 up a one pole per line
+ * falls too steeply over frequency against the reference's, whose loss levels off above ~2 kHz: the fit leaves 500 Hz -
+ * 2 kHz up to 1.6 x long and 8 kHz up to 2.6 x short (reverb/rv_damp_fit.py's residuals); matching it needs a shelf per
+ * line (a zero: work per sample), not built. ASSUMPTION: HALF with FULL's numbers (the loss in dB/s) */
+/* (generated from the measurements: docs/user-patches-2026-12.md part 3) */
+static const uint8_t RVD_V[20] = {0, 2, 4, 8, 16, 24, 32, 48, 64, 80, 88, 96, 104, 108, 112, 116, 120, 124, 126, 127};
+static const uint16_t RVD_8[4][20] = {
+    {0, 2, 5, 10, 33, 54, 80, 115, 229, 450, 732, 1666, 2215, 2565, 3132, 3794, 4756, 6460, 7352, 8073},
+    {0, 3, 7, 15, 33, 56, 85, 126, 264, 536, 818, 1456, 1846, 2083, 2427, 2821, 3500, 4374, 4942, 5256},
+    {0, 3, 7, 15, 34, 58, 90, 133, 297, 589, 851, 1377, 1693, 1853, 2082, 2419, 2787, 3285, 3649, 3874},
+    {0, 3, 7, 15, 35, 62, 100, 153, 348, 639, 909, 1300, 1482, 1613, 1764, 1944, 2188, 2455, 2601, 2733},
+};
+static const uint16_t RVD_LF[4][11][2] = {
+    {{0, 1}, {1, 1}, {2, 6}, {4, 11}, {5, 17}, {9, 25}, {16, 41}, {33, 74}, {80, 164}, {138, 297}, {203, 449}},
+    {{0, 1}, {0, 2}, {2, 8}, {4, 14}, {6, 19}, {9, 28}, {16, 47}, {31, 77}, {69, 152}, {110, 238}, {144, 308}},
+    {{1, 2}, {1, 4}, {4, 12}, {7, 21}, {11, 28}, {16, 38}, {26, 55}, {43, 87}, {77, 151}, {112, 209}, {139, 259}},
+    {{0, 3}, {2, 8}, {8, 22}, {13, 33}, {16, 42}, {23, 55}, {34, 74}, {51, 99}, {74, 147}, {100, 189}, {117, 215}},
+};
+
+/* the wet level's correction by A 118 from 64 on (dB x 10): the reference's early level (0.05-0.5 s) falls less than the
+ * one poles' loss makes the engine's (MEASURED: reverb/rv_damp.py cmp, decay 100, against A 118 = 0) */
+static const int8_t RVD_G[4][12] = {
+    {0, 1, 3, 9, 12, 14, 19, 24, 32, 50, 61, 71},
+    {3, 8, 12, 20, 25, 28, 32, 37, 47, 58, 65, 69},
+    {6, 10, 14, 21, 25, 27, 29, 33, 37, 42, 45, 47},
+    {6, 10, 14, 18, 20, 22, 23, 25, 27, 29, 30, 30}};
+RVCOLD int rvd_seg(int v, float *t)   /* the node below v and the fraction to the next */
+{
+    int i = 0;
+    while (i < 18 && v > RVD_V[i + 1]) i++;
+    *t = (float)(v - RVD_V[i]) / (float)(RVD_V[i + 1] - RVD_V[i]);
+    return i;
+}
+#endif
+
 RVCOLD void rv_par_make(rv_par *q, const uint8_t *p, int mode)
 {
     const float fs = RVF_RATE * (RV.half ? 0.5f : 1.f);   /* (DESIGN: the network counts frames at any rate:
@@ -605,7 +680,21 @@ RVCOLD void rv_par_make(rv_par *q, const uint8_t *p, int mode)
          * frequency (no line, no mode, rings longer than the rest). The pole p from the loss l (dB) at w:
          * (1 - 2 p cos w + p^2) / (1 - p)^2 = 10^(l / 10), the root below 1 */
         const float ke = (&CP(K0))[room];
-        const float al = RV.half ? (&CP(DAMPH0))[room] : (&CP(DAMP0))[room];
+        float al = RV.half ? (&CP(DAMPH0))[room] : (&CP(DAMP0))[room];
+#if RV_DAMP
+        if (p[118] > 1) {               /* (the damping: its extra loss at 8 kHz, above) */
+            float t_;
+            const int i_ = rvd_seg(p[118], &t_);
+            al += 0.1f * ((float)RVD_8[room][i_] + t_ * (float)(RVD_8[room][i_ + 1] - RVD_8[room][i_]));
+            if (i_ >= 7) {              /* (from 48: 0 there, RVD_G from the node 64) */
+                const float g0 = i_ >= 8 ? (float)RVD_G[room][i_ - 8] : 0.f;
+                q->gl *= FDB2LIN(0.1f * (g0 + t_ * ((float)RVD_G[room][i_ - 7] - g0)));
+            }
+        }
+#endif
+#ifdef RV_DAMP_TEST
+        { const char *e_ = getenv("RVDX"); if (e_) al += (float)atof(e_); }   /* (a measurement build: rv_damp_fit.py) */
+#endif
         const float cw = FCOS2PI(8000.f / fs);
         for (j = 0; j < RV_N; j++) {
             const float L = ((float)RV.fl[j] + (j < (RV_MOD2 ? 4 : 2) ? 0.5f * (float)q->lfo_l : 0.f)) * ke;
@@ -620,7 +709,11 @@ RVCOLD void rv_par_make(rv_par *q, const uint8_t *p, int mode)
             q->b[j] = g * (1.f - pp) * 0.35355339f;   /* (x 1 / sqrt 8: the mixing orthonormal) */
         }
     }
-    /* the colour (A 119): 64 flat, below a one-pole low pass, above a one-pole high pass, the corner exponential */
+    /* the colour (A 119): 64 flat, below a one-pole low pass, above a one-pole high pass, the corner exponential.
+     * RV_FBCOL (2026-12): in modes 3 and 4 the feedback echo is added before it, so every repeat passes it again
+     * (MEASURED: reverb/rv_fbcol.py, the reference's 5th repeat at colour 127 and feedback 100: -32 dB at 2 kHz against
+     * the 1st, -8.6 dB of it the gain; before, the colour on the input only: no loss but the gain's, a feedback near
+     * 127 with a colour far from 64 held its echo for minutes; docs/user-patches-2026-12.md "Voyager") */
     c = (float)p[119];
     q->col_a = 0.f; q->col_hp = 0; q->col_kz = 1.f;
     if (c < 63.5f) {
@@ -871,9 +964,10 @@ RVV static __attribute__((noinline)) void name(const rv_par *q, const float *xin
                 T *const q_ = pd + i;                                                                         \
                 if ((SC) != 1.f) { qr = qr * 1664525u + 1013904223u; dq = RVQ_DQ(qr); }                       \
                 (void)dq;                                                                                     \
-                if (ca > 0.f) { const float c_ = ca * (x - lpz), y_ = c_ + lpz; lpz = y_ + kz * c_; x = hp ? x - y_ : y_; }\
                 d = RP(pp + i);                                                                               \
-                v = x + gfb * d;                                                                              \
+                x += gfb * d;                   /* (RV_FBCOL: the echo through the colour) */                 \
+                if (ca > 0.f) { const float c_ = ca * (x - lpz), y_ = c_ + lpz; lpz = y_ + kz * c_; x = hp ? x - y_ : y_; }\
+                v = x;                                                                                        \
                 if (RVQ_PDZ && (SC) != 1.f && gfb != 0.f && sy_absf(v) < RVQ_PDZ) *(pw + i) = (T)(int32_t)v; else WP(pw + i, v); \
                 u = m4 ? v : d;                                                                               \
                 d = RP(q_ - n1); v = u + g1 * d; WP(q_, v); u = d - g1 * v;                                   \
@@ -887,14 +981,15 @@ RVV static __attribute__((noinline)) void name(const rv_par *q, const float *xin
             float x = xin[i] * (SC), u, v, d, dq = 0.f;                                                       \
             if ((SC) != 1.f) { qr = qr * 1664525u + 1013904223u; dq = RVQ_DQ(qr); }                           \
             (void)dq;                                                                                         \
-            if (ca > 0.f) { const float c_ = ca * (x - lpz), y_ = c_ + lpz; lpz = y_ + kz * c_; x = hp ? x - y_ : y_; }\
             if (still) d = RD(rg, ww + bpd - (int32_t)pre);                                                   \
             else {                                                                                            \
                 float fr; int32_t mi;                                                                         \
                 pre += dpre; mi = (int32_t)pre; fr = pre - (float)mi;                                         \
                 d = RD(rg, ww + bpd - mi); d += fr * (RD(rg, ww + bpd - mi - 1) - d);                         \
             }                                                                                                 \
-            v = x + gfb * d;                                                                                  \
+            x += gfb * d;                       /* (RV_FBCOL: the echo through the colour) */             \
+            if (ca > 0.f) { const float c_ = ca * (x - lpz), y_ = c_ + lpz; lpz = y_ + kz * c_; x = hp ? x - y_ : y_; }\
+            v = x;                                                                                            \
             if (RVQ_PDZ && (SC) != 1.f && gfb != 0.f && sy_absf(v) < RVQ_PDZ) rg[(ww + bpd) & m] = (T)(int32_t)v; else WR(rg, ww + bpd, v); \
             u = m4 ? v : d;                                                                                   \
             d = RD(rg, ww + b1 - n1); v = u + g1 * d; WR(rg, ww + b1, v); u = d - g1 * v;                     \
@@ -1152,7 +1247,7 @@ RVCOLD void rvq_fade(const uint8_t *p, float *g, float *dg)
 {
     const float g0 = *g, g1 = *g + (float)SY_BLOCK * *dg;
     float f0, f1;
-    if (RV.qdone != 3 || p[116] >= 127) {   /* (a sound at the input, decay 127: the level back within this block) */
+    if (RV.qdone != 3 || RV_HELD(p)) {   /* (a sound at the input, decay 127: the level back within this block) */
         f0 = rvq_lvl(RV.qf - 1); f1 = 1.f;
         RV.qf = 0;
         if (RV.qdone == 3) RV.qdone = 0;
@@ -1173,6 +1268,8 @@ RVCOLD void rvq_fade(const uint8_t *p, float *g, float *dg)
 static int rvs_wants_half(const uint8_t *p);
 RVR __attribute__((noinline)) int rvs_block(const rv_par *q, float t60, float *s);
 RVR __attribute__((noinline)) void rvs_after(const float *xh, const float *lh, const float *rh, float t60);
+static void rvs_quiet(const rv_par *q, float t60);
+static int rvs_still(int tiny, int clr);
 #endif
 /* (1.18C47) FX > SHIMMER's WIDTH (the prototype's variant C1): the wet's side narrowed while
  * the input sounds, widened as the tail rings out, the middle kept; W GLIDE the time of that change. 0: none of it is
@@ -1366,9 +1463,25 @@ RVCOLD void rvlf_par(const rv_par *q, const uint8_t *p)
 #ifdef RV_LF_TEST
     RVL.on = 1;                         /* (a measurement build: the bank a plain path, the network silent) */
 #endif
+#if RV_DAMP
+    float e1 = 0.f, ea = 0.f;           /* (the damping: the bank's extra decay at 125 Hz, dB/s, and its slope over log f) */
+    if (p[118] >= 80) {
+        float t_;
+        int i_ = rvd_seg(p[118], &t_) - 9;   /* (RVD_LF from the node 80, the 10th) */
+        if (i_ < 0) { i_ = 0; t_ = 0.f; }   /* (80 itself: rvd_seg gives the segment below it, at its end) */
+        const float a1 = 0.1f * ((float)RVD_LF[room][i_][0] + t_ * (float)(RVD_LF[room][i_ + 1][0] - RVD_LF[room][i_][0]));
+        const float a2 = 0.1f * ((float)RVD_LF[room][i_][1] + t_ * (float)(RVD_LF[room][i_ + 1][1] - RVD_LF[room][i_][1]));
+        if (a1 > 0.f && a2 > 0.f) { e1 = a1; ea = FLOG2(a2 / a1); }
+    }
+#endif
     for (k = 0; k < RVL.n; k++) {
         const float w = (float)RVLF_F[room][k] * (1.f / 65536.f);
+#if RV_DAMP
+        const float r_ = e1 > 0.f ? r * FEXP2(-0.16609640f * e1 * FEXP2(ea * FLOG2(w * fs * (1.f / 125.f))) / fs) : r;
+        RVL.m[k][0] = r_ * FCOS2PI(w); RVL.m[k][1] = r_ * FSIN2PI(w);   /* (10^(-e / 20 fs) a sample) */
+#else
         RVL.m[k][0] = r * FCOS2PI(w); RVL.m[k][1] = r * FSIN2PI(w);
+#endif
         RVL.m[k][2] = sc * (float)RVLF_W[room][k][0]; RVL.m[k][3] = sc * (float)RVLF_W[room][k][1];
         RVL.m[k][4] = sc * (float)RVLF_W[room][k][2]; RVL.m[k][5] = sc * (float)RVLF_W[room][k][3];
     }
@@ -1470,9 +1583,9 @@ RVCOLD SY_BLKR void rvlf_run(const float *x, float pre)
     if (dl > RVLF_PD - 2u) dl = RVLF_PD - 2u;
     for (j = 0; j < 2; j++) {           /* (/ 4: the colour, the pre-delay with the feedback echo) */
         float v = u2[4 * j + 3], d;
-        if (RVL.ca > 0.f) { const float c_ = RVL.ca * (v - RVL.cz), y_ = c_ + RVL.cz; RVL.cz = y_ + c_; v = RVL.chp ? RVL.cg * (v - y_) : y_; }
         d = RVL.pd[(RVL.pw - dl) & (RVLF_PD - 1u)];
-        v += RVL.gfb * d;
+        v += RVL.gfb * d;               /* (RV_FBCOL: the echo through the colour, as above) */
+        if (RVL.ca > 0.f) { const float c_ = RVL.ca * (v - RVL.cz), y_ = c_ + RVL.cz; RVL.cz = y_ + c_; v = RVL.chp ? RVL.cg * (v - y_) : y_; }
         RVL.pd[RVL.pw & (RVLF_PD - 1u)] = v;
         RVL.pw++;
         u[j] = RVL.m4 ? v : d;
@@ -1518,9 +1631,9 @@ RVCOLD void rvlf_block(float *yl, float *yr, float pre)
     if (dl > RVLF_PD - 2u) dl = RVLF_PD - 2u;
     for (j = 0; j < 2; j++) {           /* (/ 4: the colour, the pre-delay with the feedback echo) */
         float v = u2[4 * j + 3], d;
-        if (RVL.ca > 0.f) { const float c_ = RVL.ca * (v - RVL.cz), y_ = c_ + RVL.cz; RVL.cz = y_ + c_; v = RVL.chp ? RVL.cg * (v - y_) : y_; }
         d = RVL.pd[(RVL.pw - dl) & (RVLF_PD - 1u)];
-        v += RVL.gfb * d;
+        v += RVL.gfb * d;               /* (RV_FBCOL: the echo through the colour, as above) */
+        if (RVL.ca > 0.f) { const float c_ = RVL.ca * (v - RVL.cz), y_ = c_ + RVL.cz; RVL.cz = y_ + c_; v = RVL.chp ? RVL.cg * (v - y_) : y_; }
         RVL.pd[RVL.pw & (RVLF_PD - 1u)] = v;
         RVL.pw++;
         u[j] = RVL.m4 ? v : d;
@@ -1683,20 +1796,21 @@ RVR int hyb_rv_run(float *ring, const uint8_t *p, int mode, float *l, float *r, 
         for (i = 0; i < SY_BLOCK; i++) { l[i] *= dry; r[i] *= dry; }
         return 1;
     }
-    {   /* the parameters made again only when what they depend on changed (rv_par_make: ~600 instructions) */
-        const uint32_t k0 = (uint32_t)p[114] | (uint32_t)p[115] << 8 | (uint32_t)p[116] << 16 | (uint32_t)p[117] << 24;
-        const uint32_t k1 = (uint32_t)p[118] | (uint32_t)p[119] << 8 | (uint32_t)mode << 16 | (uint32_t)RV.room << 24
-                          | (uint32_t)RV.half << 28 | (uint32_t)RV.w16 << 29 | 1u << 31;
-        if (k0 != rv_qk[0] || k1 != rv_qk[1] || hyb_rv_clk != rv_qk[2]) {
-            SY_FAR(rv_par_make)(&rv_qc, p, mode);
-            rv_qk[0] = k0; rv_qk[1] = k1; rv_qk[2] = hyb_rv_clk;
-        }
-        q = rv_qc;
-    }
+    RV_PAR_GET(q, p, mode);
     if (RV.pre <= 0.f) RV.pre = q.pre1 / k;   /* (the first block: no glide from nothing) */
     q.pre0 = RV.pre * k;
     RV.pre += (q.pre1 / k - RV.pre) * SY_FAR(rv_glide_k)();
     q.pre1 = RV.pre * k;
+#if SY_RV_PMOD
+    {   /* MEASURED (band-causes.md 1, band_causes.py rvspread / ifmod): the reference's wet is pitch-modulated as a
+         * whole, at decay 0 too (a sine's instantaneous frequency +-4.6 cents rms at the LFO's 1.2-1.3 Hz, its line
+         * spread over +-1 % of f0): here the pre-delay's read follows the network's triangle LFO (depth SY_RV_PMOD
+         * frames peak to peak at 46,875 Hz), a straight line through the block as the pairs' delays (rv_mod_block) */
+        const float D = (float)SY_RV_PMOD * k, nn = (float)SY_BLOCK * k;
+        q.pre0 += D * rv_tri(RV.ph + RV_PM_PH);
+        q.pre1 += D * rv_tri(RV.ph + q.dph * nn + RV_PM_PH);
+    }
+#endif
     g = 0.5f * gin;
     xd = RV.full ? rv_x : rv_hb + HBN;   /* (HALF: straight into the decimator's buffer) */
     for (i = 0; i < SY_BLOCK; i++) xd[i] = (l[i] + r[i]) * g;
@@ -1750,7 +1864,7 @@ RVR int hyb_rv_run(float *ring, const uint8_t *p, int mode, float *l, float *r, 
         /* (once a silence: cleared, the ring stays clean until the input sounds again; a fresh layout's ring is
          * clean too) */
         if (a * RVQ_ONE >= 0.5f) RV.qdone = 0;
-        RV.qlow = a * RVQ_ONE < 0.5f && b * RVQ_ONE < q.gate && p[116] < 127 && !RV.qdone ? (uint16_t)(RV.qlow + 1) : 0;
+        RV.qlow = a * RVQ_ONE < 0.5f && b * RVQ_ONE < q.gate && !RV_HELD(p) && !RV.qdone ? (uint16_t)(RV.qlow + 1) : 0;
         if (RV.qlow >= RVQ_HOLD + (int)(RV.pre * (1.f / (float)SY_BLOCK)) + 1) {
 #if RVQ_FADE
             RV.qlow = 0; RV.qdone = 3; RV.qf = 1;   /* (the fade first: rvq_fade, then the clear) */
@@ -1841,28 +1955,42 @@ void hyb_rv_quiet(float *ring, const uint8_t *p, int mode)
     rv_par q;
     const int n = RV.half ? SY_BLOCK / 2 : SY_BLOCK;
     float k;
-    if (SY_FAR(rv_path)(ring, p) != 1) return;
+    if (!SY_FAR(rv_path)(ring, p)) return;   /* (1.19.45: also while a change of the layout fades the old one out, 2,
+                                         * as hyb_rv_run runs the old network then: before, its positions and LFO stood
+                                         * still for those blocks and the next note differed from a never-resting
+                                         * engine's, e.g. the shimmer turned off at rest with REVERB FULL) */
     k = RV.half ? 0.5f : 1.f;
-    SY_FAR(rv_par_make)(&q, p, mode);
+    RV_PAR_GET(q, p, mode);            /* (1.19.36: made again only on a change, as hyb_rv_run) */
     if (RV.pre <= 0.f) RV.pre = q.pre1 / k;
     RV.pre += (q.pre1 / k - RV.pre) * SY_FAR(rv_glide_k)();
     RV.w += (uint32_t)n;
+#ifdef HYB_SHIMMER
+    if (RV.half) SY_FAR(rvs_quiet)(&q, q.t60);   /* (1.19.45: the shimmer's own positions, before the network's LFO
+                                         * moves, as rv_run calls rvs_block) */
+#endif
     {   float m0[2], dm[2], cs[8];
         SY_FAR(rv_mod_block)(&q, n, m0, dm, cs);
     }
 }
 
+uint8_t hyb_rv_why;                     /* (1.19.44) what hyb_rv_still found last (sy_fx.c sy_fx_why: the screen) */
 int hyb_rv_still(float *ring, int tiny)  /* the ring and the states all 0 (tiny: or subnormal, then set to 0) */
 {
     const uint32_t *u = (const uint32_t *)(const void *)rv_ring;
     uint32_t n, i, o = 0u;
-    if (!RV.key || RV.clear || !rv_ring) return 1;
-#if RV_LF
-    if (!rvlf_still()) return 0;
-#endif
+    if (!RV.key || RV.clear || !rv_ring) {
 #ifdef HYB_SHIMMER
-    if (hyb_rv_shim_on()) return 0;     /* (the shimmer running: no rest, its grains move by themselves) */
+        if (RV.key && hyb_rv_shim_on()) {   /* (1.19.45: the ring being cleared, the shimmer's buffer read after it) */
+            if (!SY_FAR(rvs_still)(tiny, 0)) { hyb_rv_why = 'G'; return 0; }
+            SY_FAR(rvs_still)(tiny, 1);
+        }
 #endif
+        return 1;
+    }
+#if RV_LF
+    if (!rvlf_still()) { hyb_rv_why = 'F'; return 0; }
+#endif
+    hyb_rv_why = 'V';
     n = (uint32_t)rv_words() * (RV.w16 ? 2u : 4u) / 4u;
 #if RVF_GATE
     if (!RV.w16 && RV.qdone == 2 && RV.qz) n = 0u;   /* (the float ring's gate cleared it and nothing but zeros came in
@@ -1879,6 +2007,7 @@ int hyb_rv_still(float *ring, int tiny)  /* the ring and the states all 0 (tiny:
         if (tiny ? (x & 0x7f800000u) != 0u : (x << 1) != 0u) return 0;
         o |= x;
     }
+    hyb_rv_why = 'Q';
     {
         const float st[1 + RV_N] = {RV.lpz, RV.z[0], RV.z[1], RV.z[2], RV.z[3], RV.z[4], RV.z[5], RV.z[6], RV.z[7]};
         for (i = 0; i < 1u + RV_N; i++) {
@@ -1886,8 +2015,21 @@ int hyb_rv_still(float *ring, int tiny)  /* the ring and the states all 0 (tiny:
             if (tiny ? (f.u & 0x7f800000u) != 0u : (f.u << 1) != 0u) return 0;
         }
         for (i = 0; i < (uint32_t)HBN; i++) if (RV.dz[i] != 0.f) { sy_fu f; f.f = RV.dz[i]; if (!tiny || (f.u & 0x7f800000u)) return 0; }
-        for (i = 0; i < (uint32_t)HBN / 2u; i++) if (RV.uz[0][i] != 0.f || RV.uz[1][i] != 0.f) return 0;
+        for (i = 0; i < (uint32_t)HBN; i++) {   /* (1.19.36: the interpolators' states as dz, tiny: subnormal. Before,
+                                         * exact zeros only: HALF's interpolators keep subnormals for good after
+                                         * some tails, and those patches never rested, A069 and A104 of the factory
+                                         * bank A among them) */
+            sy_fu f; f.f = RV.uz[i & 1][i >> 1];
+            if (f.f != 0.f && (!tiny || (f.u & 0x7f800000u))) return 0;
+        }
     }
+#ifdef HYB_SHIMMER
+    /* (1.19.45) the shimmer running: its buffer and its filters as the ring (0, or tiny: subnormal); then it rests too,
+     * its positions moved by rvs_quiet. Before, a running shimmer never let the chain rest (AMOUNT above 0: from
+     * power-on, with nothing ever played) */
+    if (hyb_rv_shim_on() && !SY_FAR(rvs_still)(tiny, 0)) { hyb_rv_why = 'G'; return 0; }
+    if (hyb_rv_shim_on()) SY_FAR(rvs_still)(tiny, 1);
+#endif
     if (o << 1) for (i = 0; i < n; i++) ((uint32_t *)(void *)rv_ring)[i] = 0u;
     rv_states_clear();
     return 1;
@@ -1898,7 +2040,20 @@ void hyb_rv_set_full(int full) { RV.want_half = (uint8_t)(full == 0); }
 int hyb_rv_is_full(void) { return RV.key ? RV.full : !RV.want_half; }
 #endif
 #ifdef HYB_RV_LEND
-void hyb_rv_lend(float *ring) { rv_lent = ring; RV.key = 0; }
+void hyb_rv_lend(float *ring)
+{
+#ifdef HYB_SHIM_LEND
+    if (ring) {                         /* (1.19.44) the shimmer's state, the HYB_RV_LEND_PRE bytes below the ring, from
+                                         * zeros as a .bss of its own would start: not what the memory held before (the
+                                         * radio's; a garbage RVS.on kept the chain from resting for good, a garbage
+                                         * state made noise in HALF) */
+        uint32_t *w = (uint32_t *)(void *)((char *)ring - HYB_RV_LEND_PRE), i;
+        for (i = 0; i < HYB_RV_LEND_PRE / 4u; i++) w[i] = 0u;
+    }
+#endif
+    rv_lent = ring;
+    RV.key = 0;
+}
 #endif
 
 #ifdef HYB_SHIMMER
@@ -1987,7 +2142,7 @@ static int rvs_wants_half(const uint8_t *p)   /* the shimmer on: AMOUNT > 0 in a
     (void)p;
     return RVS_OK && rvs_amount() > 0;
 }
-void hyb_rv_shim(const uint8_t *v)
+SY_COLD __attribute__((noinline)) void hyb_rv_shim(const uint8_t *v)
 {
     int i;
 #ifdef HYB_SHIM_LEND
@@ -2004,7 +2159,10 @@ void hyb_rv_shim(const uint8_t *v)
     }
 #endif
 }
-int hyb_rv_shim_on(void) { return RVS_OK && RVS.on; }
+int hyb_rv_shim_on(void) { return RVS_OK && RVS.on && RV.half; }   /* (1.19.44: and HALF, where it runs (rvs_block):
+                                         * a FULL layout made by hyb_rv_reset (a delay / reverb mode changed, while a
+                                         * shimmer rang) left RVS.on set, which rvs_block, not called in FULL, never
+                                         * cleared: the chain never rested and the float ring's gate stayed off) */
 static void rvs_off(void) { if (RVS_OK) RVS.on = 0; }   /* (hyb_rv_reset: rvs_block starts it from a cleared buffer;
                                          * the lent memory's state: only while lent) */
 int hyb_rv_shim_get(int k)
@@ -2329,4 +2487,129 @@ RVCOLD void rvs_c1(float *lh, float *rh)
     }
 }
 #endif
+
+/* ---- (1.19.45) the shimmer at rest (sy_fx.c SY_FX_REST). With the reverb's ring and states at 0 (hyb_rv_still), and the
+ * shimmer's buffer and its filters (TONE, the high pass) at 0 too, a block of the network gives zeros, the shifters read
+ * zeros and inject zeros (+0 to the bit: the windows and the gain are finite and not negative), and rvs_after writes
+ * zeros. What still moves is what moves by itself: the grains' phases with their random draws and extra delays, the
+ * write position, MODULATION's depth and common delay, the governor's way back to 1, TAIL's and SWELL's followers and
+ * TAIL's mean, WIDTH's glide. Before, a running shimmer (AMOUNT above 0) kept the whole chain awake for good, a note
+ * or none (the HOME-held line's G0). ---- */
+RVCOLD int rvs_still(int tiny, int clr)   /* the buffer and the filters 0 (tiny: or subnormal); clr: set them to 0 */
+{
+    float *const b = RVS_BUF, *const st[3] = {&RVS.lp1, &RVS.lp2, &RVS.hp};
+    const uint32_t *u = (const uint32_t *)(const void *)b;
+    uint32_t i;
+    if (!RVS_OK) return 1;
+    if (clr) {
+        if (!RVS.clr) for (i = 0; i < RVS_N; i++) b[i] = 0.f;
+        for (i = 0; i < 3u; i++) *st[i] = 0.f;
+        return 1;
+    }
+    for (i = 0; i < 3u; i++) {
+        sy_fu f; f.f = *st[i];
+        if (tiny ? (f.u & 0x7f800000u) != 0u : (f.u << 1) != 0u) return 0;
+    }
+    if (RVS.clr) return 1;              /* (the buffer being cleared: rvs_block reads it only once the clear is done) */
+    for (i = 0; i < RVS_N; i++)
+        if (tiny ? (u[i] & 0x7f800000u) != 0u : (u[i] << 1) != 0u) return 0;
+    return 1;
+}
+/* a block at rest (hyb_rv_quiet, HALF): rvs_block, rvs_after and rvs_c1 on zeros, the same expressions as theirs
+ * (keep them in step: docs/v1.19.45.md, the state compared with a never-resting engine's block by block) without the
+ * reads and writes of zeros; FEXP2: the shared copy of sy_exp2, the same bits */
+RVCOLD void rvs_quiet(const rv_par *q, float t60)
+{
+    int amt, l, i, k, nl, on = 0;
+    float lam, E, g;
+    if (!RVS_OK) return;
+    amt = rvs_amount();
+    if (!amt || t60 < 0.f || !RV.half) RVS.on = 0;
+    else {
+        if (!RVS.on) {                  /* (rvs_block: coming on) */
+            RVS.on = 1; RVS.clr = 1; RVS.gov = 1.f; RVS.es = RVS.pk = RVS.sf = RVS.ss = 0.f; RVS.sw = 1.f;
+            RVS.lp1 = RVS.lp2 = RVS.hp = 0.f; RVS.ph[0] = 0.f; RVS.ph[1] = 0.25f; RVS.rnd = 0x9e3779b9u;
+            RVS.dly[0][0] = RVS.dly[0][1] = RVS.dly[1][0] = RVS.dly[1][1] = 0.f; RVS.mact = 0;
+            RVS.tls = 1.f; RVS.tlg = RVS.tln = 0.f;
+        }
+        RVS.amt = (uint8_t)amt;
+        RVS.tone = RVS.v[3];
+        if (RVS.clr) {                  /* (the clear as rvs_block's: the buffer is read only once it is done) */
+            float *p = RVS_BUF + (uint32_t)(RVS.clr - 1) * (RVS_N / 4u);
+            for (i = 0; i < (int)(RVS_N / 4u); i++) p[i] = 0.f;
+            RVS.clr = (uint8_t)(RVS.clr >= 4 ? 0 : RVS.clr + 1);
+        } else {
+            on = 1;
+            l = RVS.v[1] > 4 ? 4 : RVS.v[1];
+            nl = RVS_RATIO[l][1] > 0.f ? 2 : 1;
+            E = (&SP(EK0))[RV.room] * t60;
+            lam = 0.9f * (float)amt * (1.f / 127.f) * (&SP(FAC1))[l];
+            if (lam > 0.98f) lam = 0.98f;
+            g = SY_FAR(sy_sqrt)(lam / E);
+            if (!RVS.v[6] && RVS.pk > 0.f) {
+#if RVS_LEVEL
+                g *= SY_FAR(rvs_tl)();
+#else
+                const float r = RVS.es / RVS.pk;
+                g *= r * SY_FAR(sy_sqrt)(r) * SP(TLK);
+#endif
+            }
+            g *= RVS.sw * RVS.gov;
+            RVS.gain = g;
+            if (g > 0.f) {
+                float mu[2] = {0.f, 0.f}, mb[2], mz[2], mg[2] = {1.f, 1.f};
+                mb[0] = mb[1] = mz[0] = mz[1] = SP(DMIN);
+                if (RVS.v[4] || hyb_rv_shm[1] != 0.f || RVS.mact) SY_FAR(rvs_mod)(q, l, mu, mb, mz, mg);
+                for (k = 0; k < nl; k++) {   /* (the grain loop's positions: its reads of zeros left out) */
+                    const float G = 0.001f * 20.f * FEXP2((float)RVS.v[2] * (3.321928f / 127.f)) * (RVF_RATE * 0.5f) * (k ? 0.79f : 1.f);
+                    const float dph = 1.f / G, ddm = mu[k], bb = mb[k], dz = mz[k], gs = mg[k];
+                    float ph = RVS.ph[k], dm = dz;
+                    for (i = 0; i < RVS_BLK; i++) {
+                        ph += dph;
+                        if (ph >= 1.f) ph -= 1.f;
+                        dm += ddm;
+                        if (ph < dph) { RVS.rnd = RVS.rnd * 1664525u + 1013904223u; RVS.dly[k][0] = SP(RND) * G * (float)(RVS.rnd >> 8) * (1.f / 16777216.f) + (bb - gs * dm); }
+                        else if (ph >= 0.5f && ph - dph < 0.5f) { RVS.rnd = RVS.rnd * 1664525u + 1013904223u; RVS.dly[k][1] = SP(RND) * G * (float)(RVS.rnd >> 8) * (1.f / 16777216.f) + (bb - gs * dm); }
+                    }
+                    RVS.ph[k] = ph;
+                    dm = (dm - dz) * gs;
+                    RVS.dly[k][0] += dm; RVS.dly[k][1] += dm;
+                }
+                /* the governor: the block's peak 0, so up over SP(GUP) */
+                RVS.gov += (1.f - RVS.gov) * (1.f - FEXP2(-1.442695f * (float)RVS_BLK / (SP(GUP) * RVF_RATE * 0.5f)));
+            }
+        }
+    }
+    if ((on || hyb_rv_shim_on()) && RVS.on) {   /* (rvs_after: the filters stay 0, the buffer's writes are zeros) */
+        const float fs = RVF_RATE * 0.5f, e = 0.f, ei = 0.f;
+        RVS.w += RVS_BLK;
+        {
+            const float blk = (float)RVS_BLK / fs, rate = t60 > 0.f ? 60.f / t60 : 0.f;
+            RVS.es += (e - RVS.es) * (1.f - FEXP2(-1.442695f * blk / 0.02f));
+            RVS.pk *= FEXP2(-SP(TLR) * rate * blk * 0.3321928f);
+            if (RVS.es > RVS.pk) RVS.pk = RVS.es;
+            RVS.sf += (ei - RVS.sf) * (1.f - FEXP2(-1.442695f * blk / 0.005f));
+            RVS.ss += (ei - RVS.ss) * (1.f - FEXP2(-1.442695f * blk / 0.03f));
+            if (RVS.v[7]) {
+                const float T = SP(SWT) * (float)RVS.v[7] * (float)RVS.v[7] * (1.f / 16129.f);
+                if (RVS.sf > 2.f * RVS.ss && RVS.sf > 1e-12f) {
+                    const float d = 2.f * RVS.ss / RVS.sf;
+                    if (d < RVS.sw) RVS.sw = d;
+                }
+                RVS.sw += blk / T;
+                if (RVS.sw > 1.f) RVS.sw = 1.f;
+            } else RVS.sw = 1.f;
+        }
+    }
+#if RVS_WIDTH
+    if ((RVS.on && RVS.v[5]) || RVS.wd != 0.f) {   /* (rvs_c1 on the network's zeros: its glide; the half-rate
+                                         * outputs' buffers as its scratch, rv_run writes them whole before it reads
+                                         * them) */
+        float *const lh = rv_bl + HBN / 2, *const rh = rv_br + HBN / 2;
+        for (i = 0; i < RVS_BLK; i++) lh[i] = rh[i] = 0.f;
+        SY_FAR(rvs_c1)(lh, rh);
+    } else RVS.wp = 0.f;                /* (rvs_c1's own way out: WIDTH 0 or the shimmer off, the side's gain at 1) */
+#endif
+    (void)q;
+}
 #endif

@@ -8,8 +8,11 @@
 # loads nothing on its way (the first detent of a turn, slow by definition, loads as ever): the cursor alone moves, the
 # patch it rests on loaded LS_SETTLE (200 ms) after the last detent (the favorites editor: heard); one undo step a
 # browse as before. The list closed meanwhile (another view): nothing loaded. SAVE's slot list (SELECT, accelerated
-# since 1.00) stops at a bank's ends too
+# since 1.00) stops at a bank's ends too. 1.19.29: the empty slots are INIT patches in the list: the bank's places are
+# INIT and all its 128 slots (before: INIT and the 40 filled), so its top end is A128 and the way down to A010 longer
 wait 1500
+pw46
+# (1.19.47: the power-on patch is favorite 1 or A001; pw46 numbers the patches up as before, INIT, as this script expects)
 listen
 ubput C001 P01 41
 ubput C002 P02 42
@@ -63,12 +66,12 @@ patchis A001 0 1
 plload 1
 turn PRESET 3 300
 patchis A004 0 1
-plis 4 0 41
+plis 4 0 129
 plload 3
 undois 1
 echo == fast: the cursor flies, nothing loaded on the way; the line it settles on loaded LS_SETTLE later
 turn PRESET 3 30
-plis 18 0 41
+plis 18 0 129
 patchis A005 0 1
 plload 1
 shot plist_fast_flying.png
@@ -78,16 +81,16 @@ plload 1
 undois 1
 shot plist_fast.png
 echo == the bank's top end stops a fast turn; on there a detent: nothing further (no wrap), loaded at once
-turn PRESET 40 30
-plis 40 0 41
-patchis A040 0 1
+turn PRESET 140 30
+plis 128 0 129
+patchis A128 0 1
 plload 2
 wait 300
 plload 0
 echo == down fast from A010: stops at A001; from there a detent: INIT
-turn PRESET -30 300
+turn PRESET -118 300
 patchis A010 0 1
-plload 30
+plload 118
 turn PRESET -3 30
 wait 300
 patchis A001 0 1
@@ -102,7 +105,7 @@ patchis A003 0 1
 plload 3
 wait 300
 turn PRESET 3 30
-plis 17 0 41
+plis 17 0 129
 wait 300
 patchis A017 0 1
 plload 2

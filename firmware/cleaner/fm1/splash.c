@@ -1,137 +1,104 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 J0KERPACK */
-/* splash.c (included by app.c after waves.c): the boot image, 0.99.
+/* splash.c (included by app.c after waves.c): the boot image, 0.99; since 1.19.63 the built-in logo only.
  *
- * A 240 x 240 picture in the flash outside the program (the program's flash is full): PLAT_XDATA1's last five
- * sectors, 0xF7000..0xFBFFF (the wave bank's two regions end below them), read through the flash's driver (below).
- * The update loader looks for its record at 0xF00 of every sector (plat.h): a chunk that would put "AT" at a
- * sector's 0xF06 is refused (and mk_splash.py never makes one). Written only by an upload over USB (the page's
- * Installation tab; SysEx below). At power-on fm1-base calls app_splash (APP_SPLASH) before app_init: a stored image
- * that checks (magic, size, CRC-32) is drawn, else fm1-base draws the name (APP_SPLASH_RGB on APP_SPLASH_BG, app.h).
+ * At power-on fm1-base calls app_splash (APP_SPLASH) before app_init: the built-in logo (BI_LOGO, splash_logo.h: the
+ * project's logo as the web page carries it, made by cleaner/tools/splash/mk_splash.py, const in the flash) with the
+ * version under it. Until 1.19.62 an image uploaded over SysEx (commands 20-22) and stored at 0xF7000..0xFBFFF
+ * (PLAT_XDATA1's last five sectors) won over the logo; 1.19.63 (the owner's decision) took the upload out: the
+ * commands 20-22 are unknown commands now (waves.c answers them as any other: UWS_CMD), nothing reads the area, and
+ * the boot never erases or writes it (a unit that still holds an old image shows the logo; the sectors stay unused).
+ * GLO > ABOUT's "SPLASH OK / NONE / BAD" went with it.
  *
- * The image (mk_splash.py): "IKSP", version 1, k (the bits of a colour's index), ncol, 0, w and h (240, 240: u16),
+ * The stream (mk_splash.py): "IKSP", version 1, k (the bits of a colour's index), ncol, 0, w and h (240, 240: u16),
  * len (u32: the runs' bytes), the palette (ncol RGB565 values, high byte first: the panel's order, as the canvas holds
  * them), the runs in raster order (a byte r << k | index; r = rmax = 255 >> k: the run rmax + 1 + the next byte, else
- * r + 1), then the CRC-32 (zlib) of all before it. The firmware checks the magic, the size, the length and the CRC
- * (a later layout takes another magic); the runs and indices of an image that checks are the generator's. Decoded a
- * band of BI_ROWS rows at a time into the canvas (no RAM of its own).
+ * r + 1), then the CRC-32 (zlib) of all before it (checked by mk_splash.py when it makes the header; the firmware
+ * draws its own const copy unchecked). Decoded a band of BI_ROWS rows at a time into the canvas (no RAM of its own).
  *
- * SysEx: the wave bank's frames (waves.c, F0 7D 56 46 cmd ... F7), commands 20-22, each answered as the wave bank's
- * (F0 7D 56 46 50 cmd k status c3 F7; status UWS_*, or the check's BI_*). USB: a chunk's frame (593 bytes) is larger
- * than Bluetooth MIDI's 400.
- *   20 k d..      chunk k (0..39) at BI_BASE + 512 k, BI_CHUNK bytes at most, 7-bit packed as a wave; 8 chunks a
- *                 sector, its first erases the sector. No checksum of its own: the check's CRC-32 covers the image
- *   21            the check, as at power-on: status 0 a whole image is stored, 6 none (erased), 7 one that does not
- *                 check (header, CRC), 8 the flash not read (after 0.99; 0.99 answered 6 for all three); c3 1: at
- *                 power-on XIP read the image's header otherwise than the flash's driver
- *   22 7F         erase (the image's first sector: the name again at the next start) */
-#define BI_BASE 0xF7000u                  /* PLAT_XDATA1: 0xF7000..0xFBFFF */
-#define BI_SECS 5u
-#define BI_CHUNK 512u                     /* a write's bytes (8 a sector) */
+ * (1.19.63, the owner's decision) The hold: the logo stays at least BI_HOLD_MS after it is up. app_splash notes the
+ * time (bi_t0); the rest of the boot runs (the inputs, the second core, app_init, the audio, USB, Bluetooth's start);
+ * app_ui_init, before it draws the first screen at power-on, waits only for what is left of BI_HOLD_MS (bi_hold). A
+ * button pressed during that wait ends it at once (one held since before the wait does not: REC, OCT- + OCT+ at
+ * power-on are the platform's, taken before app_ui_init as before). Safe mode and the update mode (REC held, USB)
+ * never reach app_ui_init's wait; the crash notice has passed BI_HOLD_MS by then (the notice alone is 2.5 s) */
 #define BI_ROWS 15u                       /* rows a band (the canvas holds 15 rows of 240) */
 #define BI_PX (240u * BI_ROWS)
-_Static_assert(CV_MAX >= BI_PX && 240u % BI_ROWS == 0u && CV_MAX * 2u >= BI_CHUNK, "the canvas holds a band, a chunk");
-_Static_assert(BI_BASE >= UW_BASE0 + 2u * UW_SECS * 4096u && BI_BASE + BI_SECS * 4096u <= PLAT_XDATA1_HI,
-               "the image's sectors: above the wave bank's, inside PLAT_XDATA1");
+_Static_assert(CV_MAX >= BI_PX && 240u % BI_ROWS == 0u, "the canvas holds a band");
+#ifndef BI_HOLD_MS
+#define BI_HOLD_MS 1500u                  /* (1.19.63, the owner's decision) the logo's least time on the screen */
+#endif
+#ifndef BI_FEED
+#ifdef PLAT_HOST
+#define BI_FEED() ((void)0)
+#else
+#define BI_FEED() fm1_wdt_feed()          /* (the watchdog, armed at 8 s by fm1_cstart; fm1-base's, the unity's) */
+#endif
+#endif
+static uint32_t bi_t0 = ~0u;              /* (1.19.63) when the logo was up (plat_ticks24); ~0: not drawn, no hold owed.
+                                           * The 4 bytes of 1.19.62's bi_st (the stored image's check), in .data */
 
-/* The image is read through the flash's driver (plat_data_read: the way the store reads, proven on the FM-1), not in
- * place through XIP (plat_data) as 0.99 did: the FM-1 showed the name there, the emulator the image (the development notes,
- * "On the FM-1"); the XIP window's data reads are the one part of that path never seen on a device. A reader of BI_RD
- * bytes at a time on the stack (no RAM of its own) */
-#define BI_RD 64u
-enum { BI_OK, BI_NONE = 6, BI_BAD, BI_RERR };   /* the check's status (cmd 21's answer, GLO > ABOUT): stored whole,
-                                                  * none (erased), there but broken (header, CRC), not readable */
-typedef struct { uint32_t at, i, err, c; uint8_t b[BI_RD]; } bi_rd_t;
-static UI_LATE uint32_t bi_byte(bi_rd_t *r)   /* the next byte (into the CRC-32's register) */
-{
-    uint32_t v, j;
-    if (r->i == BI_RD) {
-        r->err |= (uint32_t)plat_data_read(r->at, r->b, BI_RD);   /* (BI_BASE + 20 KiB is a whole number of reads) */
-        r->at += BI_RD;
-        r->i = 0;
-    }
-    v = r->b[r->i++];
-    r->c ^= v;
-    for (j = 0; j < 8u; j++) r->c = r->c >> 1 ^ (0xEDB88320u & (0u - (r->c & 1u)));
-    return v;
-}
-static UI_LATE void bi_rd(bi_rd_t *r) { r->at = BI_BASE; r->i = BI_RD; r->err = 0; r->c = ~0u; }
-static uint8_t bi_st = BI_NONE;           /* the check at power-on (GLO > ABOUT); | 0x80: XIP reads it otherwise */
-static UI_LATE uint32_t bi_ok(uint32_t *h)   /* the stored image whole (BI_OK; h: its header, 4 words, and palette,
-                                                  * 32), or why not: the magic, 240 x 240, k, the colours, the length,
-                                                  * the CRC-32 over the whole image (16.8 KB read once) */
-{
-    bi_rd_t r;
-    uint32_t i, n;
-    bi_rd(&r);
-    for (i = 0; i < 16u; i++) ((uint8_t *)h)[i] = (uint8_t)bi_byte(&r);
-    if (r.err) return BI_RERR;
-    if (h[0] == ~0u) return BI_NONE;
-    n = 2u * (h[1] >> 16 & 0xFFu);
-    if (h[0] != 0x50534B49u || h[2] != (240u | 240u << 16) || (h[1] >> 8 & 0xFFu) > 6u || n > 128u ||
-        h[3] > BI_SECS * 4096u - 20u - n)
-        return BI_BAD;
-    for (i = 0; i < n + h[3] + 4u; i++) {   /* the palette (kept), the runs, the CRC */
-        const uint32_t v = bi_byte(&r);
-        if (i < n) ((uint8_t *)(h + 4))[i] = (uint8_t)v;
-    }
-    return r.err ? BI_RERR : r.c == 0xDEBB20E3u ? BI_OK : BI_BAD;   /* (CRC-32's residue: the data and its CRC) */
-}
+/* (1.19.62) the built-in logo: the IKSP stream compiled in (splash_logo.h, BI_LOGO; mk_splash.py --page
+ * cleaner/tools/web/infekt-fm1.html; 1.19.70, the owner's artwork with "j0kerpack's" above the left word: mk_splash.py
+ * cleaner/tools/splash/boot_logo.png, the command in splash_logo.h); the version under it (BI_VER_Y, FONT_B) */
+#include "splash_logo.h"
+_Static_assert(sizeof BI_LOGO > 20u + 2u * BI_LOGO_NCOL && BI_LOGO_K <= 6u && BI_LOGO_NCOL <= 64u, "BI_LOGO: an IKSP stream");
+#define BI_VER_Y 178                      /* the version's top row (the logo: rows 56 .. 154) */
+#define BI_VER_RGB RGB(150, 150, 156)     /* (the logo's chrome, darker) */
 
-UI_LATE int app_splash(void)              /* fm1-base at power-on: the stored image drawn (1), else 0 (the name) */
+UI_LATE int app_splash(void)              /* fm1-base at power-on: the built-in logo and the version (1: drawn) */
 {
-    uint32_t h[4 + 32];
+    uint32_t h[4 + BI_LOGO_NCOL / 2u + 1u];   /* (the header and the palette, word-aligned: the palette as u16) */
     const uint16_t *pal = (const uint16_t *)(const void *)(h + 4);
-    const uint32_t *x = (const uint32_t *)(const void *)plat_data(BI_BASE);
-    bi_rd_t r;
-    uint32_t k, i, y, run = 0, col = 0;
-    bi_st = (uint8_t)bi_ok(h);
-    if (bi_st != BI_OK) return 0;
-    if (!x || *x != h[0]) bi_st = 0x80u;  /* (a diagnosis: XIP reads the window otherwise; the wave bank reads it so) */
-    k = h[1] >> 8 & 0xFFu;
-    bi_rd(&r);
-    for (i = 16u + 2u * (h[1] >> 16 & 0xFFu); i; i--) bi_byte(&r);   /* (the header and the palette passed) */
+    const uint8_t *r = BI_LOGO + 16u + 2u * BI_LOGO_NCOL;   /* (the runs) */
+    const uint32_t k = BI_LOGO_K;
+    uint32_t i, y, run = 0, col = 0;
+    for (i = 0; i < 16u + 2u * BI_LOGO_NCOL; i++) ((uint8_t *)h)[i] = BI_LOGO[i];
     for (y = 0; y < 240u; y += BI_ROWS) {
         cv_begin(240, BI_ROWS, 0);        /* (its last band out first) */
         for (i = 0; i < BI_PX; i++) {
             if (!run) {
-                const uint32_t v = bi_byte(&r);
+                const uint32_t v = *r++;
                 run = (v >> k) + 1u;
-                if (run == (255u >> k) + 1u) run += bi_byte(&r);
+                if (run == (255u >> k) + 1u) run += *r++;
                 col = pal[v & ((1u << k) - 1u)];
             }
             run--;
             cv_px[i] = (uint16_t)col;
         }
+        if (y + BI_ROWS > (uint32_t)BI_VER_Y && y < (uint32_t)BI_VER_Y + FONT_B.h) {
+            cv_text((240 - text_w(&FONT_B, HYB_VERSION)) / 2, BI_VER_Y - (int32_t)y, &FONT_B, HYB_VERSION,
+                    BI_VER_RGB);                 /* (the version, in the bands it crosses: the band's rows clip it) */
+        }
         cv_blit(0, y);
     }
-    return 1;
+    bi_t0 = plat_ticks24();               /* (1.19.63) the logo is up: the hold counts from here (bi_hold) */
+    return *(volatile const uint8_t *)&BI_LOGO[0] != 0u;   /* 1 (the stream's first byte, 'I'). Read so that the compiler
+                                          * cannot know the answer: a constant 1 let it drop the platform's name
+                                          * fallback and then fold fm1_main into fm1_cstart, ahead of the boot's own
+                                          * clearing of .bss and .hiram (1.19.62); kept out, the start and the main loop
+                                          * stay separate as in 1.19.61 */
 }
 
-static UI_LATE void bi_about(char *v)     /* GLO > ABOUT: SPLASH OK (XIP: in place it reads otherwise, the wave bank's
-                                                  * way), NONE, BAD (header or CRC: a cut-off upload), ERR (not read) */
+/* (1.19.63) the hold's question, once a pass: wait on? now: plat_ticks24(); b: the buttons down (plat_buttons); held:
+ * those down when the wait began, less each one let go since (pressed again, it ends the wait) */
+static UI_LATE int bi_hold_on(uint32_t now, uint32_t b, uint32_t *held)
 {
-    const uint32_t s = bi_st & 0x7Fu;
-    text_cat(v, s == BI_OK ? "SPLASH OK" : s == BI_NONE ? "SPLASH NONE" : s == BI_BAD ? "SPLASH BAD" : "SPLASH ERR");
-    if (bi_st & 0x80u) text_cat(v, " XIP");
+    if (b & ~*held) return 0;             /* a button pressed: at once */
+    *held &= b;
+    return now - bi_t0 < BI_HOLD_MS * 1000u * PLAT_TICKS_PER_US;
 }
 
-static UI_LATE void bi_cmd(const uint8_t *a, uint32_t n)   /* waves.c uw_cmd: a its command 20-22 .., n its bytes */
+/* (1.19.63) app_ui_init at power-on, before the first screen: what is left of BI_HOLD_MS since the logo went up, the
+ * watchdog fed. None if the logo was not drawn (bi_t0 ~0), or the platform's clock (plat_ms: from the key scan's
+ * start, after the logo) already passed BI_HOLD_MS: a long way here (the panel's setup, user-paced) has held it long
+ * enough, and the 24 MHz count's difference stays trusted (it wraps at 179 s). The crash notice (2.5 s, before the key
+ * scan starts) passes BI_HOLD_MS on the count itself: the first look ends the wait */
+static UI_LATE void bi_hold(void)
 {
-    const uint32_t k = n > 1u ? a[1] : 0u, m = n > 2u ? n - 2u : 0u,   /* (m: packed bytes) */
-                   len = m - (m + 7u) / 8u, at = BI_BASE + k * BI_CHUNK;
-    uint32_t st = UWS_CMD;
-    if (a[0] == 0x20u) {                  /* a chunk */
-        st = UWS_LEN;
-        if (k < 8u * BI_SECS && len && len <= BI_CHUNK && !uw_unpack(a + 2, m, uw_rec, len) &&
-            (k % 8u != 7u || len < 0x108u || (uw_rec[0x106] | uw_rec[0x107] << 8) != 0x5441u))   /* (never "AT" at a
-                                                  * sector's 0xF06: plat.h, the update loader's record) */
-            st = (k % 8u == 0u && plat_data_erase(at) != 0) || plat_data_write(at, uw_rec, len) != 0 ? UWS_FLASH : UWS_OK;
-    } else if (a[0] == 0x21u) {           /* the check (as at power-on; GLO > ABOUT shows it after) */
-        uint32_t h[4 + 32];
-        st = bi_ok(h);
-        bi_st = (uint8_t)(st | (bi_st & 0x80u));
-    } else if (a[0] == 0x22u && k == 0x7Fu)   /* erase */
-        st = plat_data_erase(BI_BASE) != 0 ? UWS_FLASH : UWS_OK;
-    uw_ack(a[0], k, st, bi_st >> 7);      /* (the check's: 1 XIP read the image otherwise at power-on) */
+    uint32_t held;
+    if (bi_t0 == ~0u || plat_ms() >= BI_HOLD_MS) return;
+    held = plat_buttons();
+    while (bi_hold_on(plat_ticks24(), plat_buttons(), &held))
+        BI_FEED();
 }

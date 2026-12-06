@@ -1,0 +1,355 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.46 (the owner's decision): the settings changed in GLO (every page), PLAY mode's assignments, HOME's slot choice
+# and the USER blocks' knobs are written without SAVE (app.c glo_touch, glo_idle): one write for all that changed, at
+# the first safe moment (the transport stopped, nothing sounding, nothing touched for STORE_IDLE_MS = 2 s), only if the
+# stored object differs. The settings changed elsewhere (the tempo by ALGO, the sequencers' patterns, the drums'
+# LEVEL, a part's VOL by SHIFT + ALGO) and the patches, patterns, kit and launcher sets stay SAVE's. wrmark / wris: the
+# store's writes since the mark (a write whose bytes the store holds already is not one). 1.19.70 (the owner's
+# decision): a setting changed in GLO is written at once (REC's at the press, a turn's 0.3 s after it rests), whatever
+# sounds or runs: sections 1-5, 10 expect that now; PLAY mode's assignments, HOME's slots (6, 7) keep the wait
+wait 1500
+listen
+echo == 1: GLO > AUDIO > USB LEVEL FIXED (1.19.70: written at REC's press, one write), kept over a reboot
+wrmark
+tap GLO
+wait 200
+glopos AUDIO
+tap REC
+wait 200
+glopos USB_LEVEL
+tap REC
+wait 100
+turn SELECT 1
+wait 100
+tap REC
+wait 200
+usblis 1
+tap HOME
+wait 200
+tap HOME
+wait 300
+viewis 0
+wris 1
+wait 3000
+wris 1
+edzero
+reboot
+wait 1500
+usblis 1
+echo == 2: five settings in one visit (TRANSPOSE turned over 10 steps, KEY LIGHTS, BLOCK VIEW, TEMPO, MIDI > THRU):
+echo == 1.19.70 five writes, one at each REC (the list's 10 detents 0.1 s apart: none before its REC)
+keydarkis 0
+bvis 0 TABS -
+tpis 120
+wrmark
+tap GLO
+wait 200
+glopos TRANSPOSE
+tap REC
+wait 100
+turn SELECT 1
+wait 100
+turn SELECT 1
+wait 100
+turn SELECT 1
+wait 100
+turn SELECT 1
+wait 100
+turn SELECT 1
+wait 100
+turn SELECT 1
+wait 100
+turn SELECT 1
+wait 100
+turn SELECT 1
+wait 100
+turn SELECT 1
+wait 100
+turn SELECT 1
+wait 100
+tap REC
+wait 200
+glopos KEY_LIGHTS
+tap REC
+wait 200
+glopos BLOCK_VIEW
+tap REC
+wait 200
+glopos TEMPO
+tap REC
+wait 100
+spin SELECT 3
+wait 100
+tap REC
+wait 200
+tpis 123
+glopos MIDI
+tap REC
+wait 200
+glopos THRU
+tap REC
+wait 200
+wris 5
+tap HOME
+wait 200
+tap HOME
+wait 300
+wris 5
+wait 2500
+wris 5
+keydarkis 2
+edzero
+reboot
+wait 1500
+keydarkis 2
+bvis 1 STACK 1
+tpis 123
+tpsaved 123
+tap GLO
+wait 200
+glopos TRANSPOSE
+glolcdis GLOBAL +10
+tap HOME
+wait 300
+echo == 3: a list turned fast and HOME back to the value before within 0.3 s: no write; KEY LIGHTS round to where it
+echo == was by three RECs: 1.19.70 three writes (each REC at once)
+wrmark
+tap GLO
+wait 200
+glopos TRANSPOSE
+tap REC
+wait 100
+spin SELECT 3
+wait 100
+tap HOME
+wait 200
+glolcdis GLOBAL +10
+glopos KEY_LIGHTS
+tap REC
+wait 200
+tap REC
+wait 200
+tap REC
+wait 200
+keydarkis 2
+tap HOME
+wait 300
+wait 3000
+wris 3
+echo == 4: changed while the transport runs: 1.19.70 written at once (the transport running)
+tap SEQ
+wait 300
+tap SEQ
+wait 300
+viewis 11
+drpat 1 4 0 7
+bpm 120
+press PLAY
+release PLAY
+wait 700
+qrun 2 1
+wrmark
+tap GLO
+wait 200
+glopos KEY_LIGHTS
+tap REC
+wait 200
+keydarkis 1
+wris 1
+tap HOME
+wait 300
+wait 6000
+wris 1
+qrun 2 1
+tap SEQ
+wait 300
+tap SEQ
+wait 300
+press PLAY
+release PLAY
+wait 300
+qrun 2 0
+wris 1
+wait 4000
+wris 1
+edzero
+reboot
+wait 1500
+keydarkis 1
+echo == 5: a note sounding: 1.19.70 written at once all the same
+tap HOME
+wait 300
+wrmark
+midi 90 3C 7F
+wait 300
+tap GLO
+wait 200
+glopos KEY_LIGHTS
+tap REC
+wait 200
+keydarkis 0
+wris 1
+tap HOME
+wait 300
+wait 4000
+wris 1
+midi 80 3C 00
+wait 6000
+wris 1
+echo == 6: PLAY mode's assignment (K1 to TEMPO): kept without SAVE
+pmis 0 Cutoff 100
+press PLAY
+wait 600
+release PLAY
+wait 300
+said Play mode ON
+viewis 6
+wrmark
+press OCT-
+wait 600
+tap PLAY
+release OCT-
+wait 300
+viewis 7
+tap REC
+wait 200
+turn SELECT 3
+wait 200
+tap REC
+wait 200
+said K1 Tempo
+tap HOME
+wait 300
+viewis 6
+wait 2500
+wris 1
+press PLAY
+wait 600
+release PLAY
+wait 300
+said Play mode OFF
+edzero
+reboot
+wait 1500
+pmis 0 Tempo 103
+echo == 7: HOME's slot choice (slot 3 to USER 2): written once all rests (until 1.19.45 at once, the transport running too)
+tap HOME
+wait 300
+spin SELECT 6
+wait 200
+viewis 1
+spin SELECT 3
+wait 200
+tap REC
+wait 200
+spin SELECT 19
+wait 200
+wrmark
+tap REC
+wait 300
+said Quick list SET
+qais USER_1,FILTER_1,USER_2,LFO_1,LFO_2 0
+wris 0
+wait 2500
+wris 1
+qais USER_1,FILTER_1,USER_2,LFO_1,LFO_2 1
+tap HOME
+wait 300
+edzero
+reboot
+wait 1500
+qais USER_1,FILTER_1,USER_2,LFO_1,LFO_2 1
+echo == 8: settings changed outside GLO stay SAVE's: the tempo by ALGO not written, also when a GLO write follows; a reboot loses it
+tap HOME
+wait 300
+tpis 123
+wrmark
+spin ALGO 3
+wait 200
+tpis 126
+wait 3000
+wris 0
+tap GLO
+wait 200
+glopos KEY_LIGHTS
+tap REC
+wait 200
+keydarkis 2
+tap HOME
+wait 300
+wait 2500
+wris 1
+tpsaved 123
+edzero
+reboot
+wait 1500
+keydarkis 2
+tpis 123
+echo == 9: a patch edit without SAVE: lost over a reboot as before (a GLO write does not take it; the host's reboot keeps
+echo == the RAM's edited mark, 1.19.45 the same: the bytes checked)
+tap HOME
+wait 300
+editedis 0
+turn K1 -5
+wait 100
+byteis 40 105
+wait 200
+editedis 1
+tap GLO
+wait 200
+glopos KEY_LIGHTS
+tap REC
+wait 200
+keydarkis 1
+tap HOME
+wait 300
+wait 2500
+edzero
+reboot
+wait 1500
+keydarkis 1
+byteis 40 127
+echo == 10: KEY LIGHTS by REC written at once; SAVE in GLO then writes what is SAVE's alone (section 8's tempo by
+echo == ALGO: "Settings SAVED", a second write; 1.19.69: one write at SAVE); SAVE again: UNCHANGED
+wrmark
+tap GLO
+wait 200
+glopos KEY_LIGHTS
+tap REC
+wait 200
+wris 1
+listen
+tap SAVE
+wait 300
+said Settings SAVED
+wris 2
+listen
+tap SAVE
+wait 300
+said Settings UNCHANGED
+tap HOME
+wait 300
+wait 3000
+wris 2
+echo == 11: a list turned slowly over many detents (TRANSPOSE +10 down to -20: 30 detents ~2.4 s): one write, 2 s after the last
+wrmark
+tap GLO
+wait 200
+glopos TRANSPOSE
+tap REC
+wait 100
+stw
+turn SELECT -30
+wait 100
+stw
+glolcdis TRANSPOSE -20
+wris 0
+tap REC
+wait 200
+tap HOME
+wait 300
+wait 2500
+wris 1
+stw

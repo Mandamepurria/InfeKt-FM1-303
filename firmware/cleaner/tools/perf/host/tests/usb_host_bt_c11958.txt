@@ -1,0 +1,123 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.58: the USB host and Bluetooth exclusive (app.c uh_toggle, uh_bt, uh_off_bt, uh_frame). 1.19.69 (the owner's
+# decision: "Bluetooth OFF is simply required for host mode"): no waiting state any more. USB HOST ON with Bluetooth ON:
+# refused, it stays OFF, the strip "BLUETOOTH" "OFF FIRST". Bluetooth OFF, USB HOST ON: the host at once.
+# Bluetooth ON while USB HOST is ON: Bluetooth wins, USB HOST OFF (stored at once), the host stopped (what its device
+# held let go), the strip "USB HOST OFF" "BT ON" ("BT ON RESTART" while Bluetooth's memory is lent, mble-lent). In
+# both Bluetooth builds. The power-on with both stored ON (1.19.58 .. 1.19.68): usb_host_bt_boot_c11958.txt
+wait 1500
+listen
+echo == 1: Bluetooth ON, USB HOST switched ON: refused, the hint, still OFF (RAM and stored), no host
+bleoff 0
+tap GLO
+wait 300
+glopos USB_HOST
+wrmark
+tap REC
+wait 200
+said BLUETOOTH OFF FIRST
+stripis BLUETOOTH OFF_FIRST
+stripfit msg
+shot usbhost_refused.png
+uhis 0 0
+expect usbh 0
+uhval OFF
+wris 0
+wait 2500
+uhis 0 0
+echo == REC again: refused again, nothing changes
+tap REC
+wait 200
+said BLUETOOTH OFF FIRST
+uhis 0 0
+echo == 2: Bluetooth OFF, then USB HOST ON: the host at once, the line ON, stored at once
+bleoff 1
+wait 200
+tap REC
+wait 200
+expect usbh 1
+uhval ON
+uhis 1 1
+glolcdis USB_ON S1/0
+echo == 3: a device plays a note; Bluetooth ON: the host stops, the note let go, USB HOST OFF (stored), the strip says so
+usbh device
+wait 200
+expect usbh 2
+uhval ON_MIDI
+tap HOME
+wait 300
+tap HOME
+wait 300
+shot home_host.png
+peakreset
+midi USB 90 3C 7F
+wait 300
+expect peak_db_min -40
+bleoff 0
+wait 200
+said USB HOST OFF
+expect usbh 0
+wait 300
+stripis USB_HOST_OFF -
+uhis 0 0
+uhval OFF
+wait 4000
+vfree
+echo == 4: Bluetooth OFF again: no host (nothing waits; USB HOST is OFF)
+bleoff 1
+wait 300
+expect usbh 0
+uhval OFF
+echo == 5: USB HOST ON (Bluetooth OFF), REC held a second on HOME: nothing (1.19.67); Bluetooth ON (bleoff, as from
+echo == outside GLO): the host stops, USB HOST OFF
+tap GLO
+wait 300
+glopos USB_HOST
+tap REC
+wait 200
+expect usbh 1
+tap HOME
+wait 300
+tap HOME
+wait 300
+press REC
+wait 1200
+release REC
+wait 200
+unsaid BT ON
+expect usbh 1
+bleoff 0
+wait 200
+said USB HOST OFF
+expect usbh 0
+uhis 0 0
+echo == 6: USB HOST ON then OFF with Bluetooth OFF: OFF, the host stops
+bleoff 1
+wait 200
+tap GLO
+wait 300
+glopos USB_HOST
+tap REC
+wait 200
+expect usbh 1
+tap REC
+wait 200
+said USB HOST OFF
+uhval OFF
+expect usbh 0
+echo == 7: on GLO > MIDI, the host playing; Bluetooth ON: the strip says why (not the platform's OFF after it)
+tap REC
+wait 200
+uhval ON
+usbh device
+wait 200
+uhval ON_MIDI
+bleoff 0
+wait 300
+stripis USB_HOST_OFF -
+expect usbh 0
+uhval OFF
+glolcdis GLOBAL OFF
+bleoff 0

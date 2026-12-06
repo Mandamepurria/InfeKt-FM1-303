@@ -1,0 +1,343 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.40: the LFO menu's blocks: LFO 1, LFO 1 SET, LFO 1 MOD, LFO 2, LFO 2 SET, LFO 2 MOD, LFO 3, LFO 3 SET (ui.c U_ROW
+# past the menus' runs, LFO_BLK, menu_nb / menu_blk). LFO n SET: K1 MODE, K2 KEYF, K3 CLK at the same places for all
+# three, K4 ENV (LFO 1 69, LFO 2 81; 1.19.41, was TRIG) or FADE (LFO 3 B 13): LFO 1 70, 72, B 18; LFO 2 82, 84, B 19;
+# LFO 3 B 9, B 10,
+# B 21. LFO 1 MOD: >PW 76, >RES 77, >GN 78, >O1 74; LFO 2 MOD: >SHP 86, >FM 87, >CT1 88, >CT2 89. The EDIT list keeps
+# LFO 1 (TRIG, SYMM, >O2) and LFO 2 (TRIG, SYMM, >PAN), one row each; LFO 3's group is gone. The edited mark and
+# undo as every knob; the CCs 70, 72, 76, 86, 89 as before (the values in hex); the USER list as before (by name);
+# HOME's slots may hold the new blocks (indices 29 .. 33). Host: rowis, lbis, tbis, viewis, gcis, lsnis, liis, byteis,
+# ebyteis, knobis, lastnm, editedis, undois, ukis, qais
+wait 1500
+listen
+pset 70 0
+pset 72 10
+pset 146 3
+pset 69 0
+pset 76 64
+pset 77 64
+pset 78 64
+pset 74 64
+pset 84 20
+pset 147 3
+pset 81 0
+pset 86 64
+pset 87 64
+pset 88 64
+pset 89 64
+pset 138 30
+pset 149 3
+pset 141 40
+wait 200
+echo == LFO: the eight blocks in order (labels, tabs)
+tap LFO
+wait 300
+spin SELECT -20
+wait 200
+rowis LFO_1
+lbis RATE,SHP,AMT,DEST
+tbis *LFO1,1SET,1MOD,LFO2,2SET>
+spin SELECT 1
+wait 200
+rowis LFO_1_SET
+lbis MODE,KEYF,CLK,ENV
+knobis 1 MODE POLY
+knobis 2 KEYFLW 10
+knobis 3 CLOCK 1/16
+knobis 4 ENV OFF
+tbis LFO1,*1SET,1MOD,LFO2,2SET>
+spin SELECT 1
+wait 200
+rowis LFO_1_MOD
+lbis >PW,>RES,>GN,>O1
+knobis 1 >PW
+knobis 2 >RESO
+knobis 3 >GAIN
+knobis 4 >OSC_1
+tbis LFO1,1SET,*1MOD,LFO2,2SET>
+spin SELECT 1
+wait 200
+rowis LFO_2
+lbis RATE,SHP,AMT,DEST
+tbis <1SET,1MOD,*LFO2,2SET,2MOD>
+spin SELECT 1
+wait 200
+rowis LFO_2_SET
+lbis MODE,KEYF,CLK,ENV
+knobis 2 KEYFLW 20
+tbis <1MOD,LFO2,*2SET,2MOD,LFO3>
+spin SELECT 1
+wait 200
+rowis LFO_2_MOD
+lbis >SHP,>FM,>CT1,>CT2
+tbis <LFO2,2SET,*2MOD,LFO3,3SET>
+spin SELECT 1
+wait 200
+rowis LFO_3
+lbis RATE,SHP,AMT,DEST
+tbis <2SET,2MOD,*LFO3,3SET,EDIT
+spin SELECT 1
+wait 200
+rowis LFO_3_SET
+lbis MODE,KEYF,CLK,FADE
+knobis 2 KEYFLW 30
+knobis 4 FADE_IN 40
+tbis <2SET,2MOD,LFO3,*3SET,EDIT
+viewis 2
+echo == LFO 1 SET: K1 byte 70, K2 72, K3 B 18 (146), K4 69 (lists: their first detent shows them); the edited mark
+spin SELECT -6
+wait 200
+rowis LFO_1_SET
+editedis 0
+spin K2 3
+wait 300
+byteis 72 13
+lastnm LFO1_Keyflw
+editedis 1
+wait 1600
+spin K3 2
+wait 300
+byteis 146 4
+knobis 3 CLOCK 1/8
+lastnm LFO1_Clock
+wait 1600
+spin K4 1
+wait 300
+byteis 69 1
+lastnm LFO1_Env_Mode
+wait 1600
+spin K1 1
+wait 300
+byteis 70 1
+lastnm LFO1_Mode
+byteis 72 13
+byteis 146 4
+echo == LFO 1 MOD: K1 76, K2 77, K3 78, K4 74
+spin SELECT 1
+wait 200
+rowis LFO_1_MOD
+spin K1 3
+wait 300
+byteis 76 67
+lastnm LFO1>PW
+wait 1600
+spin K2 -2
+wait 300
+byteis 77 62
+lastnm LFO1>Reso
+wait 1600
+spin K3 1
+wait 300
+byteis 78 65
+lastnm LFO1>Filt_Gain
+spin K4 3
+wait 300
+byteis 74 67
+lastnm LFO1>Osc1
+wait 1600
+echo == LFO 2 SET: K2 84, K3 B 19 (147), K4 81
+spin SELECT 2
+wait 200
+rowis LFO_2_SET
+spin K2 -2
+wait 300
+byteis 84 18
+lastnm LFO2_Keyflw
+wait 1600
+spin K3 -2
+wait 300
+byteis 147 2
+lastnm LFO2_Clock
+wait 1600
+spin K4 1
+wait 300
+byteis 81 1
+lastnm LFO2_Env_Mode
+wait 1600
+echo == LFO 2 MOD: K1 86, K2 87, K3 88, K4 89
+spin SELECT 1
+wait 200
+rowis LFO_2_MOD
+spin K1 1
+wait 300
+byteis 86 65
+lastnm LFO2>Shape
+wait 1600
+spin K2 2
+wait 300
+byteis 87 66
+lastnm LFO2>FM
+wait 1600
+spin K3 -1
+wait 300
+byteis 88 63
+lastnm LFO2>Cutoff_1
+wait 1600
+spin K4 -3
+wait 300
+byteis 89 61
+lastnm LFO2>Cutoff_2
+wait 1600
+echo == LFO 3 SET: K2 B 10 (138), K3 B 21 (149), K4 B 13 (141)
+spin SELECT 2
+wait 200
+rowis LFO_3_SET
+spin K2 4
+wait 300
+byteis 138 34
+lastnm LFO3_Keyflw
+wait 1600
+spin K3 2
+wait 300
+byteis 149 4
+lastnm LFO3_Clock
+wait 1600
+spin K4 5
+wait 300
+byteis 141 45
+lastnm LFO3_Fade-In
+byteis 138 34
+byteis 149 4
+echo == UNDO: the last step (K4, LFO3 Fade-In) back alone
+press OCT-
+wait 600
+tap HOME
+wait 300
+release OCT-
+wait 300
+said UNDO
+byteis 141 40
+byteis 149 4
+byteis 138 34
+echo == the CCs 70, 72, 76, 86, 89 as before (the engine's fixed map: the engine's byte)
+midi B0 46 1
+wait 200
+ebyteis 70 1
+midi B0 48 20
+wait 200
+ebyteis 72 32
+midi B0 4C 70
+wait 200
+ebyteis 76 112
+midi B0 56 63
+wait 200
+ebyteis 86 99
+midi B0 59 40
+wait 200
+ebyteis 89 64
+echo == past LFO 3 SET the EDIT list: LFO 1, LFO 2 (their remaining row each)
+spin SELECT 1
+wait 200
+viewis 3
+lsnis 2
+liis 0 LFO_1
+liis 1 LFO_2
+gcis 0 LFO_1
+tap REC
+wait 300
+rowis LFO_1
+lbis TRIG,SYMM,>O2,-
+tbis *PG_1
+tap HOME
+wait 300
+spin SELECT 1
+wait 200
+gcis 1 LFO_2
+tap REC
+wait 300
+rowis LFO_2
+lbis TRIG,SYMM,>PAN,-
+tbis *PG_1
+tap HOME
+wait 300
+echo == back from EDIT: LFO 3 SET, the menu's place kept over HOME
+spin SELECT -2
+wait 200
+viewis 2
+rowis LFO_3_SET
+tap HOME
+wait 300
+tap LFO
+wait 300
+rowis LFO_3_SET
+echo == the USER knobs' list holds them (by name)
+tap HOME
+wait 300
+spin SELECT 5
+wait 200
+spin SELECT 1
+wait 200
+viewis 1
+lsgo EDIT_USER_1
+wait 200
+tap REC
+wait 300
+spin SELECT 2
+wait 200
+tap REC
+wait 300
+lsgo LFO3_Keyflw
+wait 200
+tap REC
+wait 300
+ukis 1 3 LFO3_Keyflw
+tap REC
+wait 300
+lsgo LFO2>Cutoff_2
+wait 200
+tap REC
+wait 300
+ukis 1 3 LFO2>Cutoff_2
+echo == HOME's slot 2 to LFO 3 SET (FILTER 1, index 7, + 26: index 33, the last block), slot 2 shows it
+tap HOME
+wait 300
+tap HOME
+wait 300
+spin SELECT 5
+wait 200
+spin SELECT 1
+wait 200
+viewis 1
+liis 2 FILTER_1 2
+spin SELECT 2
+wait 200
+tap REC
+wait 200
+spin SELECT 26
+wait 200
+tap REC
+wait 300
+said Quick list SET
+qais USER_1,LFO_3_SET,AMP_ENV,LFO_1,LFO_2 0
+tap HOME
+wait 300
+spin SELECT 2
+wait 200
+rowis LFO_3_SET
+lbis MODE,KEYF,CLK,FADE
+echo == slot 2 to LFO 1 SET (index 29: four back)
+tap HOME
+wait 300
+spin SELECT 5
+wait 200
+spin SELECT 1
+wait 200
+liis 2 LFO_3_SET 2
+spin SELECT 2
+wait 200
+tap REC
+wait 200
+spin SELECT -4
+wait 200
+tap REC
+wait 300
+said Quick list SET
+qais USER_1,LFO_1_SET,AMP_ENV,LFO_1,LFO_2 0
+tap HOME
+wait 300
+spin SELECT 2
+wait 200
+rowis LFO_1_SET
+lbis MODE,KEYF,CLK,ENV

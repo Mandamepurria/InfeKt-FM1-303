@@ -1,0 +1,80 @@
+# requires: nofactory shimbt
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# (ccshow-learned, on 1.19.50) CC SHOW on the Bluetooth input (the owner's report: a controller over Bluetooth MIDI,
+# taught to the filter's cutoff by the CC map's LEARN, showed nothing in 1.19.50): a fixed-map controller and a learned
+# one on the Bluetooth port (host link and device link, not connected and connected) show as on USB and TRS; the
+# owner's case end to end. The Bluetooth two-part build with Bluetooth on (the radio's stack ready: "ble connect").
+# The rest of the learned-line display: cc_show_learned_c11950
+wait 1500
+pw46
+cmraw 21 41
+cmraw 40 255
+echo == 14: the Bluetooth input (the owner's report): a fixed-map controller and a learned one on the Bluetooth port
+echo == (CC 42 the fixed map, CC 21 Cutoff's line; host link and device link), not connected and connected: shown as on USB and TRS
+wait 1500
+midi BLE B0 2A 50
+wait 100
+stripis Resonance 80
+wait 10100
+ble connect
+wait 1500
+midi BLE B0 2A 51
+wait 100
+stripis Resonance 81
+wait 10100
+midi BLE-DEV B0 2A 52
+wait 100
+stripis Resonance 82
+wait 10100
+midi BLE B0 15 53
+wait 100
+stripis Cutoff 83
+wait 10100
+midi TRS B0 15 54
+wait 100
+stripis Cutoff 84
+wait 10100
+echo == 15: the owner's case: CC 74 taught to Cutoff (filter 1) by the CC map's LEARN, sent over Bluetooth (connected);
+echo == shown on HOME and on the filter's block page (HOME's FLT1), its cell framed there
+tap GLO
+wait 200
+glopos MIDI
+tap REC
+wait 200
+glopos MIDI_CC
+tap REC
+wait 200
+ccpos 40
+wait 100
+tap REC
+wait 200
+glolcdhas CC_21
+midi BLE B0 4A 40
+wait 200
+cmis 40 74 0
+tap HOME
+wait 200
+tap HOME
+wait 200
+tap HOME
+wait 1500
+viewis 0
+csmsg clr
+midi BLE B0 4A 46
+wait 100
+stripis Cutoff 70
+csmsg 1
+byteis 40 70
+shot owner_home.png
+wait 10100
+turn K3 1
+wait 200
+turn SELECT 1
+wait 300
+stripis FILTER_1 2/5
+midi BLE B0 4A 47
+wait 100
+stripis Cutoff 71
+frameis 0 -1
+shot owner_flt1.png

@@ -230,6 +230,9 @@ check(productOf(raw) === "FM-1_099" && ldr && ldr.len > 0, "the package: FM-1_09
   check(versionOf("FM-1_13009500").version === "0.95" && versionOf("FM-1_13009601").version === "0.96.1" &&
         versionOf("FM-1_13010000").version === "1.00" && versionOf("FM-1_1300").family && !versionOf("FM-1_016").family,
         "the identity's version: FM-1_13009500 = 0.95, FM-1_1300 a dev build");
+  check(versionOf("FM-1_49012600").version === "1.26.0" && versionOf("FM-1_49012601").version === "1.26.1" &&
+        versionOf("FM-1_49012700").version === "1.27.0" && versionOf("FM-1_49011970").version === "1.19.70",
+        "versionOf: the new numbering (1.26.0 on) has three parts, the older ones as before");
   check(versionOf("FM-1_49011905").version === "1.19.5" && versionOf("FM-1_13011900").version === "1.19" &&
         versionOf("FM-1_13011800").version === "1.18" && versionOf("FM-1_4900").family && versionOf("FM-1_49011905").family &&
         !versionOf("FM-1_4").family && !versionOf("FM-1_490119051").family && !versionOf("FM-1_0049011905").family,

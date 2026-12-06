@@ -14,8 +14,10 @@
  *                 43 seq status (set: 0 taken, 1 not the part edited, 2 a byte refused); 45 STAT (part);
  *                 46 STAT (undo);
  *                 48 STAT (the patch's state changed); 49 part k PACK(chunk k) (a chunk changed);
- *                 4A part (i v)*n (MIDI CC: the engine's page A bytes that differ from the panel's; not in the buffer:
- *                 the panel does not follow a controller either);
+ *                 4A part (i v)*n (MIDI CC: the engine's page A bytes that differ from the panel's; sent up to 1.19.53,
+ *                 when the fixed map's controllers did not reach the buffer. 1.19.54: every controller on a patch
+ *                 parameter is in the buffer, its chunk goes as 49; 4A is no longer sent, the page still reads it for
+ *                 an older firmware);
  *                 4B part l1..l9 (the matrix's slots live: each slot's modulation now, |source x amount| in parameter
  *                 steps 0..127, 0 for a slot not in use; at most every RE_SCAN_MS, only when it changed, only when
  *                 nothing else went out in that pass and USB's queue has room: re_lv)
@@ -111,7 +113,7 @@ static UI_LATE int re_row_has(int32_t r, uint32_t by)   /* row r (U_ROW, -1 none
     if (r >= 0)
         for (k = 0; k < 4u; k++) {
             const u_param_t *p = &U_ROW[r].p[k];
-            if (p->label[0] && (P_BYTE0(p) == by || (p->kind == V_WPW && p->byte == by + 1u))) return 1;
+            if (p->label && (P_BYTE0(p) == by || (p->kind == V_WPW && p->byte == by + 1u))) return 1;
         }
     return 0;
 }
@@ -306,9 +308,9 @@ static UI_LATE void re_tick(uint32_t now)   /* app_frame: what changed told, an 
     lh = re_lv(lv);
     if (HYB_REMOTE_LV && lh != re.lv && (bu.on || plat_midi_out_room(TO_USB) < RE_ROOM))
         lh = re.lv;                      /* (the activity waits: an upload, a queue that is not read) */
-    if (!n && !re_cc && fnv(st, 8u) == re.st && lh == re.lv) return;   /* (nothing new: the canvas left alone) */
+    if (!n && fnv(st, 8u) == re.st && lh == re.lv) return;   /* (nothing new: the canvas left alone) */
     lcd_sync();                          /* (the canvas is the frame) */
-    if (n > 2u) { re_dump(); re_cc = 0; return; }   /* (a patch, a part, an undo of a patch: the whole buffer) */
+    if (n > 2u) { re_dump(); return; }   /* (a patch, a part, an undo of a patch: the whole buffer) */
     if (fnv(st, 8u) != re.st) { re.st = fnv(st, 8u); re_say(0x48); said = 1; }
     for (k = 0; n && k < RE_NCH; k++)
         if (re_hash(k) != re.h[k]) {
@@ -320,22 +322,6 @@ static UI_LATE void re_tick(uint32_t now)   /* app_frame: what changed told, an 
             re_out(m);
             said = 1;
         }
-    if (re_cc) {                         /* MIDI CC: the engine's page A where it differs from the panel's */
-#ifdef HYB_MULTI
-        const uint8_t *e = ed_part ? SB.patch : S.patch;
-#else
-        const uint8_t *e = S.patch;
-#endif
-        re_cc = 0;
-        m = re_hdr(f, 0x4A);
-        f[m++] = (uint8_t)RE_PART;
-        for (k = 0; k < 120u; k++)       /* (not the mod wheel, the part's volume: the engine's own, nor the pedal) */
-            if (k != 1u && k != 7u && k != 64u && e[k] != shadow[k] && m < 6u + 2u * 40u) {
-                f[m++] = (uint8_t)k;
-                f[m++] = e[k] & 0x7Fu;
-            }
-        if (m > 6u) { re_out(m); said = 1; }
-    }
     if (HYB_REMOTE_LV && lh != re.lv && !said) {   /* the matrix's activity: last, alone in its pass */
         re.lv = lh;
         m = re_hdr(f, 0x4B);

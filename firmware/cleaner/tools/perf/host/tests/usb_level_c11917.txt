@@ -1,0 +1,128 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.17: GLO > AUDIO > USB LEVEL (the two-part builds; set.ck_fl CK_FL_USBFIX, in OSC's padding). KNOB as shipped:
+# the USB audio input at MASTER, as before. FIXED: the platform renders at full level for the USB audio input
+# (plat_usb_audio_full: app_render's gain 4096, MASTER fully up's), and MASTER scales the speaker and headphones after
+# it, the same curve (APP_GAIN). The host sees both: the render's output, the USB tap ("tapis", "mqis": hostcmd.c),
+# and the speaker's ("expect peak_db_*": plat_host.c, after the platform's MASTER). A held note of the init patch:
+# MASTER 4096 and 2048 (-12.04 dB), in KNOB and in FIXED. Changed in the value list (HOME goes back), saved with
+# GLO's settings by SAVE only, kept over a reboot (taken before the first block), an older object (1.19.5 .. 1.19.16:
+# the bit 0; before 1.18C22: no OSC record) KNOB, CLK LOCK's bit beside it untouched.
+wait 1500
+echo == as shipped: KNOB, the render at MASTER (2048: gain 1024)
+usblis 0
+mqis 1024
+master 4096
+mqis 4096
+midi 90 3C 7F
+wait 300
+echo == KNOB, MASTER 4096: the USB tap and the speaker the same
+tapreset
+peakreset
+wait 800
+tapis -18.1 -17.95
+expect peak_db_max -17.95
+expect peak_db_min -18.1
+echo == KNOB, MASTER 2048: both 12 dB down
+master 2048
+tapreset
+peakreset
+wait 800
+tapis -30.15 -30.0
+expect peak_db_max -30.0
+expect peak_db_min -30.15
+echo == GLO > AUDIO > USB LEVEL: the last line before BACK, KNOB; the page's lines fit
+tap GLO
+wait 200
+glopos AUDIO
+tap REC
+wait 200
+glopos USB_LEVEL
+wait 100
+glolcdis AUDIO KNOB
+glofit
+echo == the list: FIXED taken at once, HOME back to KNOB
+tap REC
+wait 100
+turn SELECT 1
+wait 100
+usblis 1
+mqis 4096
+tap HOME
+wait 200
+usblis 0
+mqis 1024
+glolcdis AUDIO KNOB
+echo == FIXED chosen and kept (REC)
+tap REC
+wait 100
+turn SELECT 1
+wait 100
+tap REC
+wait 200
+glolcdis AUDIO FIXED
+usblis 1
+echo == 1.19.70: GLO's settings written at once: the list's FIXED once it rested 0.3 s, HOME's KNOB back (one write
+echo == between them only if the stored value differed), REC's FIXED at once
+expect store_writes 2
+echo == FIXED, MASTER 2048: the USB tap at full level (MASTER 4096's), the speaker at MASTER as with KNOB
+tapreset
+peakreset
+wait 800
+mqis 4096
+tapis -18.1 -17.95
+expect peak_db_max -30.0
+expect peak_db_min -30.15
+echo == FIXED, MASTER 4096: both as KNOB's at 4096
+master 4096
+tapreset
+peakreset
+wait 800
+tapis -18.1 -17.95
+expect peak_db_max -17.95
+expect peak_db_min -18.1
+master 2048
+echo == saved by SAVE with GLO's settings, kept over a reboot (the platform told at boot; 1.19.70: SAVE writes nothing more)
+tap SAVE
+wait 500
+expect store_writes 2
+tap HOME
+wait 100
+tap HOME
+wait 300
+reboot
+wait 1500
+usblis 1
+mqis 4096
+midi 90 3C 7F
+wait 300
+tapreset
+peakreset
+wait 800
+tapis -18.1 -17.95
+expect peak_db_max -30.0
+expect peak_db_min -30.15
+midi 80 3C 00
+wait 300
+echo == the stored byte: CLK LOCK OFF alone (1.19.5 .. 1.19.16's object): KNOB; both bits: FIXED; a stray bit cleared
+setpoke ck_fl 1
+reboot
+wait 1500
+usblis 0
+mqis 1024
+setpoke ck_fl 3
+reboot
+wait 1500
+usblis 1
+mqis 4096
+setpoke ck_fl 6
+reboot
+wait 1500
+usblis 1
+echo == an object before OSC's record (1.18C13 .. C21): KNOB
+settrunc 184
+reboot
+wait 1500
+usblis 0
+mqis 1024

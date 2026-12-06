@@ -1,0 +1,61 @@
+FM1_FPE (1.19.53): the FM-1 emulator reports subnormal float operands and results of the FPU instructions, per core and
+PC (the next instruction's address), the first time each (core, PC) is seen, on stderr ("FPE c0 next_pc=... op=...
+subnormal: a b acc result ..."); FM1_FPE_MAX lines at most (400). The emulator models no FPU exceptions (its FPU ops
+are plain IEEE single precision with subnormals, no trap, no flush): this is a census of where traps would fire, not a
+trap. Apply on top of the emulator source: EMU_EXTRA_PATCHES=$PWD/cleaner/tools/perf/fm1-emu-fpe.patch
+sh rebuild/emu/build_emu.sh build/emu-fpe. Map the PCs to functions with cleaner/tools/perf/fpe_syms.py ELF LOG.
+--- a/crates/fm1-core/src/lib.rs	2026-12-02 12:08:05.990562339 +0000
++++ b/crates/fm1-core/src/lib.rs	2026-12-02 21:25:58.750663305 +0000
+@@ -1527,7 +1527,9 @@
+             }
+             Fast::FOp { d, a, b, op } => {
+                 let d = (d & 15) as usize;
+-                self.regs[d] = fpu_d(op, self.regs[d], self.regs[(a & 15) as usize], self.regs[(b & 15) as usize])
++                let (va, vb, vd) = (self.regs[(a & 15) as usize], self.regs[(b & 15) as usize], self.regs[d]);
++                self.regs[d] = fpu_d(op, vd, va, vb);
++                fpe_note(self.core_id, next_pc, op, va, vb, vd, self.regs[d]);
+             }
+             Fast::MemA4 { b, off, op, rk, rv } => {
+                 let rhs = match rk { 0 => self.regs[(rv & 15) as usize], 1 => rv, _ => 1u32 << (self.regs[(rv & 15) as usize] & 31) };
+@@ -2962,7 +2964,9 @@
+ 
+             ROUTE_FPU => {
+                 let (op, d, a, b) = decode_fpu(insn.raw);
+-                self.regs[d as usize] = fpu_d(op, self.regs[d as usize], self.regs[a as usize], self.regs[b as usize]);
++                let (va, vb, vd) = (self.regs[a as usize], self.regs[b as usize], self.regs[d as usize]);
++                self.regs[d as usize] = fpu_d(op, vd, va, vb);
++                fpe_note(self.core_id, next_pc, op, va, vb, vd, self.regs[d as usize]);
+             }
+             ROUTE_SYNTAX => match self.exec_syntax(bus, insn, next_pc) {
+                 Ok(Some(j)) => jumped = j,
+@@ -7052,3 +7056,30 @@
+         _ => return None,
+     })
+ }
++
++/// (local check, build/t53: FM1_FPE) a subnormal float operand or result of an FPU op, per core and pc (the next
++/// instruction's): the first time each (core, pc) is seen, a line on stderr; FM1_FPE_MAX lines at most.
++fn subn(x: u32) -> bool { x & 0x7f80_0000 == 0 && x & 0x007f_ffff != 0 }
++fn fpe_note(core: u32, next_pc: u32, op: u8, a: u32, b: u32, d: u32, r: u32) {
++    use std::sync::{Mutex, OnceLock};
++    static ON: OnceLock<bool> = OnceLock::new();
++    if !*ON.get_or_init(|| std::env::var_os("FM1_FPE").is_some()) { return; }
++    let conv = matches!(op, 0x8f | 0x9f);         // itof / utof: integer operand
++    let toi = matches!(op, 0x1f | 0x5f);          // ftoi / ftou: integer result
++    let ia = !conv && subn(a);
++    let ib = !conv && !toi && !matches!(op, 0x1f | 0x5f | 0x8f | 0x9f) && subn(b);
++    let id = matches!(op, 7 | 8) && subn(d);
++    let ir = !toi && subn(r);
++    if !(ia || ib || id || ir) { return; }
++    static SEEN: OnceLock<Mutex<(std::collections::HashMap<(u32, u32), u64>, u32)>> = OnceLock::new();
++    let m = SEEN.get_or_init(|| Mutex::new((Default::default(), 0)));
++    let mut g = m.lock().unwrap();
++    let max: u32 = std::env::var("FM1_FPE_MAX").ok().and_then(|v| v.parse().ok()).unwrap_or(400);
++    let first = !g.0.contains_key(&(core, next_pc));
++    *g.0.entry((core, next_pc)).or_insert(0) += 1;
++    if first && g.1 < max {
++        g.1 += 1;
++        eprintln!("FPE c{} next_pc={:08x} op={:#x} subnormal:{}{}{}{} a={:08x} b={:08x} d={:08x} r={:08x}", core, next_pc, op,
++                  if ia { " a" } else { "" }, if ib { " b" } else { "" }, if id { " acc" } else { "" }, if ir { " result" } else { "" }, a, b, d, r);
++    }
++}

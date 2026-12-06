@@ -1,0 +1,118 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.34: HOME's SELECT scrolls on past the last page into the slots' list (app.c qa_select, ql_enter): HOME, the
+# pages, then the list's lines (the slots, the EDIT USER lines; BACK up to 1.19.34) one a detent, as SELECT does inside the list; left
+# from the first line the last page, then the pages. The EDIT place (its screen and REC) is gone; BLOCK VIEW TABS keeps
+# an EDIT tab after the last page's (the list that follows). A fast turn (several detents in one read) lands where the
+# count says, no wrap. REC on a line as before; HOME in the list: the HOME screen (1.19.35: no BACK line; the list
+# ends at its last slot's line). Host: qposis
+# (HOME's place), qlis (the list's cursor and its line), tbis (BLOCK VIEW TABS' row)
+wait 1500
+listen
+echo == fresh: five pages (USER 1, FILTER 1, AMP ENV, LFO 1, LFO 2); the list 9 lines (USER 1, EDIT USER 1, four more
+echo == slots, three empty)
+qposis 0 5
+spin SELECT 5
+wait 200
+qposis 5 5
+rowis LFO_2
+echo == one detent further: the list, the cursor on slot 1; on: its lines
+spin SELECT 1
+wait 200
+viewis 1
+qlis 0 USER_1
+spin SELECT 1
+wait 200
+qlis 1 EDIT_USER_1
+spin SELECT 1
+wait 200
+qlis 2 FILTER_1
+echo == the end: the last slot, no wrap
+spin SELECT 30
+wait 200
+qlis 8
+echo == left: up the lines, from the first the last page, then the pages
+spin SELECT -7
+wait 200
+qlis 1 EDIT_USER_1
+spin SELECT -1
+wait 200
+qlis 0 USER_1
+spin SELECT -1
+wait 200
+qposis 5 5
+rowis LFO_2
+spin SELECT -1
+wait 200
+qposis 4 5
+echo == fast turns over the edge: page 4 + 3 detents = line 1; line 2 - 4 = page 4; far left HOME, far right the last line
+spin SELECT 3
+wait 200
+qlis 1 EDIT_USER_1
+spin SELECT 1
+wait 200
+qlis 2 FILTER_1
+spin SELECT -4
+wait 200
+qposis 4 5
+spin SELECT 2
+wait 200
+qlis 0 USER_1
+spin SELECT -40
+wait 200
+qposis 0 5
+spin SELECT 40
+wait 200
+qlis 8
+echo == REC on a line as before: slot 2's choices (HOME closes them, the cursor stays)
+spin SELECT -6
+wait 200
+qlis 2 FILTER_1
+tap REC
+wait 200
+viewis 1
+tap HOME
+wait 200
+qlis 2 FILTER_1
+echo == HOME in the list: the HOME screen
+spin SELECT 1
+wait 200
+qlis 3 AMP_ENV
+tap HOME
+wait 300
+qposis 0 5
+echo == REC on the last page does not open the list (HOLD, as on HOME's pages)
+spin SELECT 5
+wait 200
+qposis 5 5
+tap REC
+wait 200
+said Hold ON
+qposis 5 5
+tap REC
+wait 200
+said Hold OFF
+echo == the TABS row (BLOCK VIEW TABS): EDIT after the last page's tab, the list itself one detent on
+tap GLO
+wait 200
+glopos BLOCK_VIEW
+tap REC
+wait 200
+tap REC
+wait 200
+bvis 2 TABS -
+tap HOME
+wait 200
+tap HOME
+wait 300
+spin SELECT 5
+wait 200
+tbis <FLT1,AENV,LFO1,*LFO2,EDIT
+spin SELECT 1
+wait 200
+qlis 0 USER_1
+spin SELECT -1
+wait 200
+qposis 5 5
+tbis <FLT1,AENV,LFO1,*LFO2,EDIT

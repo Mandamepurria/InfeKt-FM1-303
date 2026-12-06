@@ -1,0 +1,225 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.11: PLAY mode's controls (app.c pm_k, play_turn, pm_code, PM_FIX; ui.c pv_v). Before it the main loop had
+# "SHIFT + PRESET: its control, PRESET alone: the patch", so PRESET's assignment collided with the patch list. Now each
+# of the seven controls (K1..K4, SELECT, PRESET, ALGO) takes any choice of the editor's list: DEFAULT, SMART, PRESET,
+# TEMPO, VOLUME, then the parameters (codes 0x100 .. 0x104 in settings_t pm); PRESET's default is PRESET (the patch),
+# SHIFT + PRESET the same. PRESET: the first detent shows the patch list over HOME, the next load, OCT- / OCT+ its banks,
+# the page comes back; while the list is up the same control browses on, another control turned closes it, the page
+# again, and does its own. TEMPO the global tempo (GROOVE's), VOLUME the part edited's ("VOL A 95"). Saved with GLO's
+# settings (SAVE); a stored code past VOLUME: the defaults. (1.19.67: MOD WHEEL 0x105 after VOLUME, SELECT's default;
+# a stored code past it: the defaults; mod_wheel_c11967) Host commands pmis, pcis (hostcmd.c), setpoke pmNN.
+# (Host tags: "C001" is the first user bank's slot 1, shown "A001"; "D001" shown "B001")
+wait 1500
+pw46
+# (1.19.47: the power-on patch is favorite 1 or A001; pw46 numbers the patches up as before, INIT, as this script expects)
+listen
+ubput C001 Alpha 10
+ubput C002 Bravo 20
+ubput D001 Delta 40
+ubput D002 Echo 50
+echo == PLAY mode: the defaults, PRESET's the patch
+press PLAY
+wait 600
+release PLAY
+wait 300
+said Play mode ON
+viewis 6
+pmis 0 Cutoff 100
+pmis 1 Resonance 100
+pmis 2 Amp_Attack 100
+pmis 3 Amp_Release 100
+pmis 4 Mod_Wheel 100
+pmis 5 Preset 100
+pmis 6 LFO2_Rate 100
+echo == PRESET: its first detent the list over HOME's screen, the next load, OCT+ a bank, the page again
+turn PRESET 1
+wait 100
+viewis 0
+patchis INIT 0 1
+turn PRESET 1
+wait 200
+patchis A001 0 1
+tap OCT+
+wait 200
+patchis B001 0 1
+wait 3200
+viewis 6
+patchis B001 0 0
+echo == SHIFT + PRESET: the same (the control's choice, no SHIFT layer)
+press OCT-
+wait 600
+turn PRESET 1
+wait 200
+release OCT-
+wait 200
+viewis 0
+patchis B001 0 1
+tap HOME
+wait 300
+viewis 6
+patchis B001 0 0
+echo == the editor: a control's choices, DEFAULT and SMART with what they are, then PRESET, TEMPO, VOLUME, the parameters
+echo (1.19.37: the parameters in alphabetical order: AEnv Slope first)
+press OCT-
+wait 600
+tap PLAY
+release OCT-
+wait 300
+viewis 7
+tap REC
+wait 200
+pcis 0 DEFAULT|Cutoff 0
+pcis 1 SMART|Osc1_PW
+pcis 2 PRESET
+pcis 3 TEMPO
+pcis 4 VOLUME
+pcis 5 MOD_WHEEL
+pcis 6 PLAY_OVER
+pcis 7 ARP_ON/OFF
+pcis 8 AEnv_Slope
+turn SELECT 3
+wait 200
+pcis 3 TEMPO 3
+peis 0 K1__Cutoff K1 TEMPO
+tap REC
+wait 200
+said K1 Tempo
+echo (K2 VOLUME, K3 PRESET, PRESET SMART)
+turn SELECT 1
+wait 200
+tap REC
+wait 200
+turn SELECT 4
+wait 200
+peis 1 K2__Resonance K2 VOLUME
+tap REC
+wait 200
+said K2 Part Volume
+turn SELECT 1
+wait 200
+tap REC
+wait 200
+turn SELECT 2
+wait 200
+tap REC
+wait 200
+said K3 Preset
+turn SELECT 3
+wait 200
+tap REC
+wait 200
+pcis 0 DEFAULT|Preset 0
+turn SELECT 1
+wait 200
+tap REC
+wait 200
+said PRESET SMART
+pmis 0 Tempo 103
+pmis 1 Part_Volume 104
+pmis 2 Preset 102
+pmis 3 Amp_Release 100
+pmis 5 Osc1_PW 101
+echo (BACK: the page; HOME there takes nothing)
+press OCT-
+wait 600
+tap PLAY
+release OCT-
+wait 300
+viewis 6
+echo == TEMPO on K1: the global tempo
+tpis 120
+turn K1 2 200
+wait 200
+tpis 122
+echo == VOLUME on K2: the part edited's volume, in the strip
+pvolis 100 100
+turn K2 -3 200
+wait 200
+said VOL A 97
+pvolis 97 100
+viewis 6
+echo == PRESET on K3: the list, browsing with K3, the page again after its time
+turn K3 1
+wait 100
+viewis 0
+patchis B001 0 1
+turn K3 1
+wait 200
+patchis B002 0 1
+turn K3 -1
+wait 200
+patchis B001 0 1
+wait 3200
+viewis 6
+patchis B001 0 0
+echo == another control turned while the list is up: the list closes, the page, its own function (K1 the tempo)
+turn K3 1
+wait 100
+viewis 0
+patchis B001 0 1
+turn K1 1 200
+wait 200
+viewis 6
+patchis B001 0 0
+tpis 123
+echo (and the list up, ALGO: its parameter, LFO 2's rate)
+turn K3 1
+wait 100
+viewis 0
+byteis 79 48
+turn ALGO 2 200
+wait 200
+viewis 6
+byteis 79 50
+echo == PRESET's encoder now SMART (osc 1's PW): no list, the parameter
+byteis 18 0
+turn PRESET 3 200
+wait 200
+viewis 6
+byteis 18 3
+patchis B001 0 0
+echo == PLAY mode off: PRESET the patch list on HOME as always
+press PLAY
+wait 600
+release PLAY
+wait 300
+said Play mode OFF
+viewis 0
+turn PRESET 1
+wait 100
+patchis B001 0 1
+tap HOME
+wait 300
+echo == saved with GLO's settings (SAVE: AUTO SAVE is off as shipped), kept over a reboot
+tap SAVE
+wait 500
+tap HOME
+wait 300
+edzero
+reboot
+wait 1500
+pmis 0 Tempo 103
+pmis 1 Part_Volume 104
+pmis 2 Preset 102
+pmis 5 Osc1_PW 101
+pmis 6 LFO2_Rate 100
+echo == a stored code past MOD WHEEL (0x106; 1.19.67, 0x105 before): the defaults
+setpoke pm10 6
+setpoke pm11 1
+reboot
+wait 1500
+pmis 0 Cutoff 100
+pmis 2 Amp_Attack 100
+pmis 5 Preset 100
+echo == VOLUME's code stored for K4 (0x104), PRESET's DEFAULT again (0x100): taken, the others as saved
+setpoke pm6 4
+setpoke pm7 1
+setpoke pm10 0
+setpoke pm11 1
+reboot
+wait 1500
+pmis 3 Part_Volume 104
+pmis 0 Tempo 103
+pmis 5 Preset 100

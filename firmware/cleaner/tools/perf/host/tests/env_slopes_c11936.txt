@@ -1,0 +1,161 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.36: ENV's SLOPES a block after AMP ENV and FILT ENV (ui.c U_ROW's SLOPES past the menus' runs, ENV_BLK,
+# menu_nb); ENV has no EDIT list any more: SELECT stops at SLOPES (as ARP at GROOVE), no EDIT tab, no EDIT place.
+# K1 the amp envelope's slope (byte 62), K2 the filter envelope's (57; 1.19.37, swapped: 1.19.36 K1 57, K2 62), K3 / K4 none; the edited mark and undo as
+# every knob; the CCs 57 / 62 as before; the USER knobs' list (PLAY mode's) holds the slopes (1.19.37: alphabetical,
+# AEnv Slope first, FEnv Slope after FEnv>..., picked by name: lsgo); HOME's slots may hold SLOPES (its index 25, after SHIMMER). Host: rowis, lbis, tbis, viewis,
+# byteis, ebyteis, editedis, undois, ukis, qais. (On 1.19.35's simulator the USER list's checks pass the same: the
+# list's order is unchanged)
+wait 1500
+listen
+echo == ENV: AMP ENV, FILT ENV, SLOPES (labels, tabs)
+tap ENV
+wait 300
+spin SELECT -9
+wait 200
+rowis AMP_ENV
+lbis ATK,DEC,SUS,REL
+tbis *AENV,FENV,SLP
+spin SELECT 1
+wait 200
+rowis FILT_ENV
+lbis ATK,DEC,SUS,REL
+tbis AENV,*FENV,SLP
+spin SELECT 1
+wait 200
+rowis SLOPES
+lbis A_SLP,F_SLP,-,-
+tbis AENV,FENV,*SLP
+knobis 1 A_SLOPE
+knobis 2 F_SLOPE
+echo == the end: no EDIT place, no EDIT list (a fast turn stays on SLOPES)
+spin SELECT 1
+wait 200
+rowis SLOPES
+viewis 2
+spin SELECT 20
+wait 200
+rowis SLOPES
+viewis 2
+tbis AENV,FENV,*SLP
+echo == REC on the last block: no list opens
+tap REC
+wait 200
+viewis 2
+rowis SLOPES
+echo == K1 turns byte 62 (the amp envelope's slope), K2 byte 57 (the filter envelope's); K3 / K4 nothing (1.19.37)
+editedis 0
+byteis 62 64
+byteis 57 64
+turn K1 3
+wait 300
+byteis 62 75
+byteis 57 64
+editedis 1
+wait 1600
+turn K2 -2
+wait 300
+byteis 62 75
+byteis 57 58
+turn K3 5
+wait 100
+turn K4 5
+wait 300
+byteis 62 75
+byteis 57 58
+echo == UNDO: the last step (K2) back alone
+press OCT-
+wait 600
+tap HOME
+wait 300
+release OCT-
+wait 300
+said UNDO
+byteis 62 75
+byteis 57 64
+undois 0
+echo == the CCs 57 and 62 as before (the engine's fixed map: the engine's byte)
+midi B0 39 20
+wait 200
+ebyteis 57 32
+midi B0 3E 70
+wait 200
+ebyteis 62 112
+echo == HOME (the button): HOME's screen; ENV again: on SLOPES (the menu's place kept)
+tap HOME
+wait 300
+tap ENV
+wait 300
+rowis SLOPES
+echo == the USER knobs' list: FEnv Slope and AEnv Slope (1.19.37: alphabetical; AEnv Slope its first line, picked by name)
+tap HOME
+wait 300
+spin SELECT 5
+wait 200
+spin SELECT 1
+wait 200
+viewis 1
+liis 0 USER_1 1
+liis 1 EDIT_USER_1 _
+spin SELECT 1
+wait 200
+tap REC
+wait 300
+spin SELECT 2
+wait 200
+tap REC
+wait 300
+lsgo FEnv_Slope
+wait 200
+tap REC
+wait 300
+said USER 1 POT 3
+ukis 1 3 FEnv_Slope
+tap REC
+wait 300
+liis 1 MOD_WHEEL
+liis 2 PLAY_OVER
+liis 3 ARP_ON/OFF
+liis 4 AEnv_Slope
+lsgo AEnv_Slope
+wait 200
+tap REC
+wait 300
+ukis 1 3 AEnv_Slope
+tap REC
+wait 300
+lsgo Filt_Release
+wait 200
+tap REC
+wait 300
+ukis 1 3 Filt_Release
+echo == HOME's slot 2 to SLOPES (FILTER 1, index 7, + 18: index 25; 1.19.37: FILT VELO 26 after it)
+tap HOME
+wait 300
+tap HOME
+wait 300
+spin SELECT 5
+wait 200
+spin SELECT 1
+wait 200
+viewis 1
+liis 2 FILTER_1 2
+spin SELECT 2
+wait 200
+tap REC
+wait 200
+spin SELECT 18
+wait 200
+tap REC
+wait 300
+said Quick list SET
+qais USER_1,SLOPES,AMP_ENV,LFO_1,LFO_2 0
+liis 2 SLOPES 2
+tap HOME
+wait 300
+spin SELECT 2
+wait 200
+rowis SLOPES
+lbis A_SLP,F_SLP,-,-

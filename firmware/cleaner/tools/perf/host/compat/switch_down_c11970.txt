@@ -1,0 +1,86 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.70's downgrade check, run on an OLDER host simulator (1.19.69's: a worktree of v1.19.69, rebuild/host_mk.sh
+# mble with FM1_BASE set, then HOST this script): the settings object as 1.19.70 stores it with PLAY OVER (0xFE) and
+# ARP ON/OFF (0xFD) on USER knobs, on ALGO KNOB and on two PLAY mode controls (K1 0xFE, K2 0xFD), MOD WHEEL (0xFF) on
+# another USER knob and K3 on Cutoff (40). Not a script of tests/ or tests-1.19/ (it fails on 1.19.70:
+# switch_targets_c11970). What the older firmware does: the USER knobs read NONE (turning them does nothing), ALGO KNOB
+# TEMPO, PLAY mode's K1 / K2 their defaults (Cutoff, Resonance) while K3 keeps Cutoff and SELECT its default MOD WHEEL
+# (the other assignments not reset: the codes are below PM_DEF); every code kept as stored over a write of the
+# settings (GLO's auto-save after another GLO change) and a reboot, so 1.19.70 finds them again
+wait 1500
+listen
+gvx uauto 0
+tap GLO
+wait 200
+tap SAVE
+wait 500
+tap HOME
+wait 300
+setpoke ub0 254
+setpoke ub1 253
+setpoke ub2 255
+setpoke ak 254
+setpoke pm0 254
+setpoke pm1 0
+setpoke pm2 253
+setpoke pm3 0
+setpoke pm4 40
+setpoke pm5 0
+reboot
+wait 1500
+echo == USER 1 POT 1 / POT 2 read NONE, POT 3 MOD WHEEL; ALGO KNOB TEMPO; PLAY K1 / K2 their defaults, K3 Cutoff
+ukis 1 1 NONE 254
+ukis 1 2 NONE 253
+ukis 1 3 Mod_Wheel 255
+akis TEMPO 254
+pmis 0 Cutoff fe
+pmis 1 Resonance fd
+pmis 2 Cutoff 28
+pmis 3 Amp_Release 100
+pmis 4 Mod_Wheel 100
+echo == HOME: K1 / K2 on page 1 change nothing (no byte, no edit, no PLAY OVER)
+turn K1 1
+wait 200
+rowis USER_1
+turn K2 1
+wait 200
+editedis 0
+povis 0 0
+byteis 129 0
+echo == ALGO turns the tempo (as shipped)
+byteis 144 57
+turn ALGO 1
+wait 200
+byteis 144 58
+povis 0 0
+echo == another GLO change written by GLO's auto-save: the codes kept
+wrmark
+gvx uauto 1
+wait 200
+tap HOME
+wait 3500
+wris 1
+ukis 1 1 NONE 254
+ukis 1 2 NONE 253
+akis TEMPO 254
+pmis 0 Cutoff fe
+pmis 1 Resonance fd
+pmis 2 Cutoff 28
+reboot
+wait 1500
+ukis 1 1 NONE 254
+ukis 1 2 NONE 253
+ukis 1 3 Mod_Wheel 255
+akis TEMPO 254
+pmis 0 Cutoff fe
+pmis 1 Resonance fd
+pmis 2 Cutoff 28
+pmis 4 Mod_Wheel 100
+echo == (why not 0x106 / 0x107 next to MOD WHEEL's 0x105: a code past the list resets all seven; K3 loses Cutoff)
+setpoke pm0 6
+setpoke pm1 1
+reboot
+wait 1500
+pmis 0 Cutoff 100
+pmis 2 Amp_Attack 100

@@ -101,13 +101,40 @@ SY_BLKR static __attribute__((noinline)) void fx_vals(sy_synth *s)   /* (once a 
     }
     s->fx_rmp = (uint8_t)rm;
     s->fx_snap = 0;
+#if XCLK_DL_GLIDE
+    {   /* (XCLK_DL_GLIDE, 1.19.58 the default; docs/extclock-tempo.md; an own improvement, not a measured law of the
+         * reference) the delay's tempo: without a clock, before the clock's first window is full, or more than
+         * XCLK_DB off, the plain rule of 1.19.10 below; inside XCLK_DB it glides to the clock's at most
+         * XCLK_DG of itself a block (0.07 %/s: a 0.75 s delay's pitch off by < 1 cent while it moves), so a first
+         * window read 0.4 % off (or the unit's own tempo kept from before the clock) no longer stays for good; the
+         * reverb's pre-delay keeps the plain rule (rv_bpm: a new pre-delay recomputes the room) */
+        static float rv_bpm;
+        if (!s->xclk_on || s->dl_bpm < 1.f || (s->xclk_pw > 0.f && sy_absf(s->bpm_now - s->dl_bpm) > XCLK_DB * s->dl_bpm))
+            s->dl_bpm = s->bpm_now;
+        else if (s->xclk_pw > 0.f)
+            s->dl_bpm += XCLK_DG * (s->bpm_now - s->dl_bpm);
+#ifdef HYB_MULTI
+        if (!s->pidx)
+#endif
+        {
+            const int c = s->patch[PB + 20];
+            if (!s->xclk_on || rv_bpm < 1.f || (s->xclk_pw > 0.f && sy_absf(s->bpm_now - rv_bpm) > XCLK_DB * rv_bpm))
+                rv_bpm = s->bpm_now;
+            hyb_rv_clk = c ? (uint32_t)(DL_BEATS[c > 19 ? 19 : c] * (60.f * REF_FS * 256.f) / rv_bpm) : 0u;
+        }
+    }
+#else
+    if (!s->xclk_on || s->dl_bpm < 1.f || (s->xclk_pw > 0.f && sy_absf(s->bpm_now - s->dl_bpm) > XCLK_DB * s->dl_bpm))
+        s->dl_bpm = s->bpm_now;         /* (1.19.10: the delay's tempo; under a MIDI clock held until the first window
+                                         * is full, then moved only by more than XCLK_DB: no crackle at each tick) */
     {   /* (bpm_now: set before the effects run; the fraction of a word, 1/256 of a frame, dropped) */
         const int c = s->patch[PB + 20];
 #ifdef HYB_MULTI
         if (!s->pidx)                   /* (part A's: the only space) */
 #endif
-        hyb_rv_clk = c ? (uint32_t)(DL_BEATS[c > 19 ? 19 : c] * (60.f * REF_FS * 256.f) / s->bpm_now) : 0u;
+        hyb_rv_clk = c ? (uint32_t)(DL_BEATS[c > 19 ? 19 : c] * (60.f * REF_FS * 256.f) / s->dl_bpm) : 0u;
     }
+#endif
 }
 /* the reverb's bytes (it reads the patch: no smoothing) with the offsets, in whole steps 0..127 (ASSUMPTION: its
  * control words take the byte; q[112..119] written) */
@@ -267,11 +294,11 @@ SY_FXR static inline __attribute__((always_inline)) int16_t to16(float x)
 typedef struct { float D, d, dry, wet, fb, dph; } ch_par_t;
 static void ch_par(const sy_synth *s, const float *v, ch_par_t *o)   /* chorus()'s values from v = A 105.. */
 {
-    float mix = v[0], fbv = v[4];
+    float mix = v[0] + sy_maxf(0.f, v[0] - 126.f), fbv = v[4];   /* (CH_MIX: 127 counts as 128) */
     o->D = (1.f + 8.f * v[3]) * (s->fs / REF_FS);
-    o->d = v[2] / 128.f;
-    o->dry = mix <= 64.f ? 1.f - 0.293f * mix / 64.f : 0.707f * (127.f - mix) / 63.f;
-    o->wet = mix <= 64.f ? 0.707f * mix / 64.f : 0.707f + 0.293f * (mix - 64.f) / 63.f;
+    o->d = 8.f * v[3] * (s->fs / REF_FS) * (v[2] / 128.f);   /* (CH_DEPTH: the swing in frames) */
+    o->dry = mix <= 64.f ? 1.f - 0.293f * mix / 64.f : 0.707f * (128.f - mix) / 64.f;
+    o->wet = mix <= 64.f ? 0.707f * mix / 64.f : 0.707f + 0.293f * (mix - 64.f) / 64.f;
     o->fb = 0.977f * (fbv - 64.f) / 64.f;
     o->dph = sy_tab(s, T_CH_HZ, v[1]) * s->ifs;
 }
@@ -310,8 +337,8 @@ static __attribute__((noinline)) void chorus_rmp(sy_synth *s, float *l, float *r
         }
         chu += sm * (x - chu);
         u = chu;
-        dl = sy_maxf(1.f, D * (1.f - d * u));
-        dr = sy_maxf(1.f, D * (1.f - d * (1.f - u)));
+        dl = sy_maxf(1.f, D - d * u);
+        dr = sy_maxf(1.f, (D - d) + d * u);
         yl = rd_frac(bl, mask, w, dl);
         yr = rd_frac(br, mask, w, dr);
         bl[w & mask] = l[i] + fb * yl;
@@ -328,19 +355,29 @@ static __attribute__((noinline)) void chorus_rmp(sy_synth *s, float *l, float *r
     s->ch_ph = ph;
 }
 
-/* the chorus: D = 1 + 8 * delay frames, modulated downwards, left and right in antiphase, linear interpolation */
+/* the chorus: D = 1 + 8 * delay frames, modulated downwards by depth / 128 of the 8 * delay frames (CH_DEPTH), left
+ * and right in antiphase, linear interpolation.
+ * MEASURED 1.19.25 (tools/measure/chorus_law.py, black box: a sine through the chorus wet only against the same render
+ * dry, the delay in frames read from the phase difference): the swing is depth / 128 x 8 x delay frames, not of the
+ * 1 + 8 x delay (delay 4 / 16 / 64 / 127 at depth 127: 31.76 / 127.06 / 508.09 / 1007.86 frames peak to peak; the
+ * old law 1 frame x depth / 128 more), linear in depth at every delay (0-127, rates 55 / 69, sine and triangle: the
+ * curves within 1-2 frames of the reference's). CH_MIX: the mix law above 64 runs to 128 (dry 0.707 (128 - m) / 64,
+ * wet 0.707 + 0.293 (m - 64) / 64; read with a circle fit of the sine's wet / dry ratio over a swept delay: at 96 /
+ * 112 / 120 dry 0.3535 / 0.1768 / 0.0884, wet 0.8534 / 0.9267 / 0.9633), and 127 counts as 128 (dry 0, wet 1) */
 SY_FXR static void chorus(sy_synth *s, float *l, float *r)
 {
     float mix = FXV(s, 105), rate = FXV(s, 106), depth = FXV(s, 107), dly = FXV(s, 108), fbv = FXV(s, 109);
     int shape = s->patch[110] > 5 ? 0 : s->patch[110], i;
     float sc = s->fs / REF_FS, D = (1.f + 8.f * dly) * sc;
-    float dry = mix <= 64.f ? 1.f - 0.293f * mix / 64.f : 0.707f * (127.f - mix) / 63.f;
-    float wet = mix <= 64.f ? 0.707f * mix / 64.f : 0.707f + 0.293f * (mix - 64.f) / 63.f;
+    float dry, wet;
+    mix += sy_maxf(0.f, mix - 126.f);
+    dry = mix <= 64.f ? 1.f - 0.293f * mix / 64.f : 0.707f * (128.f - mix) / 64.f;
+    wet = mix <= 64.f ? 0.707f * mix / 64.f : 0.707f + 0.293f * (mix - 64.f) / 64.f;
     float fb = 0.977f * (fbv - 64.f) / 64.f, hz = sy_tab(s, T_CH_HZ, rate), ph = s->ch_ph, dph = hz * s->ifs;
     float sm = onepole(s->fs, 200.f);   /* tau 0.8 ms */
     uint32_t w = s->ch_w;
     const int mask = 2047;
-    float chu = s->ch_u, shf = s->ch_sh_from, sht = s->ch_sh_to, d128 = depth / 128.f;   /* (the states in registers) */
+    float chu = s->ch_u, shf = s->ch_sh_from, sht = s->ch_sh_to, dm = 8.f * dly * sc * (depth / 128.f), D0 = D - dm;   /* (the states in registers) */
     float *restrict bl = s->ch_buf[0], *restrict br = s->ch_buf[1];
     int hold = s->ch_hold, run = PH_HOLD == 0 || s->part_snd;
     /* the loop once per modulator shape (the shape's expression as mod_u_ch and mod_u give it, chosen outside) */
@@ -356,8 +393,8 @@ SY_FXR static void chorus(sy_synth *s, float *l, float *r)
         (void)ph2; \
         chu += sm * ((UEXPR) - chu);    /* smoothed (chorus.json: the depth falls 7 % at 50 Hz, the saw's jump is a ramp) */ \
         u = chu; \
-        dl = sy_maxf(1.f, D * (1.f - d128 * u)); \
-        dr = sy_maxf(1.f, D * (1.f - d128 * (1.f - u))); \
+        dl = sy_maxf(1.f, D - dm * u); \
+        dr = sy_maxf(1.f, D0 + dm * u); \
         yl = rd_frac(bl, mask, w, dl); \
         yr = rd_frac(br, mask, w, dr); \
         bl[w & mask] = l[i] + fb * yl; \
@@ -474,7 +511,7 @@ static __attribute__((noinline)) void dl_par(const sy_synth *s, const float *v, 
                                          * block, delay() and delay_rmp) */
 {
     float sc = s->fs / REF_FS, DL, DR, dry, wet, gin;
-    float bpm = s->bpm_now >= 1.f ? s->bpm_now : 120.f;
+    float bpm = s->dl_bpm >= 1.f ? s->dl_bpm : 120.f;   /* (1.19.10: the delay's own tempo, fx_vals) */
     int clk = s->patch[PB + 20];
     DL = (1.f + 256.f * v[9]) * sc;
     DR = DL;
@@ -942,6 +979,26 @@ SY_FXR static void eq(sy_synth *s, float *l, float *r)
 #define DIST_CALL(s, l, r) distortion(s, l, r)
 #define DIST_FAR(fn) fn
 #endif
+/* the rate reducer's (type 9) phase step a frame for the intensity it; inlined into distortion and, for the effects
+ * at rest, sy_fx_rest_step (the same expression: the same phase to the bit) */
+static inline __attribute__((always_inline)) float ds_r9_inc(const sy_synth *s, float it)
+{
+    static const float R9_Q[4] = {1.f, 0.84089642f, 0.70710678f, 0.59460356f};   /* 2^(-j / 4) */
+    float q = sy_clampf(it, 0.f, 127.f), inc;
+    if (q <= 1.f) inc = 1.f;
+    else if (q <= 2.f) inc = 1.f - (q - 1.f) * (1.f - 0.4810875f);
+    else if (q <= 1.f + 127.f / 22.f) inc = 0.4810875f + (q - 2.f) * (0.35355339f - 0.4810875f) / (127.f / 22.f - 1.f);
+    else {
+        float u = (q - 1.f) * (22.f / 127.f), w, va, vb;
+        int k = (int)u;
+        w = u - (float)k;
+        va = k == 1 ? 0.35355339f : k == 8 ? 0.088725f : R9_Q[k & 3] * 0.35355339f / (float)(1 << (k >> 2));
+        vb = k + 1 == 8 ? 0.088725f : R9_Q[(k + 1) & 3] * 0.35355339f / (float)(1 << ((k + 1) >> 2));
+        inc = va + w * (vb - va);
+    }
+    inc *= REF_FS * s->ifs;
+    return inc;
+}
 SY_DISTR void distortion(sy_synth *s, float *l, float *r)
 {
     int t = s->patch[PB + 100], i, c;
@@ -1017,20 +1074,8 @@ SY_DISTR void distortion(sy_synth *s, float *l, float *r)
                                                      * 1 up to 1, then linear between nodes: 0.48109 at 2, then at
                                                      * 1 + k 127 / 22 the value 2^(-1.5 - k / 4) (k 1: 2^-1.5, k 8:
                                                      * 0.088725) */
-            static const float R9_Q[4] = {1.f, 0.84089642f, 0.70710678f, 0.59460356f};   /* 2^(-j / 4) */
-            float q = sy_clampf(it, 0.f, 127.f), inc, ph = s->ds_ph[c], h = s->ds_hold[c];
-            if (q <= 1.f) inc = 1.f;
-            else if (q <= 2.f) inc = 1.f - (q - 1.f) * (1.f - 0.4810875f);
-            else if (q <= 1.f + 127.f / 22.f) inc = 0.4810875f + (q - 2.f) * (0.35355339f - 0.4810875f) / (127.f / 22.f - 1.f);
-            else {
-                float u = (q - 1.f) * (22.f / 127.f), w, va, vb;
-                int k = (int)u;
-                w = u - (float)k;
-                va = k == 1 ? 0.35355339f : k == 8 ? 0.088725f : R9_Q[k & 3] * 0.35355339f / (float)(1 << (k >> 2));
-                vb = k + 1 == 8 ? 0.088725f : R9_Q[(k + 1) & 3] * 0.35355339f / (float)(1 << ((k + 1) >> 2));
-                inc = va + w * (vb - va);
-            }
-            inc *= REF_FS * s->ifs;
+            const float inc = ds_r9_inc(s, it);
+            float ph = s->ds_ph[c], h = s->ds_hold[c];
             for (i = 0; i < SY_BLOCK; i++) {
                 float o = h;
                 ph += inc;
@@ -1197,6 +1242,15 @@ SY_FXR void sy_fx_render(sy_synth *s, float *l, float *r, const float *ml, const
 #endif
 }
 
+/* (1.19.44) part A's rest as the screen shows it (app: the line HOME shows while held): sy_fx_why, the last thing that
+ * kept its chain awake, or 'R' at rest (0 none seen yet): I its input (a voice, the input route, the drums' or part
+ * B's send), P a patch byte set or a patch loaded, S a controller's or a parameter's glide, N the part sounding, M the
+ * delay / reverb mode or B's send changed, O its output above 2^-30 (a tail sounding), X a state that moves (an LFO, a
+ * filter's tail), C the chorus's buffer, D the delay's loop, the reverb (hyb_rv_why): G the shimmer running, F its
+ * low-frequency bank, V its ring, Q its states; sy_fx_wakes: the times it left the rest since power-on. Written
+ * there only: the sound is the same */
+volatile uint8_t sy_fx_why;
+volatile uint16_t sy_fx_wakes;
 #if SY_FX_REST
 /* ---- the effects at rest (synth.c sy_render, render2 for part A): while the chain takes blocks of exact zeros (no
  * voice, no input route), no patch byte, controller glide or effect mode changes, and the part is silent (the
@@ -1243,6 +1297,9 @@ SY_WORK_ATTR static uint32_t fxr_snap[2][FXR_NP + FXR_ND];   /* (per part) the s
 #define FXR_P(s) 0
 #endif
 typedef union { float f; uint32_t u; } fxr_w;
+#define FXR_R9(s) ((s)->patch[PB + 100] == 9)   /* (1.19.36) the distortion is the rate reducer: its phase (positions 5,
+                                         * 6) runs on through silence. Before, a patch with it at an intensity above 1
+                                         * (a step below 1) never rested (A024, A025 of the factory bank A) */
 static void fxr_route(const sy_synth *s, int *mode, int *dl)   /* sy_fx_render's choice of the delay / reverb */
 {
     int m = s->patch[112], d = m && FX_SEND_ON(s);
@@ -1265,6 +1322,13 @@ static float *fxr_dec(sy_synth *s, int k)   /* the decaying state k */
     if (k < 38) return &s->ph_ap[(k - 14) / 12][(k - 14) % 12];
     return &s->eq_z[(k - 38) / 8][(k - 38) / 2 % 4][(k - 38) % 2];
 }
+static uint32_t *fxr_cp(uint32_t *p, const float *x, int n)   /* n states' words to p (fxr_states) */
+{
+    const uint32_t *u = (const uint32_t *)(const void *)x;
+    int i;
+    for (i = 0; i < n; i++) p[i] = u[i];
+    return p + n;
+}
 static void fxr_states(sy_synth *s, uint32_t *p)
 {
     fxr_w w;
@@ -1272,7 +1336,14 @@ static void fxr_states(sy_synth *s, uint32_t *p)
     w.f = s->ch_ph; p[0] = w.u; w.f = s->ch_u; p[1] = w.u; w.f = s->ch_sh_from; p[2] = w.u; w.f = s->ch_sh_to; p[3] = w.u;
     w.f = s->ph_lfo; p[4] = w.u; w.f = s->ds_ph[0]; p[5] = w.u; w.f = s->ds_ph[1]; p[6] = w.u; w.f = s->ds_cnt; p[7] = w.u;
     p[8] = (uint32_t)s->ch_hold; p[9] = s->ch_rng;
-    for (k = 0; k < FXR_ND; k++) { w.f = *fxr_dec(s, k); p[FXR_NP + k] = w.u; }
+    /* (1.19.53) the decaying states in fxr_dec's order, array by array (k 0-13 the pairs, 14-37 ph_ap, 38-53 eq_z, each
+     * in its own order): the same words as fxr_dec's k by k, without its chain of tests per state (a call and up to
+     * nine tests 54 times, twice a block in the effects' rest checks while the chain is quiet) */
+    p += FXR_NP;
+    p = fxr_cp(p, s->ch_fb, 2); p = fxr_cp(p, s->dl_lp, 2); p = fxr_cp(p, s->dl_hp, 2); p = fxr_cp(p, s->ds_hp, 2);
+    p = fxr_cp(p, s->ds_lp, 2); p = fxr_cp(p, s->ds_hold, 2); p = fxr_cp(p, s->ph_fb, 2);
+    p = fxr_cp(p, s->ph_ap[0], 24); (void)fxr_cp(p, s->eq_z[0][0], 16);
+    (void)k;
 }
 static int fxr_same(sy_synth *s, const uint32_t *p0)   /* the positions as they were; each decaying state as it was,
                                          * or it and what it was both tiny */
@@ -1280,7 +1351,9 @@ static int fxr_same(sy_synth *s, const uint32_t *p0)   /* the positions as they 
     uint32_t p[FXR_NP + FXR_ND];
     int k;
     fxr_states(s, p);
-    for (k = 0; k < FXR_NP; k++) if (p[k] != p0[k]) return 0;
+    for (k = 0; k < FXR_NP; k++)
+        if (p[k] != p0[k] && !(FXR_R9(s) && (k == 5 || k == 6))) return 0;   /* (1.19.36: the rate reducer's phase
+                                         * moves by itself; sy_fx_rest_step advances it as distortion would) */
     for (k = FXR_NP; k < FXR_NP + FXR_ND; k++)
         if (p[k] != p0[k] && !(FXR_TINY(p[k]) && FXR_TINY(p0[k]))) return 0;
     return 1;
@@ -1301,15 +1374,24 @@ static int fxr_bufs(sy_synth *s)        /* the buffers the chain reads: tiny (th
 {
     int mode, dl, i;
     fxr_route(s, &mode, &dl);
-    if (FX_CH_ON(s) && !(fxr_tiny(s->ch_buf[0], 2048, 0) && fxr_tiny(s->ch_buf[1], 2048, 0))) return 0;
+    if (FX_CH_ON(s) && !(fxr_tiny(s->ch_buf[0], 2048, 0) && fxr_tiny(s->ch_buf[1], 2048, 0))) {
+        if (!FXR_P(s)) sy_fx_why = 'C';
+        return 0;
+    }
     if (dl) {
         if (mode >= 2 && mode <= 4) {
-            if (!SY_FAR(hyb_rv_still)(s->rvx_ring, SY_FX_REST_TINY)) return 0;   /* (and set to 0) */
+            if (!SY_FAR(hyb_rv_still)(s->rvx_ring, SY_FX_REST_TINY)) {   /* (and set to 0) */
+                if (!FXR_P(s)) sy_fx_why = hyb_rv_why;
+                return 0;
+            }
         } else {
             const uint32_t *d = (const uint32_t *)(const void *)s->dl_buf;   /* (two frames a word: all 0) */
             uint32_t o = 0u;
             for (i = 0; i < SY_DELAY_FRAMES / 2; i += 4) o |= d[i] | d[i + 1] | d[i + 2] | d[i + 3];
-            if (o) return 0;
+            if (o) {
+                if (!FXR_P(s)) sy_fx_why = 'D';
+                return 0;
+            }
         }
     }
     if (FX_CH_ON(s)) { fxr_tiny(s->ch_buf[0], 2048, 1); fxr_tiny(s->ch_buf[1], 2048, 1); }
@@ -1331,6 +1413,10 @@ SY_COLD int sy_fx_rest_begin(sy_synth *s, int zin)
         || (s->fx_rest && !s->pidx && (s->mx_on != s->fx_rmx || s->mx_wb != s->fx_rwb))
 #endif
         ) {
+        if (!FXR_P(s)) {                /* (1.19.44: what woke part A's chain, for the screen) */
+            if (s->fx_rest && sy_fx_wakes < 0xFFFFu) sy_fx_wakes++;
+            sy_fx_why = !zin ? 'I' : wake ? 'P' : s->sm_dirty ? 'S' : s->part_snd ? 'N' : 'M';
+        }
         s->fx_rest = s->fx_rz = 0;
         s->fx_rn = 0;
         return 0;
@@ -1349,12 +1435,15 @@ SY_COLD void sy_fx_rest_end(sy_synth *s, const float *l, const float *r)
     s->fx_rz = (uint8_t)(fxr_tiny(l, SY_BLOCK, 0) && fxr_tiny(r, SY_BLOCK, 0));
     if (!s->fx_rz || !was || !fxr_same(s, fxr_snap[FXR_P(s)])) {
         if (s->fx_rn > 0) s->fx_rn = 0;
+        if (!FXR_P(s) && (!s->fx_rz || was)) sy_fx_why = !s->fx_rz ? 'O' : 'X';   /* (1.19.44: a tail sounding; a
+                                         * state moving) */
         return;
     }
     if (s->fx_rn < 0) { s->fx_rn++; return; }   /* (waiting after a look) */
     if (++s->fx_rn < FXR_HOLD) return;
     if (fxr_bufs(s)) {
         s->fx_rest = 1;
+        if (!FXR_P(s)) sy_fx_why = 'R';
 #ifdef HYB_MULTI
         s->fx_rmx = s->mx_on;
         s->fx_rwb = s->mx_wb;
@@ -1375,8 +1464,26 @@ void sy_fx_rest_step(sy_synth *s, float *l, float *r)
     s->dl_w = FX_POS(s->dl_w);
     s->part_g_prev = s->part_g;
     if (FX_CH_ON(s)) s->ch_w += SY_BLOCK;   /* (the chorus's LFO holds: the part is silent) */
+    if (FXR_R9(s)) {                    /* (1.19.36) the rate reducer's phase as distortion advances it (its hold is 0
+                                         * at rest: zeros in, zeros out) */
+        const float inc = ds_r9_inc(s, s->fxv[FB_DIST]);
+        int c;
+        for (c = 0; c < 2; c++) {
+            float ph = s->ds_ph[c];
+            for (i = 0; i < SY_BLOCK; i++) {
+                ph += inc;
+                if (ph >= 1.f) ph -= (float)(int)ph;
+            }
+            s->ds_ph[c] = ph;
+        }
+    }
     if (!dl) return;
     if (mode >= 2 && mode <= 4) {
+#ifdef HYB_SHIMMER
+        hyb_rv_shm[0] = s->shm[0]; hyb_rv_shm[1] = s->shm[1];   /* (1.19.45: as reverb() hands them over: the shimmer
+                                         * rests too, its positions moved by hyb_rv_quiet) */
+        hyb_rv_shm[2] = s->shm[2]; hyb_rv_shl3 = s->shx_rt[11] == 2;
+#endif
         { uint8_t q[120]; SY_FAR(hyb_rv_quiet)(s->rvx_ring, SY_FAR(fx_bytes)(s, q), mode); }   /* (its pointers, phase word, pre-delay glide) */
         return;
     }

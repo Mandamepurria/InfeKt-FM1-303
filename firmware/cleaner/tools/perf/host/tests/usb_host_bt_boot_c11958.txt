@@ -1,0 +1,55 @@
+# requires: nofactory shimbt
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.58: the USB host and Bluetooth exclusive at power-on (app.c uh_frame). 1.19.69 (the owner's decision: no
+# waiting state): settings with both stored ON (1.19.58 .. 1.19.68 kept USB HOST ON behind Bluetooth; a restore) boot
+# with Bluetooth running, the port a device, and at the power-on's choice (2 s) USB HOST is set OFF once, written at
+# once, the strip "USB HOST OFF" "BT ON". Bluetooth OFF and USB HOST ON (stored), a reboot: a device for 2 s, then the
+# host (as 1.19.57). The build booted with Bluetooth on as saved (mble; the test build mble-lent forces Bluetooth off
+# at every power-on, HYB_TEST_BT_OFF: there this cannot happen)
+wait 1500
+listen
+echo == 1: both stored ON, as 1.19.58 .. 1.19.68 could store them
+bleoff 0
+uhraw 1
+uhis 0 1
+echo == 2: a reboot: Bluetooth on, the port a device; at the power-on's choice (2 s) USB HOST OFF, stored, the hint
+reboot
+wait 500
+uhis 1 1
+expect usbh 0
+wait 2000
+said USB HOST OFF
+stripis USB_HOST_OFF BT_ON
+expect usbh 0
+uhis 0 0
+uhval OFF
+echo == a reboot after it: nothing more (USB HOST stays OFF, no hint)
+listen
+reboot
+wait 2500
+unsaid USB HOST
+uhis 0 0
+echo == 3: Bluetooth OFF (stored), USB HOST ON: the host at once; a reboot: a device for 2 s, then the host (as 1.19.57)
+bleoff 1
+wait 200
+tap GLO
+wait 300
+glopos USB_HOST
+tap REC
+wait 200
+expect usbh 1
+uhis 1 1
+tap HOME
+wait 300
+tap HOME
+wait 300
+pwrcut
+reboot
+wait 500
+expect usbh 0
+wait 2000
+expect usbh 1
+uhval ON
+shot home_host.png
+bleoff 0

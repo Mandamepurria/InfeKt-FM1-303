@@ -9,6 +9,8 @@
 # panel buffers with their unsaved edits, the edit memory, undo, HOLD, the modes, the sequencers running), the
 # beat running: the writes wait for its stop ("SAVE PENDING")
 wait 1500
+pw46
+# (1.19.47: the power-on patch is favorite 1 or A001; pw46 numbers the patches up as before, INIT, as this script expects)
 listen
 ubput C001 P01 52
 ubput C002 P02 54

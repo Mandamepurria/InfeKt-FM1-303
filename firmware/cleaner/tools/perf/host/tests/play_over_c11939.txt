@@ -1,0 +1,349 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.39: EDIT > PLAY OVER on the arp sequencer's page (the pattern's pad bit 3, SQ_POV; OFF as shipped and in every
+# older pattern). While the sequencer runs with it ON the keys (and HOLD, MIDI in) of its part are no input: they play
+# the part's patch over the sequence (plain notes, never the patch's arpeggiator's keys), and the sequence goes on
+# from the base it had (KEY LATCH's notes, else the BASE NOTE). FING 1-8 / FING POLY steps play as NOTE (FING n with
+# its OFFSET, FING POLY the base alone); the EVENT knob offers CHORD and NOTE alone, a fingers' event shown dim. A
+# solo note and a step on the same pitch share it (one voice; the note-off of one does not end the other's). Stopped:
+# the keys play as ever. This script: SINGLE, SEQ A (play_over_multi_c11939.txt: LAYER / SPLIT / CHANNELS, SEQ B, MIDI)
+wait 1500
+pw46
+# (1.19.47: the power-on patch is favorite 1 or A001; pw46 numbers the patches up as before, INIT, as this script expects)
+listen
+tpis 120
+echo == the EDIT list: PLAY OVER after REC QUANT, OFF as shipped; REC turns it ON (the pattern's bit, journalled)
+tap SEQ
+wait 300
+tap EDIT
+wait 200
+selcdis SEQ_EDIT SAVE_PATTERN
+turn SELECT 6
+wait 100
+selcdis SEQ_EDIT REC_QUANT_ON
+turn SELECT 1
+wait 100
+selcdis SEQ_EDIT PLAY_OVER_OFF
+povis 0 0
+padxis 0 1
+tap REC
+wait 300
+said PLAY OVER ON
+selcdis SEQ_EDIT PLAY_OVER_ON
+povis 0 1
+padxis 0 9
+turn SELECT 1
+wait 100
+selcdis SEQ_EDIT BACK
+turn SELECT 5
+wait 100
+selcdis SEQ_EDIT BACK
+echo (UNDO has no level for it: a small edit, as KEY LATCH)
+tap EDIT
+wait 200
+echo == the drums' EDIT list unchanged: SAVE PATTERN, DUPLICATE, COPY TO, UNDO, DRUM KIT, BACK
+tap SEQ
+wait 300
+tap EDIT
+wait 200
+turn SELECT 4
+wait 100
+selcdis DRUM_EDIT DRUM_KIT
+turn SELECT 5
+wait 100
+selcdis DRUM_EDIT BACK
+tap EDIT
+wait 200
+tap SEQ
+wait 300
+echo == EVENT: PLAY OVER ON, CHORD and NOTE alone; a fingers' event kept, shown dim; turned, NOTE
+sqev 1 1 NOTE
+evdim 1 0
+key w0 down
+wait 100
+spin K1 1
+wait 50
+sqev 1 1 NOTE
+spin K1 3
+wait 50
+sqev 1 1 NOTE
+key w0 up
+wait 1700
+sqset 0 5 4 2
+sqset 0 9 0
+sqset 0 13 2
+sqev 5 4 FING_3
+evdim 5 1
+evdim 9 1
+evdim 13 1
+key w4 down
+wait 100
+spin K1 1
+wait 50
+sqev 5 1 NOTE
+evdim 5 0
+key w4 up
+wait 1700
+sqset 0 5 4 2
+echo (PLAY OVER OFF: every event again, nothing dim)
+tap EDIT
+wait 200
+turn SELECT 7
+wait 100
+tap REC
+wait 300
+said PLAY OVER OFF
+tap EDIT
+wait 200
+evdim 5 0
+key w0 down
+wait 100
+spin K1 1
+wait 50
+sqev 1 2 FING_1
+spin K1 -1
+wait 50
+sqev 1 1 NOTE
+key w0 up
+wait 1700
+tap HOME
+wait 200
+echo == PLAY OVER OFF, running: a key sets the base, FING 3 with no fingers silent (as before)
+sqplclr
+press PLAY
+release PLAY
+wait 2100
+sqpl 0 1 60
+sqpl 0 5 -
+sqpl 0 9 60
+sqpl 0 13 60
+key w2 down
+wait 1000
+sqlast 0 57
+sqkeysis 0 57
+ownis 0 - -
+key w2 up
+wait 1000
+echo == PLAY OVER ON while it runs: the base kept (KEY LATCH: A3 latched), the fingers' steps as NOTE
+tap SEQ
+wait 300
+tap EDIT
+wait 200
+turn SELECT 7
+wait 100
+tap REC
+wait 300
+said PLAY OVER ON
+tap EDIT
+wait 200
+tap HOME
+wait 200
+latis 0 57
+sqplclr
+wait 2100
+sqpl 0 1 57
+sqpl 0 5 59
+sqpl 0 9 57
+sqpl 0 13 57
+echo == a key plays the part over it: the base stays, no input, its own note
+key w6 down
+wait 100
+gcnt 64 1
+ownis 0 64 64
+sqkeysis 0 -
+wait 1000
+gcnt 64 1
+sqlast 0 57
+latis 0 57
+key w6 up
+wait 100
+ownis 0 - -
+sqlast 0 57
+latis 0 57
+echo == a chord over it, let go: nothing latched, nothing left
+key w0 down
+key w4 down
+key w7 down
+wait 100
+ownis 0 53,60,65 53,60,65
+wait 900
+key w0 up
+key w4 up
+key w7 up
+wait 1100
+ownis 0 - -
+latis 0 57
+sqlast 0 57
+echo == the same pitch: a solo A3 held while the steps strike A3 stays sounding, one voice
+key w2 down
+wait 20
+gcnt 57 1
+wait 150
+gcnt 57 1
+wait 150
+gcnt 57 1
+wait 150
+gcnt 57 1
+wait 150
+gcnt 57 1
+gcnt 57 1
+wait 150
+gcnt 57 1
+wait 150
+gcnt 57 1
+wait 150
+gcnt 57 1
+wait 150
+gcnt 57 1
+wait 150
+gcnt 57 1
+gcnt 57 1
+key w2 up
+wait 600
+echo == a step held long (step 1, 15 steps) and a solo on its pitch struck and let go: the step sounds on to its end
+echo (a stop and a start: the latch cleared, the BASE NOTE C4)
+sqset 0 5 -
+sqset 0 9 -
+sqset 0 13 -
+sqlset 0 1 16
+press PLAY
+release PLAY
+wait 300
+press PLAY
+release PLAY
+wait 300
+sqon 0 60
+key w4 down
+wait 200
+gcnt 60 1
+key w4 up
+wait 200
+sqon 0 60
+gatedis 0 60
+ownis 0 - -
+wait 1200
+gatedis 0 -
+sqlset 0 1 2
+echo == HOLD (REC on HOME) keeps a solo note as it keeps a played one; HOLD off ends it
+tap REC
+wait 200
+holdis 1
+key w6 down
+wait 100
+key w6 up
+wait 600
+gcnt 64 1
+ownis 0 64 64
+sqlast 0 60
+tap REC
+wait 200
+holdis 0
+wait 100
+ownis 0 - -
+wait 700
+echo == STOP with a solo held: it sounds on until let go, then nothing hangs
+key w6 down
+wait 300
+press PLAY
+release PLAY
+wait 300
+qrun 0 0
+gatedis 0 64
+ownis 0 64 64
+key w6 up
+wait 300
+bal stop
+echo == stopped: the keys play the patch as ever (no solo); PLAY starts from the BASE NOTE
+key w6 down
+wait 100
+gatedis 0 64
+ownis 0 - -
+key w6 up
+wait 300
+press PLAY
+release PLAY
+wait 600
+sqlast 0 60
+latis 0 0
+echo == PANIC (OCT- + OCT+ held) with a solo held: all stopped, nothing left
+key w6 down
+wait 300
+ownis 0 64 64
+press OCT-
+press OCT+
+wait 500
+release OCT-
+release OCT+
+wait 300
+said ALL STOPPED
+ownis 0 -
+key w6 up
+wait 300
+bal panic
+echo == a patch change (PRESET) with a solo held: the new patch, nothing left once let go
+ubput C001 Alpha 10
+press PLAY
+release PLAY
+wait 300
+key w6 down
+wait 300
+gcnt 64 1
+turn PRESET 1
+wait 100
+turn PRESET 1
+wait 300
+patchis A001 0 1
+key w6 up
+wait 300
+ownis 0 - -
+press PLAY
+release PLAY
+wait 300
+bal patch
+echo == the patch's arpeggiator on, PATCH ARP ON (the steps its keys): a solo note is a plain note, not its key
+arpset 1
+sqlset 0 1 16
+press PLAY
+release PLAY
+wait 300
+arpis 1
+arpkeys 60
+key w6 down
+wait 200
+arpkeys 60
+gcnt 64 1
+ownis 0 64 64
+key w6 up
+wait 200
+gcnt 64 0
+arpkeys 60
+press PLAY
+release PLAY
+wait 300
+bal arp
+arpset 0
+sqlset 0 1 2
+wait 200
+echo == saved with the pattern, rebooted: still ON
+tap SEQ
+wait 300
+tap SAVE
+wait 300
+tap REC
+wait 300
+said SAVED
+tap HOME
+wait 300
+edzero
+reboot
+wait 1500
+povis 0 1
+echo == an older pattern (its pad without bit 3) loads OFF
+sqpadst 5 3
+tap SEQ
+wait 300
+turn K3 4
+wait 1500
+povis 0 0
+padxis 0 3

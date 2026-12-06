@@ -1,0 +1,122 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.29: an empty user slot is an INIT patch where patches are chosen and loaded (app.c patch_pick): PRESET's order
+# and its list have every slot of the bank ("A002 INIT", the empty slot's look), loading one loads the init patch's
+# bytes on that slot (nothing written: the slot stays empty; SAVE stores there as usual); OCT- / OCT+ reach every bank,
+# an empty one too (its slot of the same number; a bank with patches: that slot if filled, else its first filled); MIDI Program Change to an empty slot or an empty bank loads INIT
+# there. Stored as empty still: SAVE's list, the favorites. (Host tags: "C001" is the first user bank's slot 1, shown
+# "A001"; "D001" shown "B001", .. "H001" shown "F001")
+wait 1500
+pw46
+# (1.19.47: the power-on patch is favorite 1 or A001; pw46 numbers the patches up as before, INIT, as this script expects)
+listen
+ubput C001 Alpha 10
+ubput C003 Charlie 30
+ubput E005 Echo 50
+echo == PRESET: INIT, A001, A002 (empty: INIT), A003; the list has all 128 slots
+turn PRESET 1
+wait 200
+patchis INIT 0 1
+plis 0 0 129
+liis 3 A001_Alpha
+liis 4 A002_INIT
+liis 5 A003_Charlie
+turn PRESET 1 300
+patchis A001 0 1
+turn PRESET 1 300
+patchis A002 0 1
+byteis 40 127
+byteis 240 73
+storedis 1
+editedis 0
+ubis 1 0
+turn PRESET 1 300
+patchis A003 0 1
+byteis 40 30
+turn PRESET -1 300
+patchis A002 0 1
+shot empty_list.png
+echo == OCT+ / OCT-: every bank, the empty ones on the same slot number, a filled one's slot of that number or its first
+tap OCT+
+wait 200
+patchis B002 0 1
+byteis 40 127
+tap OCT+
+wait 200
+patchis C005 0 1
+byteis 40 50
+tap OCT+
+wait 200
+patchis D005 0 1
+tap OCT+
+wait 200
+patchis E005 0 1
+tap OCT+
+wait 200
+patchis F005 0 1
+tap OCT+
+wait 200
+patchis F005 0 1
+tap OCT-
+wait 200
+patchis E005 0 1
+tap OCT-
+wait 200
+tap OCT-
+wait 200
+tap OCT-
+wait 200
+patchis B005 0 1
+tap OCT-
+wait 200
+patchis A001 0 1
+tap OCT-
+wait 200
+patchis INIT 0 1
+wait 3500
+echo == SAVE on an empty slot loaded: its list on that slot (still shown empty), REC REC stores there
+turn PRESET 1
+wait 200
+turn PRESET 2 300
+patchis A002 0 1
+wait 3500
+pedit 42 33
+tap SAVE
+wait 300
+svis 1
+liis 1 A002
+tap REC
+wait 300
+tap REC
+wait 500
+ubis 1 1
+patchis A002 0 0
+byteis 42 33
+echo == MIDI Program Change: an empty slot loads INIT there; Bank Select to an empty bank (3: D) too
+pcclr
+midi C0 06
+wait 100
+ppis C007 INIT
+byteis 40 127
+ubis 6 0
+midi B0 20 03
+midi C0 07
+wait 100
+ppis F008 INIT
+byteis 40 127
+midi B0 20 02
+midi C0 04
+wait 100
+ppis E005 INIT
+byteis 40 50
+echo == the favorites and SAVE's list keep the slots as stored
+fvis -
+tap SAVE
+wait 300
+spin SELECT -600
+wait 100
+svis 0
+liis 2 A003_Charlie
+tap HOME
+wait 300

@@ -1,0 +1,132 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.37: SEL page 1's VELOCITY a block, FILT VELO (tab FVEL), after FILTER 1, FILTER 2, FLT MODES (ui.c U_ROW's
+# FILT VELO past the menus' runs, SEL1_BLK, menu_nb / menu_blk); SEL 1's EDIT list keeps ENV POLARITY, CUTOFF LINK,
+# KEY BASE (1.19.42: SATURATION gone, MIX 2's SATUR on SEL page 2; until 1.19.41 the first of four lines). K1 Vel>FEnv 1 (B 54, byte 182), K2 Vel>FEnv 2 (183), K3 Vel>Reso 1 (184), K4 Vel>Reso 2
+# (185); the edited mark and undo as every knob; the USER knobs' list holds them as before; HOME's slots may hold
+# FILT VELO (its index 26, after SLOPES). Host: rowis, lbis, tbis, viewis, gcis, lsnis, liis, byteis, editedis,
+# undois, ukis, qais
+wait 1500
+listen
+echo == SEL 1: FILTER 1, FILTER 2, FLT MODES, FILT VELO (labels, tabs), then the EDIT list
+tap SEL
+wait 300
+spin SELECT -9
+wait 200
+rowis FILTER_1
+tbis *FLT1,FLT2,FLTM,FVEL,EDIT
+spin SELECT 3
+wait 200
+rowis FILT_VELO
+lbis ENV_1,ENV_2,RES_1,RES_2
+tbis FLT1,FLT2,FLTM,*FVEL,EDIT
+knobis 1 ENV_1
+knobis 2 ENV_2
+knobis 3 RESO_1
+knobis 4 RESO_2
+echo == past it the EDIT list, without VELOCITY
+spin SELECT 1
+wait 200
+viewis 3
+lsnis 3
+liis 0 ENV_POLARITY
+liis 1 CUTOFF_LINK
+liis 2 KEY_BASE
+spin SELECT 9
+wait 200
+gcis 2 KEY_BASE
+spin SELECT -3
+wait 200
+viewis 2
+rowis FILT_VELO
+echo == the knobs: K1 byte 182, K2 183, K3 184, K4 185
+editedis 0
+byteis 182 64
+byteis 183 64
+byteis 184 64
+byteis 185 64
+turn K1 3
+wait 300
+byteis 182 75
+editedis 1
+wait 1600
+turn K2 -2
+wait 300
+byteis 183 58
+wait 1600
+turn K3 1
+wait 300
+byteis 184 65
+wait 1600
+turn K4 -1
+wait 300
+byteis 185 63
+byteis 182 75
+byteis 183 58
+byteis 184 65
+echo == UNDO: the last step (K4) back alone
+press OCT-
+wait 600
+tap HOME
+wait 300
+release OCT-
+wait 300
+said UNDO
+byteis 185 64
+byteis 184 65
+echo == SEL 1 again: on FILT VELO (the menu's place kept)
+tap HOME
+wait 300
+tap SEL
+wait 300
+rowis FILT_VELO
+echo == the USER knobs' list holds them (by name)
+tap HOME
+wait 300
+spin SELECT 5
+wait 200
+spin SELECT 1
+wait 200
+viewis 1
+lsgo EDIT_USER_1
+wait 200
+tap REC
+wait 300
+spin SELECT 2
+wait 200
+tap REC
+wait 300
+lsgo Vel>Reso_1
+wait 200
+tap REC
+wait 300
+ukis 1 3 Vel>Reso_1
+echo == HOME's slot 2 to FILT VELO (FILTER 1, index 7, + 19: index 26, after SLOPES)
+tap HOME
+wait 300
+tap HOME
+wait 300
+spin SELECT 5
+wait 200
+spin SELECT 1
+wait 200
+viewis 1
+liis 2 FILTER_1 2
+spin SELECT 2
+wait 200
+tap REC
+wait 200
+spin SELECT 19
+wait 200
+tap REC
+wait 300
+said Quick list SET
+qais USER_1,FILT_VELO,AMP_ENV,LFO_1,LFO_2 0
+liis 2 FILT_VELO 2
+tap HOME
+wait 300
+spin SELECT 2
+wait 200
+rowis FILT_VELO
+lbis ENV_1,ENV_2,RES_1,RES_2

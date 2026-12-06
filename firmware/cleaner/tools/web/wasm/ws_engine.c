@@ -19,7 +19,7 @@
  *   ws_setup(maxv, uni, unim, uauto, steal, dyn)   GLO > AUDIO's voice settings (app.c mx_defaults: 14 4 6 0 1 1,
  *                             SINGLE's UNI MAX 4 since 1.18C48; the page plays one part)
  *   ws_rvq(full)              REVERB: 0 HALF (as shipped), 1 FULL
- *   ws_osc(clean, flt_sm)     GLO > AUDIO > OSC (0 ORIGINAL, 1 CLEAN) and FILT KNOBS (0 ORIGINAL, 1 SMOOTH)
+ *   ws_osc(clean, flt_sm)     OSC (0 ORIGINAL, 1 CLEAN: ignored without SY_OSC_CLEAN, as built) and FILT KNOBS (0 ORIGINAL, 1 SMOOTH)
  *   ws_opt(o)                 the engine's option flags (synth.h SY_OPT_*; SY_OPT_LATENCY as on the device)
  *   ws_render()               one block (WS_BLOCK frames) into ws_out_l / ws_out_r; returns the voices sounding
  *   ws_out_l(), ws_out_r()    -> the block's float outputs (full scale 1.0, clipped as the device's)
@@ -128,7 +128,11 @@ WS_EXPORT(ws_all_off) void ws_all_off(void) { sy_all_off(&S); sy_all_off(&SB); }
 WS_EXPORT(ws_rvq) void ws_rvq(int full) { hyb_rv_set_full(full); }
 WS_EXPORT(ws_osc) void ws_osc(int clean, int flt_sm)
 {
+#if SY_OSC_CLEAN
     S.osc_clean = SB.osc_clean = clean ? 1.f : 0.f;
+#else
+    (void)clean;                         /* (1.19.28: CLEAN not built in, as in the firmware) */
+#endif
     S.flt_sm = SB.flt_sm = (uint8_t)(flt_sm ? 1 : 0);
 }
 WS_EXPORT(ws_opt) void ws_opt(int o) { S.opt = SB.opt = (uint32_t)o; }

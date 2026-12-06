@@ -1,0 +1,129 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.37: SEL page 2's VOICE group (two rows) is two blocks after FM/SYNC: VOICE (Key Mode 94, Portamento 5,
+# Transpose 93, Smooth Mode B 25; tab VOIC) and BEND (Bend Up B 26, Bend Down B 27; tab BEND) (ui.c U_ROW past the
+# menus' runs, SEL2_BLK). SEL 2's EDIT list keeps OSC 2 MORE, PH/PUNCH, VELOCITY (two rows), UNISON. The USER list as
+# before; HOME's slots may hold them (indices 27, 28). Host: rowis, lbis, tbis, viewis, gcis, lsnis, liis, byteis,
+# knobis, undois, qais
+wait 1500
+listen
+pset 5 10
+pset 93 64
+pset 154 2
+pset 155 2
+wait 200
+echo == SEL 2: FM/SYNC, then VOICE, BEND (labels, tabs), then the EDIT list
+tap SEL
+wait 300
+tap SEL
+wait 300
+spin SELECT -20
+wait 200
+rowis OSC_1
+spin SELECT 5
+wait 200
+rowis FM/SYNC
+spin SELECT 1
+wait 200
+rowis VOICE
+lbis MODE,PORT,TRSP,SMTH
+knobis 1 KEYMODE
+knobis 2 PORTA
+knobis 3 TRANSP
+knobis 4 SMOOTH
+tbis <MIX2,FM,*VOIC,BEND,EDIT
+spin K2 3
+wait 300
+byteis 5 13
+wait 1600
+spin K3 -2
+wait 300
+byteis 93 62
+wait 1600
+spin SELECT 1
+wait 200
+rowis BEND
+lbis B_UP,B_DN,-,-
+knobis 1 BEND_UP
+knobis 2 BEND_DN
+tbis <MIX2,FM,VOIC,*BEND,EDIT
+spin K1 1
+wait 300
+byteis 154 3
+wait 1600
+spin K2 2
+wait 300
+byteis 155 4
+byteis 154 3
+echo == UNDO: the last step (K2, Bend Down) back alone
+press OCT-
+wait 600
+tap HOME
+wait 300
+release OCT-
+wait 300
+said UNDO
+byteis 155 2
+byteis 154 3
+echo == past BEND the EDIT list: OSC 2 MORE, PH/PUNCH, VELOCITY, UNISON (no VOICE)
+spin SELECT 1
+wait 200
+viewis 3
+lsnis 4
+liis 0 OSC_2_MORE
+liis 1 PHASE/PUNCH
+liis 2 VELOCITY
+liis 3 UNISON
+spin SELECT -1
+wait 200
+viewis 2
+rowis BEND
+echo == the USER knobs' list holds them (by name)
+tap HOME
+wait 300
+spin SELECT 5
+wait 200
+spin SELECT 1
+wait 200
+viewis 1
+lsgo EDIT_USER_1
+wait 200
+tap REC
+wait 300
+spin SELECT 2
+wait 200
+tap REC
+wait 300
+lsgo Bend_Down
+wait 200
+tap REC
+wait 300
+ukis 1 3 Bend_Down
+echo == HOME's slot 2 to BEND (FILTER 1, index 7, + 21: index 28, the last block)
+tap HOME
+wait 300
+tap HOME
+wait 300
+spin SELECT 5
+wait 200
+spin SELECT 1
+wait 200
+viewis 1
+liis 2 FILTER_1 2
+spin SELECT 2
+wait 200
+tap REC
+wait 200
+spin SELECT 21
+wait 200
+tap REC
+wait 300
+said Quick list SET
+qais USER_1,BEND,AMP_ENV,LFO_1,LFO_2 0
+tap HOME
+wait 300
+spin SELECT 2
+wait 200
+rowis BEND
+lbis B_UP,B_DN,-,-

@@ -1,0 +1,191 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# (1.19.28) MIDI Program Change received (app.c pc_in, pc_poll; docs/program-change.md). A Program Change on a part's
+# channel loads that part's patch 0-127 of the bank Bank Select chose (CC 0 << 7 | CC 32: 0-5 the banks A .. F), none
+# chosen: the part's own bank; a bank out of range, the patch already loaded: nothing; an empty slot (1.19.29): the init
+# patch on that slot (1.19.28: nothing). B CHANNEL > IN's
+# channel: part B (LAYER, SPLIT, CHANNELS), any other channel part A by A CHANNEL > IN. GLO > MIDI > PROG CHG: RX (the
+# default), OFF (nothing taken, CC 0 / 32 to the engine's fixed map as before). Receive only: nothing is sent out. The
+# sequencers run on. Not while SAVE is up: it waits.
+# (Host tags: "C001" is the first user bank's slot 1, shown "A001" (patchis takes the shown tag); "D001" shown
+# "B001". HOME tapped on HOME with two parts switches the part edited: not used here)
+wait 1500
+pw46
+# (1.19.47: the power-on patch is favorite 1 or A001; pw46 numbers the patches up as before, INIT, as this script expects)
+ubput C001 Alpha 10
+ubput C005 Echo 50
+ubput D003 Delta 70
+ubput E002 Fox 90
+patchis INIT 0 0
+ppis INIT INIT
+pcmodeis 1
+pcclr
+echo == RX (as shipped): channel 1, program 4: part A's own bank, slot 5
+midi C0 04
+wait 100
+ppis C005 INIT
+echo == an empty slot: the init patch on that slot (1.19.28: nothing)
+midi C0 02
+wait 100
+ppis C003 INIT
+byteis 40 127
+byteis 240 73
+echo == Bank Select 0 / 1: the second bank, slot 3
+midi B0 00 00
+midi B0 20 01
+midi C0 02
+wait 100
+ppis D003 INIT
+echo == a bank out of range (7): nothing
+midi B0 20 07
+midi C0 00
+wait 100
+ppis D003 INIT
+echo == the third bank by CC 32 alone (CC 0 kept 0)
+midi B0 20 02
+midi C0 01
+wait 100
+ppis E002 INIT
+echo == the same patch again: nothing (no reload)
+midi C0 01
+wait 100
+ppis E002 INIT
+echo == two Program Changes in quick succession (2 ms apart, then a Bank Select for the next one): the last one, its
+echo == bank as it was when it came
+midi B0 20 00
+midi C0 00
+midi C0 04
+midi B0 20 01
+wait 100
+ppis C005 INIT
+echo == back to bank 0; SINGLE: channel 2 is part A's too (A IN OMNI), B none
+midi B0 20 00
+chb 2
+midi C1 00
+wait 100
+ppis C001 INIT
+echo == LAYER, B CHANNEL 2: channel 2 part B alone, channel 1 part A
+mxmode 1
+wait 100
+midi C1 04
+wait 100
+ppis C001 C005
+midi C0 04
+wait 100
+ppis C005 C005
+echo == part B's own Bank Select (channel 2)
+midi B1 20 01
+midi C1 02
+wait 100
+ppis C005 D003
+echo == CHANNELS: the same by channel; A and B 2 ms apart: one patch request at a time, both taken
+mxmode 3
+wait 100
+midi C1 02
+wait 100
+ppis C005 D003
+midi B1 20 00
+midi C1 00
+midi C0 00
+wait 100
+ppis C001 C001
+midi C0 04
+midi C1 04
+wait 100
+ppis C005 C005
+midi C0 00
+wait 100
+ppis C001 C005
+echo == part B edited: its channel loads it through PRESET's path, A by the launcher's
+partedit 1
+wait 100
+midi C1 00
+midi C0 04
+wait 200
+ppis C005 C001
+midi C1 04
+midi C0 00
+wait 200
+ppis C001 C005
+partedit 0
+wait 100
+echo == nothing went out (receive only; thru is off)
+pcout 0
+echo == PROG CHG OFF: Program Change ignored, CC 0 / 32 to the engine's fixed map (patch bytes 0 / 32) as before
+pcmode 0
+pcmodeis 0
+midi C0 04
+midi C1 00
+wait 100
+ppis C001 C005
+midi B0 00 05
+midi B0 20 07
+wait 100
+ebyteis 0 5
+ebyteis 32 7
+echo == RX again: CC 0 / 32 are Bank Select, the engine's bytes stay the panel's (ppis: none differing)
+pcmode 1
+pcmodeis 1
+midi B0 00 00
+midi B0 20 00
+midi C0 04
+wait 100
+ppis C005 C005
+midi B0 00 09
+midi B0 20 03
+wait 100
+ppis C005 C005
+midi B0 00 00
+midi B0 20 00
+echo == the sequencers run on through a Program Change
+mxmode 0
+wait 100
+tap SEQ
+wait 300
+tap PLAY
+wait 300
+qrun 0 1
+midi C0 00
+wait 200
+ppis C001 C005
+qrun 0 1
+midi C0 04
+wait 3
+midi C0 00
+wait 200
+ppis C001 C005
+qrun 0 1
+tap PLAY
+wait 300
+echo == SAVE up: the change waits until it is left
+tap HOME
+wait 200
+tap SAVE
+wait 300
+midi C0 04
+wait 200
+ppis C001 C005
+tap HOME
+wait 300
+tap HOME
+wait 300
+ppis C005 C005
+echo == stored settings: PROG CHG OFF in ck_fl's bit 2 beside CLK LOCK's bit 0, kept over a reboot; a prototype's
+echo == RX+TX (bit 3) loads as RX; 0 there (a 1.19.27 object, or one 1.19.27 saved: it clears the bits at load) is RX
+setsave C005 C005
+setpoke ck_fl 5
+reboot
+wait 1500
+pcmodeis 0
+clklis OFF
+setpoke ck_fl 9
+reboot
+wait 1500
+pcmodeis 1
+clklis OFF
+setpoke ck_fl 0
+reboot
+wait 1500
+pcmodeis 1
+clklis ON

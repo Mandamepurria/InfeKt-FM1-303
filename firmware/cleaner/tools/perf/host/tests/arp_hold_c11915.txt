@@ -1,0 +1,114 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.15: ARP HOLD, the ARP page's GROOVE knob HOLD (patch byte 132, B_ARP_HOLD; synth.c ped_release, ARP_HOLD_ON).
+# ASSUMPTION (not measured): the keys let go stay in the arpeggio while the arpeggiator and the byte are on; a key
+# after all were let go starts a new set; a key while another is down is added; the byte off, the arpeggiator off and
+# PANIC end the latched keys, nothing left sounding (bal: no note out without its note-off, nothing gated, the
+# arpeggiator off). With the panel's HOLD (REC) on as well: REC HOLD keeps the keys down, its OFF lets them go and the
+# patch's HOLD then keeps the arpeggio, as if they were let go by hand; nothing hangs. The byte off: as 1.19.14.
+wait 1500
+listen
+echo == the byte off (as 1.19.14): the arpeggio ends at the release
+arpset 1
+wait 200
+key w0 down 100
+key w2 down 100
+wait 500
+arpis 1
+key w0 up
+key w2 up
+wait 1500
+arpis 0
+bal byte_off
+echo == HOLD on: the keys let go, the arpeggio plays on
+pset 132 1
+wait 200
+key w0 down 100
+key w2 down 100
+wait 500
+key w0 up
+key w2 up
+wait 1500
+arpis 1
+arpkeys 53,57
+echo (a key after all were let go: a new set)
+key w4 down 100
+wait 300
+arpkeys 60
+echo (a key while another is down: added)
+key w7 down 100
+wait 300
+arpkeys 60,65
+key w4 up
+key w7 up
+wait 1000
+arpis 1
+arpkeys 60,65
+echo == HOLD off: the latched keys go
+pset 132 0
+wait 1500
+arpis 0
+gated -1
+bal hold_off
+echo == HOLD on, the arpeggiator off: the latched keys go
+pset 132 1
+wait 200
+key w0 down 100
+wait 300
+key w0 up
+wait 1000
+arpis 1
+arpset 0
+wait 1500
+gated -1
+bal arp_off
+arpset 1
+wait 200
+echo == HOLD on, PANIC: nothing sounds
+key w2 down 100
+wait 300
+key w2 up
+wait 1000
+arpis 1
+press OCT-
+press OCT+
+wait 500
+release OCT-
+release OCT+
+wait 300
+said PANIC
+wait 1500
+arpis 0
+gated -1
+bal panic
+echo == the panel's HOLD (REC) and the patch's HOLD
+tap ARP
+wait 200
+tap REC
+wait 300
+said Hold ON
+key w0 down 100
+key w2 down 100
+wait 300
+key w0 up
+key w2 up
+wait 1000
+arpkeys 53,57
+tap REC
+wait 300
+said Hold OFF
+wait 1000
+echo (REC HOLD off: the keys let go, the patch's HOLD keeps the arpeggio)
+arpis 1
+arpkeys 53,57
+key w4 down 100
+wait 300
+key w4 up
+wait 1000
+arpkeys 60
+pset 132 0
+wait 1500
+arpis 0
+gated -1
+bal rec_hold

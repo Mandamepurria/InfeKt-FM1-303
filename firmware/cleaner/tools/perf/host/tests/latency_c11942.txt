@@ -1,0 +1,120 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.42: GLO > AUDIO > LATENCY one block deeper each (the owner's choice): LOW a block ahead (14 voices), MED two
+# (16 voices: 1.19.41's HIGH, the factory default), HIGH three (16 voices); the render in the audio interrupt (1.19.41's
+# LOW, 12 voices) gone. The code is the blocks ahead (plat_audio_fifo: the host remembers the last request, "lateis");
+# the list's values and HOME's tile name the voices (under MAX VOICES: 14 as shipped, so MED 14 and HIGH 14 there). Changed in the list, saved with GLO's settings (1.19.70: at once), kept
+# over a reboot. An object saved before 1.19.42 (no LAT_V2 in sq_pad) is taken by its depth: HIGH (code 3, two blocks)
+# as MED, MED (2, one block) as LOW, LOW (1, the render in the interrupt) and the first releases' 0 as LOW; in RAM only
+# (SAVE not lit), stored with the next write of the settings. An object of 1.19.42 keeps its code; the sequencers'
+# PATTERN NONE bits beside LAT_V2 untouched (lateis: "sq_pad" in RAM, LAT_V2 always there after a load)
+wait 1500
+echo == as shipped: MED, two blocks ahead, 16 voices (no settings object yet)
+lateis 2 2 16
+tap GLO
+wait 200
+glopos AUDIO
+tap REC
+wait 200
+glopos LATENCY
+wait 100
+glolcdis AUDIO MED_14
+glofit
+echo == the list: LOW, a block ahead, 14 voices; taken at once
+tap REC
+wait 100
+turn SELECT -1
+wait 100
+tap REC
+wait 200
+glolcdis AUDIO LOW_14
+lateis 1 1 14
+echo == HIGH: three blocks ahead, 16 voices (MAX VOICES 14 shown)
+tap REC
+wait 100
+turn SELECT 2
+wait 100
+tap REC
+wait 200
+glolcdis AUDIO HIGH_14
+lateis 3 3 16
+echo == MAX VOICES 16: the list names LATENCY's own caps
+mxset maxv 16
+glolcdis AUDIO HIGH_16
+tap REC
+wait 100
+turn SELECT -1
+wait 100
+glolcdis LATENCY MED_16
+turn SELECT -1
+wait 100
+glolcdis LATENCY LOW_14
+turn SELECT 2
+wait 100
+tap REC
+wait 200
+glolcdis AUDIO HIGH_16
+mxset maxv 14
+glofit
+echo == 1.19.70: each REC in GLO writes at once (LOW, HIGH, HIGH again with the host's MAX VOICES 16 in RAM)
+expect store_writes 3
+echo == saved by SAVE with GLO's settings (LAT_V2 with it; nothing more to write), kept over a reboot
+tap SAVE
+wait 500
+expect store_writes 3
+tap HOME
+wait 100
+tap HOME
+wait 300
+lateis 3 3 16 3
+reboot
+wait 1500
+lateis 3 3 16 3
+btnis SAVE 0
+echo == an older object (no LAT_V2) by its depth: HIGH (two blocks) as MED, in RAM only
+setpoke sq_pad 0
+setpoke lat 3
+reboot
+wait 1500
+lateis 2 2 16 -3
+btnis SAVE 0
+echo == MED (a block) as LOW
+setpoke lat 2
+reboot
+wait 1500
+lateis 1 1 14 -2
+echo == LOW (the render in the audio interrupt) as LOW
+setpoke lat 1
+reboot
+wait 1500
+lateis 1 1 14 -1
+btnis SAVE 0
+echo == the first releases' 0 as LOW
+setpoke lat 0
+reboot
+wait 1500
+lateis 1 1 14 -0
+echo == the next write of the settings stores the code by its depth with LAT_V2 (old HIGH: MED)
+setpoke lat 3
+reboot
+wait 1500
+lateis 2 2 16 -3
+setsave INIT INIT
+lateis 2 2 16 2
+reboot
+wait 1500
+lateis 2 2 16 2
+echo == an object of 1.19.42 keeps its code, PATTERN NONE's bits beside LAT_V2 kept
+setpoke lat 1
+setpoke sq_pad 6
+reboot
+wait 1500
+lateis 1 1 14 1
+echo == an older object of 1.19.7 (no USER blocks) with HIGH: MED
+setpoke sq_pad 0
+setpoke lat 3
+settrunc 348
+reboot
+wait 1500
+lateis 2 2 16 -3

@@ -1,0 +1,173 @@
+# requires: nofactory multi
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.39: EDIT > PLAY OVER with two parts (play_over_c11939.txt: SINGLE, SEQ A). Each arp sequencer its own (its
+# pattern's bit): SEQ A ON and SEQ B OFF in LAYER, a key plays part A over SEQ A and is SEQ B's input; both ON, it
+# plays both parts; MIDI in the same (sq_midi_in); CHANNELS, the part edited switched with a solo held: its note ends
+# (part_edit), nothing hangs; SINGLE, SEQ B (MIDI out alone) ON: part B gets nothing, part A plays the keys
+wait 1500
+listen
+tpis 120
+mxmode 1
+setb 2
+padxis 0 1
+padxis 1 1
+echo == LAYER: SEQ A PLAY OVER ON (its page's EDIT), SEQ B OFF
+tap SEQ
+wait 300
+pageis 10 0 0
+tap EDIT
+wait 200
+turn SELECT 7
+wait 100
+tap REC
+wait 300
+said PLAY OVER ON
+tap EDIT
+wait 200
+povis 0 1
+povis 1 0
+tap HOME
+wait 200
+press PLAY
+release PLAY
+wait 300
+qrun 0 1
+qrun 1 1
+echo == a key: part A's solo, SEQ B's input (its base A3), SEQ A's base C4
+key w2 down
+wait 100
+ownis 0 57 57
+ownis 1 - -
+gcnt 57 1 - 0
+sqkeysis 0 -
+sqkeysis 1 57
+wait 1000
+sqlast 0 60
+sqlast 1 57
+key w2 up
+wait 100
+ownis 0 - -
+gcnt 57 0 - 0
+wait 1000
+echo == SEQ B PLAY OVER ON too (its own page): a key plays both parts, neither sequence's input
+tap SEQ
+wait 300
+tap SEQ
+wait 300
+pageis 10 0 1
+tap EDIT
+wait 200
+turn SELECT 7
+wait 100
+selcdis SEQ_EDIT PLAY_OVER_OFF
+tap REC
+wait 300
+said PLAY OVER ON
+tap EDIT
+wait 200
+povis 1 1
+tap HOME
+wait 200
+key w6 down
+wait 100
+ownis 0 64 64
+ownis 1 64 64
+gcnt 64 1 - 0
+gcnt 64 1 - 1
+sqkeysis 0 -
+sqkeysis 1 -
+wait 1000
+key w6 up
+wait 100
+ownis 0 - -
+ownis 1 - -
+gcnt 64 0 - 0
+gcnt 64 0 - 1
+echo == MIDI in (LAYER: both parts): a solo on each, then off
+midi 90 40 64
+wait 100
+ownis 0 64 -
+ownis 1 64 -
+gcnt 64 1 - 0
+gcnt 64 1 - 1
+wait 600
+midi 80 40 00
+wait 100
+ownis 0 - -
+ownis 1 - -
+gcnt 64 0 - 0
+gcnt 64 0 - 1
+echo (SEQ B's latch kept from before its PLAY OVER: A3)
+latis 0 0
+latis 1 57
+echo == SEQ B OFF again: a MIDI note is SEQ B's input (and its latch), part A's solo
+tap SEQ
+wait 300
+pageis 10 0 1
+tap EDIT
+wait 200
+turn SELECT 7
+wait 100
+tap REC
+wait 300
+said PLAY OVER OFF
+tap EDIT
+wait 200
+tap HOME
+wait 200
+midi 90 45 64
+wait 1100
+ownis 0 69 -
+ownis 1 - -
+sqlast 1 69
+sqlast 0 60
+midi 80 45 00
+wait 1100
+latis 1 69
+latis 0 0
+ownis 0 - -
+press PLAY
+release PLAY
+wait 300
+bal layer
+echo == CHANNELS: a solo on part A, then part B edited: its note ends there, nothing hangs
+mxmode 3
+partedit 0
+wait 200
+press PLAY
+release PLAY
+wait 300
+key w6 down
+wait 200
+ownis 0 64 64
+gcnt 64 1 - 0
+partedit 1
+wait 200
+gcnt 64 0 - 0
+ownis 0 - -
+key w6 up
+wait 200
+ownis 1 - -
+partedit 0
+wait 200
+press PLAY
+release PLAY
+wait 300
+bal channels
+echo == SINGLE: SEQ B MIDI out alone; ON there, part A plays the keys over SEQ A, part B nothing
+mxmode 0
+press PLAY
+release PLAY
+wait 300
+key w6 down
+wait 200
+ownis 0 64 64
+ownis 1 - -
+gcnt 64 1 - 0
+key w6 up
+wait 200
+press PLAY
+release PLAY
+wait 300
+bal single

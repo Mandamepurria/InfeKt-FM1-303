@@ -8,7 +8,10 @@
 # favorites are global, written to the store at once (after a move: a second later), kept over a reboot; a slot
 # emptied by the organizer drops its favorite as the list opens, a slot written over keeps it with its new name.
 # (Host tags: "C001" is the first user bank's slot 1, shown "A001"; "D001" shown "B001")
+# 1.19.29: the empty slots are INIT patches in the list ("A003 INIT"): the bank's places are INIT and its 128 slots
 wait 1500
+pw46
+# (1.19.47: the power-on patch is favorite 1 or A001; pw46 numbers the patches up as before, INIT, as this script expects)
 listen
 ubput C001 Alpha 10
 ubput C002 Bravo 20
@@ -97,7 +100,8 @@ liis 4 RANDOMIZE
 liis 5 INIT
 liis 6 A001_Alpha . *
 liis 7 A002_Bravo . *
-liis 8 A005_Charlie . -
+liis 8 A003_INIT . -
+liis 10 A005_Charlie . -
 shot fav_list.png
 turn PRESET 1
 wait 200
@@ -119,7 +123,7 @@ echo == OCT+ from the favorites: bank A; OCT- from A: INIT; from INIT: favorite 
 tap OCT+
 wait 200
 fvst -
-plis 1 0 4
+plis 1 0 129
 patchis A001 0 1
 tap OCT+
 wait 200

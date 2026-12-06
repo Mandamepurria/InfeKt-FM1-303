@@ -1,0 +1,219 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.12: PLAY acts on the release (app.c input's PLAY block, pm_rel; ln_pre). The press only notes what to do; the
+# release of a short press does it: 1 the transport started or stopped (seq_play), 2 the launcher's PLAY (ln_play), 3 a
+# sequencer page's PLAY from a stop with the launcher (ln_seq_play). A press that becomes the 0.5 s hold only toggles
+# PLAY mode (1.19.7 .. 1.19.11: the press started a stopped transport at once and the hold took that start back).
+# RECORD's count the same: REC, then PLAY: the count starts on the release. SHIFT (OCT-) pressed while PLAY is down
+# takes the press back. Unchanged: SHIFT + PLAY (PLAY mode's editor, a hint off it), SHIFT + SEQ (all stop), MIDI START /
+# STOP (at once). Host commands rtoclr / rtois (hostcmd.c: the transport's calls, S start, P stop, M MIDI START,
+# L ln_play, Q ln_seq_play)
+wait 1500
+listen
+echo == stopped, PLAY pressed: nothing yet; released: the start
+rtoclr
+press PLAY
+wait 200
+rtois -
+qrun 0 0
+release PLAY
+wait 200
+rtois S
+qrun 0 1
+qrun 2 1
+echo == running, a tap: the stop on its release
+rtoclr
+press PLAY
+wait 100
+rtois -
+qrun 0 1
+release PLAY
+wait 200
+rtois P
+qrun 0 0
+echo == stopped, PLAY held 0.6 s: PLAY mode on, no start (not even a start taken back), nothing at the release
+rtoclr
+press PLAY
+wait 600
+said Play mode ON
+viewis 6
+rtois -
+qrun 0 0
+release PLAY
+wait 300
+rtois -
+qrun 0 0
+echo (PLAY mode: a tap starts on the release, a hold leaves the transport running and turns PLAY mode off)
+tap PLAY
+wait 200
+rtois S
+qrun 0 1
+rtoclr
+press PLAY
+wait 600
+said Play mode OFF
+viewis 0
+release PLAY
+wait 300
+rtois -
+qrun 0 1
+echo (running, held: PLAY mode on, still running)
+press PLAY
+wait 600
+release PLAY
+wait 300
+said Play mode ON
+rtois -
+qrun 0 1
+tap PLAY
+wait 200
+rtois P
+qrun 0 0
+echo == SHIFT pressed while PLAY is down: the press taken back
+rtoclr
+press PLAY
+wait 100
+press OCT-
+wait 100
+release PLAY
+wait 100
+release OCT-
+wait 300
+rtois -
+qrun 0 0
+viewis 6
+echo (a press SHIFT took back does not become the hold either)
+press PLAY
+wait 100
+press OCT-
+wait 600
+release PLAY
+wait 100
+release OCT-
+wait 300
+rtois -
+viewis 6
+unsaid Play mode
+echo == SHIFT + PLAY unchanged: PLAY mode's editor, and back; no transport
+press OCT-
+wait 600
+tap PLAY
+release OCT-
+wait 300
+viewis 7
+press OCT-
+wait 600
+tap PLAY
+release OCT-
+wait 300
+viewis 6
+rtois -
+echo (PLAY mode off again)
+press PLAY
+wait 600
+release PLAY
+wait 300
+said Play mode OFF
+viewis 0
+rtois -
+echo == SHIFT + PLAY off PLAY mode: the hint, nothing else
+press OCT-
+wait 600
+tap PLAY
+release OCT-
+wait 300
+said HOLD PLAY
+rtois -
+qrun 0 0
+echo == RECORD's count: REC on the arp page, PLAY pressed: no count yet; released: the count (the page's PLAY from a stop:
+echo    the launcher's row with the sequencers, ln_seq_play, 1.18C21)
+tap SEQ
+wait 300
+viewis 10
+tap REC
+wait 300
+said Record ON
+rtoclr
+press PLAY
+wait 200
+qrun 0 0
+rtois -
+release PLAY
+wait 100
+rtois QLS
+qrun 0 1
+tap PLAY
+wait 200
+qrun 0 0
+rtois QLSP
+tap REC
+wait 300
+echo == SHIFT + SEQ unchanged: all stop at once
+tap PLAY
+wait 300
+qrun 0 1
+rtoclr
+press OCT-
+wait 600
+tap SEQ
+release OCT-
+wait 300
+said Seq STOP
+qrun 0 0
+qrun 2 0
+echo == MIDI START / STOP unchanged: at once (CLOCK EXTERNAL)
+rtoclr
+midi FA
+wait 100
+rtois M
+qrun 0 1
+midi FC
+wait 100
+rtois MP
+qrun 0 0
+echo == the launcher's page: PLAY on its release, a hold PLAY mode alone
+mxmode 1
+lnopen
+viewis 13
+rtoclr
+press PLAY
+wait 200
+rtois -
+release PLAY
+wait 200
+rtois LS
+rtoclr
+tap PLAY
+wait 200
+rtois LP
+rtoclr
+press PLAY
+wait 600
+said Play mode ON
+release PLAY
+wait 300
+rtois -
+press PLAY
+wait 600
+said Play mode OFF
+release PLAY
+wait 300
+rtois -
+echo == a sequencer's page from a stop with the launcher: its PLAY (ln_seq_play) on the release
+qrun 0 0
+tap SEQ
+wait 300
+viewis 10
+rtoclr
+press PLAY
+wait 200
+rtois -
+qrun 0 0
+release PLAY
+wait 200
+rtois QLS
+qrun 0 1
+tap PLAY
+wait 200
+qrun 0 0

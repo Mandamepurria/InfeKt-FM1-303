@@ -1,0 +1,177 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.47 (the owner's decision): the patch at power-on (app.c pw_pick), whatever was loaded or saved before: part A
+# favorite 1 if a favorite is set, else A001; part B favorite 2 if there is one, else part A's patch. A favorite whose
+# slot is empty is passed over (part A: the next favorite, then A001; part B: part A's); an empty A001 loads the init
+# patch under its number; a damaged favorites record: none. The stored patches (settings_t patch, patch8, mx_patch)
+# are kept as stored by SAVE and no longer used (pwstis). The octave, MULTI mode and part B's setup stay as stored.
+# (Host tags: "C001" is the first user bank's slot 1, shown "A001")
+wait 1500
+listen
+echo == fresh: no favorite, A001 empty: both parts A001 (the init patch's bytes)
+patchis A001 0 0
+pw46
+patchis INIT 0 0
+ubput C001 Alpha 10
+ubput C002 Bravo 20
+ubput C003 Charlie 30
+ubput C005 Echo 50
+echo == no favorite, the stored patches C003 / C002 (as 1.19.46's SAVE wrote them), MULTI LAYER: A001 / A001
+mxgv mode 1
+wait 300
+setsave C003 C002
+pwstis C003 C002
+edzero
+reboot
+wait 1500
+patchis A001 0 0
+byteis 40 10
+partedit 1
+wait 200
+patchis A001 0 0
+byteis 40 10
+partedit 0
+wait 200
+pwstis C003 C002
+echo == a patch loaded and saved by SAVE (A005 into A008), the octave up: the store's patch fields as they were; after a reboot A001 again, the octave as saved
+turn PRESET 1
+wait 400
+turn PRESET 1
+wait 400
+turn PRESET 1
+wait 400
+turn PRESET 1
+wait 400
+turn PRESET 1
+wait 400
+patchis A005 0 1
+wait 3200
+tap OCT+
+wait 300
+patchis A005 1 0
+wrmark
+tap SAVE
+wait 300
+spin SELECT 3
+wait 200
+tap REC
+wait 300
+tap REC
+wait 500
+said Saved A008
+echo (two writes: the slot, the settings)
+wris 2
+pwstis C003 C002
+edzero
+reboot
+wait 1500
+patchis A001 1 0
+echo (MULTI mode as stored: LAYER; part B A001)
+mxmodeis 1
+partedit 1
+wait 200
+patchis A001 1 0
+partedit 0
+wait 200
+echo (the octave stays as stored, 1, below)
+echo == one favorite (A003): both parts A003
+fvset C003
+fvdisk 1
+edzero
+reboot
+wait 1500
+patchis A003 1 0
+byteis 40 30
+partedit 1
+wait 200
+patchis A003 1 0
+partedit 0
+wait 200
+echo == two favorites (A005, A002): part A A005, part B A002
+fvset C005,C002
+edzero
+reboot
+wait 1500
+patchis A005 1 0
+byteis 40 50
+partedit 1
+wait 200
+patchis A002 1 0
+byteis 40 20
+partedit 0
+wait 200
+echo == favorite 1's slot empty (A006, A002, A003): part A the next valid (A002), part B favorite 2 (A002)
+fvset C006,C002,C003
+edzero
+reboot
+wait 1500
+patchis A002 1 0
+partedit 1
+wait 200
+patchis A002 1 0
+partedit 0
+wait 200
+echo == favorite 2's slot empty (A003, A007): part B part A's (A003)
+fvset C003,C007
+edzero
+reboot
+wait 1500
+patchis A003 1 0
+partedit 1
+wait 200
+patchis A003 1 0
+partedit 0
+wait 200
+echo == every favorite's slot empty (A006, A007): A001 both; nothing written at power-on (the favorites stay as stored)
+fvset C006,C007
+wrmark
+edzero
+reboot
+wait 1500
+patchis A001 1 0
+partedit 1
+wait 200
+patchis A001 1 0
+partedit 0
+wait 200
+wris 0
+fvis C006,C007
+echo == the favorites' record damaged: none, A001
+fvset C003 bad
+edzero
+reboot
+wait 1500
+fvis -
+patchis A001 1 0
+partedit 1
+wait 200
+patchis A001 1 0
+partedit 0
+wait 200
+echo == SINGLE: part A's rule alone; part B (not played) favorite 2 all the same
+fvset C002,C003
+mxgv mode 0
+wait 3000
+edzero
+reboot
+wait 1500
+mxmodeis 0
+patchis A002 1 0
+byteis 40 20
+mxgv mode 1
+wait 300
+partedit 1
+wait 200
+patchis A003 1 0
+partedit 0
+mxgv mode 0
+wait 3000
+echo == no favorite, A001 empty (cleared): A001 as the init patch
+fvset -
+pxclear C 1
+edzero
+reboot
+wait 1500
+patchis A001 1 0
+byteis 40 127

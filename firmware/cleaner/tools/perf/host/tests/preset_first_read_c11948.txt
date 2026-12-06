@@ -1,0 +1,143 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.48 (the owner's decision): in all cases the first read of PRESET only opens the patch list, however many
+# detents it holds (app.c ps_turn): on HOME, a sequencer's page, PLAY mode (PRESET as the patch), the launcher's rows
+# (ln_preset: now the list over HOME as everywhere, the launcher again after; until 1.19.47 each detent loaded the next
+# patch at once). The next reads browse and load as before. Where PRESET is locked it does nothing: no list, no
+# message ("Preset HOME FIRST" is gone); the sequencers' own hints (REC ON, STEP HELD, MIDI ONLY) stay.
+# (Host tags: "C001" is the first user bank's slot 1, shown "A001")
+wait 1500
+listen
+ubput C001 Alpha 10
+ubput C002 Bravo 20
+ubput C003 Charlie 30
+ubput C004 Delta 40
+edzero
+reboot
+wait 1500
+patchis A001 0 0
+echo == HOME: a knock of three detents in one read: the list only, then one detent loads the next
+spin PRESET 3
+wait 100
+viewis 0
+patchis A001 0 1
+turn PRESET 1
+wait 200
+patchis A002 0 1
+spin PRESET 2
+wait 200
+patchis A004 0 1
+tap HOME
+wait 300
+echo == HOME: the list away (its time), a knock downwards: the list only
+wait 3200
+spin PRESET -3
+wait 100
+patchis A004 0 1
+tap HOME
+wait 300
+echo == SEQ A's page: three detents: the list over HOME, nothing loaded; the page again after
+tap SEQ
+wait 300
+viewis 10
+spin PRESET 3
+wait 100
+viewis 0
+patchis A004 0 1
+wait 3200
+viewis 10
+patchis A004 0 0
+tap HOME
+wait 300
+echo == PLAY mode (PRESET the patch as shipped): a knock: the list only, the page again after
+press PLAY
+wait 600
+release PLAY
+wait 300
+viewis 6
+spin PRESET 3
+wait 100
+viewis 0
+patchis A004 0 1
+turn PRESET -1
+wait 200
+patchis A003 0 1
+wait 3200
+viewis 6
+press PLAY
+wait 600
+release PLAY
+wait 300
+viewis 0
+echo == the launcher's rows (part A edited): a knock: the list over HOME, nothing loaded; a detent loads; the launcher again
+mxmode 1
+lncyc 1
+tap SEQ
+wait 300
+tap SEQ
+wait 300
+tap SEQ
+wait 300
+viewis 13
+key w0 down
+wait 400
+key w0 up
+wait 100
+lnep 0
+pabis A003 A001
+spin PRESET 3
+wait 100
+viewis 0
+pabis A003 A001
+turn PRESET -1
+wait 200
+pabis A002 A001
+wait 3200
+viewis 13
+pabis A002 A001
+echo == HOME closes the list: the launcher at once
+spin PRESET 1
+wait 100
+viewis 0
+tap HOME
+wait 300
+viewis 13
+pabis A002 A001
+echo == the drums edited: the hint, nothing else
+key w2 down
+wait 400
+key w2 up
+wait 100
+lnep 2
+turn PRESET 1
+wait 300
+viewis 13
+said Drums NO PATCH
+echo == locked, silent: the launcher's sets page
+tap SAVE
+wait 300
+said Sets
+turn PRESET 1
+wait 100
+unsaid Preset
+viewis 13
+pabis A002 A001
+tap HOME
+wait 300
+tap HOME
+wait 300
+echo == locked, silent: SAVE's slot list
+tap HOME
+wait 300
+tap SAVE
+wait 300
+viewis 8
+said Edit
+spin PRESET 3
+wait 100
+unsaid Preset
+viewis 8
+pabis A002 A001
+tap HOME
+wait 300

@@ -1,0 +1,252 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.29: the USER blocks (app.c ub_*, ui.c ROW_USER) and page 1 as HOME's default page. Fresh settings: slot 1 USER 1
+# (cutoff, resonance, amp attack, amp release), then FILTER 1, AMP ENV, LFO 1, LFO 2; USER 2-4 their defaults. On HOME
+# K1..K4 go to page 1 (slot 1's block) and the turn acts there at once (a detent a value, slow); SELECT left from page 1
+# is HOME, right from HOME page 1, the other pages, then (1.19.34; before, an EDIT place and REC) the slots' list: a
+# slot holding USER n has an
+# "EDIT USER n" line under it (gone when the slot holds another block); REC there lists POT 1-4 and BACK, REC on a pot
+# its parameters (NONE, PLAY mode's list, the shimmer's), REC takes, HOME a level back. The assignments are global,
+# saved with GLO's settings (SAVE), kept over a reboot. 1.19.35: the slots' list has no BACK line (lsnis: its lines).
+# 1.19.46: the slots and the assignments are written without SAVE once all rests (glo_idle: STORE_IDLE_MS after the
+# last touch, nothing sounding, the transport stopped); until 1.19.45 the slots at once at REC, the assignments by SAVE
+wait 1500
+listen
+echo == the defaults
+qais USER_1,FILTER_1,AMP_ENV,LFO_1,LFO_2 0
+ukis 1 1 Cutoff -1
+ukis 1 2 Resonance
+ukis 1 3 Amp_Attack
+ukis 1 4 Amp_Release
+ukis 2 1 Filt_Env_Amt
+ukis 2 2 Filt_Attack
+ukis 2 3 Filt_Decay
+ukis 2 4 Filt_Sustain
+ukis 3 1 LFO1_Rate
+ukis 3 2 LFO1_Amount
+ukis 3 3 FX_Send
+ukis 3 4 Chorus_Mix
+ukis 4 1 Osc1_Shape
+ukis 4 2 Osc2_Detune
+ukis 4 3 Osc_Balance
+ukis 4 4 Sub_Volume
+echo == HOME: K1 goes to page 1 (USER 1) and turns the cutoff by the detents turned
+qposis 0 5
+rowis -
+byteis 40 127
+spin K1 -3
+wait 200
+qposis 1 5
+rowis USER_1
+knobis 1 CUTOFF 124
+byteis 40 124
+editedis 1
+echo == SELECT left from page 1: HOME (its tiles); the knobs there jump again
+spin SELECT -1
+wait 200
+qposis 0 5
+rowis -
+spin K2 5
+wait 200
+qposis 1
+rowis USER_1
+byteis 42 5
+knobis 2 RESO
+echo == HOME (the button) from another page: HOME; K3 then the amp attack on page 1
+spin SELECT 2
+wait 200
+qposis 3
+rowis AMP_ENV
+tap HOME
+wait 300
+qposis 0
+spin K3 2
+wait 200
+qposis 1
+byteis 59 2
+spin K4 1
+wait 200
+byteis 63 5
+echo == SELECT right from HOME: page 1, the other pages, then (1.19.34, no EDIT place) the slots' list
+spin SELECT -1
+wait 200
+qposis 0
+spin SELECT 1
+wait 200
+rowis USER_1
+spin SELECT 1
+wait 200
+rowis FILTER_1
+spin SELECT 1
+wait 200
+rowis AMP_ENV
+spin SELECT 1
+wait 200
+rowis LFO_1
+spin SELECT 1
+wait 200
+rowis LFO_2
+spin SELECT 1
+wait 200
+qlis 0 USER_1
+spin SELECT -1
+wait 200
+qposis 5 5
+spin SELECT 1
+wait 200
+echo == the slots' list: USER 1 with its EDIT USER line under it
+viewis 1
+liis 0 USER_1 1
+liis 1 EDIT_USER_1 _
+liis 2 FILTER_1 2
+liis 5 LFO_2 5
+lsnis 9
+echo == slot 3 (AMP ENV) to USER 2: its EDIT USER 2 line appears under it (1.19.36: the choices hold SLOPES; 1.19.37 FILT VELO, VOICE, BEND too; 1.19.40 the LFO menu's five, 19 down)
+spin SELECT 3
+wait 200
+tap REC
+wait 200
+spin SELECT 19
+wait 200
+tap REC
+wait 300
+said Quick list SET
+qais USER_1,FILTER_1,USER_2,LFO_1,LFO_2 0
+wait 2500
+qais USER_1,FILTER_1,USER_2,LFO_1,LFO_2 1
+liis 3 USER_2 3
+liis 4 EDIT_USER_2 _
+liis 5 LFO_1 4
+lsnis 10
+echo == slot 3 emptied: the line gone; USER 2 again: back
+tap REC
+wait 200
+spin SELECT -40
+wait 200
+tap REC
+wait 2500
+qais USER_1,FILTER_1,-,LFO_1,LFO_2 1
+liis 4 LFO_1 4
+lsnis 9
+tap REC
+wait 200
+spin SELECT 40
+wait 200
+spin SELECT -2
+wait 200
+tap REC
+wait 2500
+qais USER_1,FILTER_1,USER_2,LFO_1,LFO_2 1
+liis 4 EDIT_USER_2 _
+echo == EDIT USER 1: its pots; POT 3 to the parameter after Amp Attack in the list (Amp Decay)
+spin SELECT -2
+wait 200
+tap REC
+wait 300
+viewis 1
+liis 0 POT_1__Cutoff
+liis 1 POT_2__Resonance
+liis 2 POT_3__Amp_Attack
+liis 3 POT_4__Amp_Release
+liis 4 BACK
+shot user_pots.png
+spin SELECT 2
+wait 200
+tap REC
+wait 300
+liis 0 NONE
+liis 1 MOD_WHEEL
+shot user_params.png
+spin SELECT 1
+wait 200
+tap REC
+wait 300
+said USER 1 POT 3
+ukis 1 3 Amp_Decay 59
+liis 2 POT_3__Amp_Decay
+echo == HOME in the parameters: the pot as it was; POT 4 to NONE
+spin SELECT 1
+wait 200
+tap REC
+wait 300
+spin SELECT -3
+wait 200
+tap HOME
+wait 300
+ukis 1 4 Amp_Release 63
+liis 3 POT_4__Amp_Release
+tap REC
+wait 300
+spin SELECT -400
+wait 200
+tap REC
+wait 300
+ukis 1 4 NONE 63
+liis 3 POT_4__NONE
+echo == POT 2 to the shimmer's W GLIDE (EDIT > SHIMMER), POT 1 to ARP > GROOVE's tempo (1.19.37: by name, lsgo; the
+echo == list alphabetical, its last line Vel>Shape 2; 1.19.68: MOD WHEEL on line 1, a line more;
+echo == 1.19.70: PLAY OVER and ARP ON/OFF on lines 2, 3, two more)
+spin SELECT -2
+wait 200
+tap REC
+wait 300
+spin SELECT 400
+wait 200
+liis 195 Vel>Shape_2
+lsgo Shim_W_Glide
+wait 200
+tap REC
+wait 300
+ukis 1 2 Shim_W_Glide 42
+spin SELECT -1
+wait 200
+tap REC
+wait 300
+lsgo Tempo
+wait 200
+tap REC
+wait 300
+ukis 1 1 Tempo 40
+echo == BACK, then HOME: the slots' list on EDIT USER 1, then (1.19.34) HOME
+spin SELECT 5
+wait 200
+tap REC
+wait 300
+viewis 1
+liis 1 EDIT_USER_1 _
+tap HOME
+wait 300
+qposis 0 5
+tap HOME
+wait 300
+qposis 0 5
+echo == page 1 now: K3 the amp decay, K4 nothing, K1 the tempo
+spin K3 -2
+wait 200
+rowis USER_1
+knobis 3 DECAY
+byteis 60 125
+spin K4 3
+wait 200
+byteis 63 5
+spin K1 3
+wait 200
+knobis 1 TEMPO
+tpis 123
+echo == 1.19.46: written without SAVE once all rests (the tempo turned by K1 is not: SAVE's); kept over a reboot
+wait 2500
+ukis 1 3 Amp_Decay 60
+ukis 1 1 Tempo 144
+edzero
+reboot
+wait 1500
+qais USER_1,FILTER_1,USER_2,LFO_1,LFO_2 1
+tpis 120
+ukis 1 3 Amp_Decay 60
+ukis 1 1 Tempo 144
+qposis 0 5
+spin K3 1
+wait 200
+rowis USER_1
+knobis 3 DECAY

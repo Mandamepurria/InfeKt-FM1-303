@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.68's downgrade check, run on an OLDER host simulator (1.19.67's: a worktree of v1.19.67, rebuild/host_mk.sh
+# mble with FM1_BASE set, then HOST tests/... this script): the settings object as 1.19.68 stores it with MOD WHEEL on
+# a USER knob (USER 1 POT 2) and on ALGO KNOB (the code UB_MODW, 0xFF). Not a script of tests/ or tests-1.19/ (it
+# fails on 1.19.68, which reads the code as MOD WHEEL: modwheel_user_c11968). What the older firmware does:
+# the USER knob reads NONE (POT 2 NONE, the block's place empty), turning it changes nothing (no patch byte, no
+# edited mark, no wheel); ALGO KNOB reads TEMPO and ALGO turns the tempo (its function as shipped); both codes are
+# kept as stored over a write of the settings (GLO's auto-save after another GLO change) and over a reboot, so the
+# way back to 1.19.68 finds MOD WHEEL again. Its pick list opens on NONE (taking a line there replaces the code)
+wait 1500
+listen
+gvx uauto 0
+tap GLO
+wait 200
+tap SAVE
+wait 500
+tap HOME
+wait 300
+setpoke ub1 255
+setpoke ak 255
+reboot
+wait 1500
+echo == USER 1 POT 2 reads NONE, ALGO KNOB TEMPO; the codes as stored
+ukis 1 2 NONE 255
+akis TEMPO 255
+echo == HOME: K2 jumps to page 1; POT 2 turned: nothing changes (no byte, no edit, no wheel)
+spin K2 1
+wait 200
+rowis USER_1
+editedis 0
+mwis 0 0
+spin K2 5
+wait 200
+editedis 0
+mwis 0 0
+shot down_user1.png
+echo == ALGO turns the tempo (as shipped), not the wheel
+byteis 144 57
+turn ALGO 1
+wait 200
+byteis 144 58
+mwis 0 0
+echo == another GLO change written by GLO's auto-save: the two codes kept
+wrmark
+gvx uauto 1
+wait 200
+tap HOME
+wait 3500
+wris 1
+ukis 1 2 NONE 255
+akis TEMPO 255
+reboot
+wait 1500
+ukis 1 2 NONE 255
+akis TEMPO 255
+echo == GLO > ALGO KNOB's line reads TEMPO; EDIT USER 1's POT 2 line NONE, its list on NONE
+tap GLO
+wait 200
+glopos ALGO_KNOB
+glolcdis GLOBAL TEMPO
+tap HOME
+wait 300
+tap HOME
+wait 300
+spin SELECT 6
+wait 200
+spin SELECT 1
+wait 200
+tap REC
+wait 300
+liis 1 POT_2__NONE
+spin SELECT 1
+wait 200
+tap REC
+wait 300
+liis 0 NONE
+shot down_pick.png

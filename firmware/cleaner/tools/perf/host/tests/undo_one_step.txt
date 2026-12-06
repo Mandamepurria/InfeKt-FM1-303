@@ -1,0 +1,191 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# (1.19.28) no edit memory, one undo step, no RESET PATCH question (app.c ed_dirty, undo_patch, undo_sh, rp_go). A
+# patch change loads the patch as stored, the patch left loses its unsaved edits; UNDO (SHIFT+HOME) takes the last
+# step back, a patch change with the edits the patch had when it was left; a second UNDO does nothing. INIT loads at
+# once; RANDOMIZE below it starts from the patch before INIT with its edits. A Program Change follows the same rule.
+# Two parts: the other part's patch keeps its live edits while it stays loaded.
+wait 1500
+pw46
+# (1.19.47: the power-on patch is favorite 1 or A001; pw46 numbers the patches up as before, INIT, as this script expects)
+listen
+ubput C001 Alpha 10
+ubput C002 Bravo 20
+ubput C003 Charlie 30
+patchis INIT 0 0
+spin PRESET 1
+wait 100
+spin PRESET 1
+wait 100
+patchis A001 0 1
+wait 3500
+echo == an edit: SAVE lit
+pedit 17 91
+wait 300
+editedis 1
+byteis 17 91
+echo == another patch: as stored; back to the first: as stored too (no edit memory)
+spin PRESET 1
+wait 100
+spin PRESET 1
+wait 100
+patchis A002 0 1
+editedis 0
+storedis 1
+wait 3500
+spin PRESET -1
+wait 100
+spin PRESET -1
+wait 100
+patchis A001 0 1
+editedis 0
+storedis 1
+wait 3500
+echo == edited, another patch, UNDO: the patch left with its edit; UNDO again: nothing
+pedit 17 92
+wait 300
+spin PRESET 1
+wait 100
+spin PRESET 1
+wait 100
+patchis A002 0 1
+editedis 0
+wait 3500
+undois 1
+press OCT-
+wait 600
+tap HOME
+wait 300
+release OCT-
+wait 300
+said UNDO
+patchis A001 0 0
+byteis 17 92
+editedis 1
+undois 0
+press OCT-
+wait 600
+tap HOME
+wait 300
+release OCT-
+wait 300
+said NOTHING
+patchis A001 0 0
+byteis 17 92
+echo == one step only: two knob turns apart, UNDO takes the last back alone
+wait 1600
+pedit 18 5
+wait 300
+press OCT-
+wait 600
+tap HOME
+wait 300
+release OCT-
+wait 300
+undois 0
+echo == INIT at once (no RESET PATCH question), edited or not; UNDO: back with the edit
+spin PRESET -1
+wait 100
+spin PRESET -1
+wait 100
+patchis INIT 0 1
+plis 0 0
+wait 3500
+press OCT-
+wait 600
+tap HOME
+wait 300
+release OCT-
+wait 300
+said UNDO
+patchis A001 0 0
+byteis 17 92
+editedis 1
+echo == RANDOMIZE below INIT: the patch before INIT, with its edit, is the original
+spin PRESET -1
+wait 100
+spin PRESET -1
+wait 100
+patchis INIT 0 1
+spin PRESET -1
+wait 100
+plis -1 1
+said RANDOMIZE
+patchis A001 0 1
+byteis 17 92
+tap REC
+wait 100
+rzis 1
+undois 1
+wait 6000
+press OCT-
+wait 600
+tap HOME
+wait 300
+release OCT-
+wait 300
+said UNDO
+rzis 0
+byteis 17 92
+wait 6000
+echo == a Program Change: the same rule (edits of the patch left gone, UNDO brings them back)
+midi C0 02
+wait 200
+patchis A003 0 1
+editedis 0
+storedis 1
+wait 3500
+press OCT-
+wait 600
+tap HOME
+wait 300
+release OCT-
+wait 300
+said UNDO
+patchis A001 0 0
+byteis 17 92
+editedis 1
+echo == SAVE keeps them: saved into its slot, another patch and back: as saved
+tap SAVE
+wait 300
+tap REC
+wait 300
+tap REC
+wait 300
+tap REC
+wait 600
+tap HOME
+wait 300
+patchis A001 0 0
+editedis 0
+spin PRESET 1
+wait 100
+spin PRESET 1
+wait 100
+wait 3500
+spin PRESET -1
+wait 100
+spin PRESET -1
+wait 100
+patchis A001 0 1
+byteis 17 92
+editedis 0
+wait 3500
+echo == two parts: part B's patch change leaves part A's live edits alone
+mxmode 1
+wait 200
+pedit 17 77
+wait 300
+editedis 1
+partedit 1
+wait 300
+spin PRESET 1
+wait 100
+spin PRESET 1
+wait 100
+wait 3500
+partedit 0
+wait 300
+byteis 17 77
+editedis 1

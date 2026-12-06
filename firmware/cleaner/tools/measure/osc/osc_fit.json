@@ -47,5 +47,10 @@
   ],
   "c1_osc2_lines": -0.03157,
   "c2_osc2_lines": 0.1205
+ },
+ "osc2": {
+  "c1": 0.1,
+  "c2": 0.326,
+  "source": "tools/measure/osc_top.py fit (osc 2 alone, saw and pulse, semitones 0 / +24, keys 36 / 60 / 84; grid best, rms of the aligned bands 4-20 kHz 1.050 -> 0.117 dB)"
  }
 }

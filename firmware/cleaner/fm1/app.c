@@ -16,7 +16,7 @@
  *   SHIFT+A#4/F#5 (the USB build, two parts) the part the panel edits: A / B (lit with SHIFT: the
  *              other part's key); GLO > MULTI: the mode (SINGLE, LAYER, SPLIT, CHANNELS), the split, B's channel, the
  *              voices; GLO > AUDIO: MAX VOICES, the unison caps, STEAL
- *   PRESET     the patch (on HOME only: locked in the menus; INIT, A, B, C .. H, the empty slots left out), the
+ *   PRESET     the patch (1.19.47: on every page, the page again after the list: ps_away; INIT, A .. F), the
  *              list of patches up for 2 s; a patch's edits stay
  *              in RAM when another is chosen (not over a power-off)
  *   HOME       the HOME screen (at power-on): the patch, the load, the settings, the connections, MIDI in; in a list
@@ -88,7 +88,7 @@
 #define UB_L0 'A'                        /* (the user banks' first letter on the screen: CLEANER_NO_FACTORY) */
 /* the patch's extension (0.89): FX > SHIMMER's values, a patch's own beside its 256 bytes (the format
  * has no byte to spare; the engine never sees them as patch bytes, a dump never carries them): the panel's shadow
- * holds them past the patch, bytes 256 .. 256 + SHX_N - 1, so the edit memory, undo, SAVE and the edited mark take
+ * holds them past the patch, bytes 256 .. 256 + SHX_N - 1, so undo, SAVE and the edited mark (ed_dirty) take
  * them as any byte. The engine gets part A's alone (shx_sync: the reverb is A's). A factory patch, the init patch, a
  * single from SysEx and every slot saved before 0.89: the defaults, shimmer off. In the Bluetooth two-part build
  * (1.04, HYB_SHIM_LEND: its ring 16-bit, HALF fills it) only while Bluetooth's memory is lent (SHX_LIVE): with
@@ -111,6 +111,11 @@
 #define SHX_DEFS 0u, 0u, 100u, 64u, 0u, 0u, 0u, 57u   /* as shipped: AMOUNT 0 (off), OCT, GRAIN 122 ms, TONE 3.9 kHz
                                           * (MODULATION 0, DIRECT 0), TAIL LIMITED, SWELL 57 (0.60 s). A record saved before
                                           * 0.91 reads TAIL LIMITED, SWELL 0 (shx_rec_make) */
+#ifdef HYB_TEST_SHX_AMT                  /* (1.19.45, a test build: AMOUNT's default, the shimmer on from power-on for the
+                                          * emulator; the release leaves it undefined) */
+#undef SHX_DEFS
+#define SHX_DEFS HYB_TEST_SHX_AMT, 0u, 100u, 64u, 0u, 0u, 0u, 57u
+#endif
 static const uint8_t SHX_DEF[SHX_N] = {SHX_DEFS};
 _Static_assert(sizeof (uint8_t[]){SHX_DEFS} == SHX_N, "a default a value of the extension");
 #define SH_LEN (256u + SHX_N + 1u)       /* shadow: the patch, its extension (the values, W GLIDE) */
@@ -157,7 +162,7 @@ static uint32_t old_of_patch(uint32_t p)   /* (a patch the first releases do not
     return p < OLD_A_N && p < BANK_N ? p : p >= PB_0 && p < PU_0 ? OLD_A_N + p - PB_0 : OLD_INIT;
 }
 static const uint8_t *ub_bytes(uint32_t u);
-static const uint8_t *patch_bytes(uint32_t i)   /* (a user patch: read from the store into ub_cache; an empty slot:
+static __attribute__((noinline)) const uint8_t *patch_bytes(uint32_t i)   /* (a user patch: read from the store into ub_cache; an empty slot:
                                                  * the init patch). Main loop only */
 {
     if (i >= PU_0 && i < PATCH_INIT) return ub_bytes(i - PU_0);
@@ -443,7 +448,7 @@ static void shx_put(const uint8_t *x, uint8_t *sh)   /* an extension x (patch_ex
     for (k = 0; k < SHX_NR; k++)
         if (x[SHX_N + k] >= 1u && x[SHX_N + k] <= SHX_NT) sh[SHX_RB[k]] = (uint8_t)(SHX_VD + x[SHX_N + k] - 1u);
 }
-static uint32_t shx_stored(uint32_t p, uint32_t b)   /* patch p's byte b as stored, as the panel shows it (its
+static UI_SMALL uint32_t shx_stored(uint32_t p, uint32_t b)   /* patch p's byte b as stored, as the panel shows it (its
                                           * extension's past 256; a destination on the shimmer: SHX_VD + t - 1) */
 {
     int k;
@@ -473,7 +478,7 @@ static int shx_differs(uint32_t u, const uint8_t *sh, uint8_t *r)   /* the recor
     return 0;
 }
 #endif
-static int ub_write(uint32_t u, const uint8_t *b)   /* a patch into slot u (its 256 bytes, b in RAM; and its
+static UI_SMALL int ub_write(uint32_t u, const uint8_t *b)   /* a patch into slot u (its 256 bytes, b in RAM; and its
                                           * extension after them, HYB_SHIMMER): 0 = done */
 {
     uint32_t k;
@@ -534,11 +539,16 @@ static int patch_filled(uint32_t p)      /* a patch to load: A's filled slots, B
 {
     return p < PU_0 ? 0 : p < PATCH_INIT ? ub_filled(p - PU_0) : p == PATCH_INIT;
 }
+/* (1.19.29) an empty user slot is an INIT patch where patches are chosen and loaded (PRESET, its list and banks, the
+ * launcher's PRESET, Program Change, the patch at power-on): it shows as "A005 INIT" and loads the init patch's bytes
+ * (patch_bytes), its number the slot's (SAVE stores there); nothing is written. Where slots are stored or counted as
+ * stored (SAVE's list, the favorites, the launcher's sets, the bank export, the page's views) it stays empty */
+#define patch_pick(p) ((p) >= PU_0 && (p) < PATCH_INIT)   /* a user slot, filled or not */
 /* ------------------------------------------------------------- settings --- */
 #define SET_MAGIC 0x48594231u            /* "HYB1" */
 /* a step of the sequencer (sq_*): ev bit 7 on, bits 0-3 the event (SQ_POLY, shown FINGER POLY
- * since 1.02, SQ_NOTE, SQ_FING + n for finger n + 1, SQ_CHORD 1.02); off the NOTE event's offset in semitones (-24 ..
- * +24; 1.18C31 FING n's too: its finger's note transposed), a CHORD step's chord (0 .. 7, the pattern's ch; -1 none yet); la bits 0-4 the length (SQ_LEN: 0 1/64,
+ * since 1.02, SQ_NOTE, SQ_FING + n for finger n + 1, SQ_CHORD 1.02); off the NOTE event's offset in semitones (-SQ_OMAX ..
+ * +SQ_OMAX, +-24 up to 1.19.56; 1.18C31 FING n's too: its finger's note transposed), a CHORD step's chord (0 .. 7, the pattern's ch; -1 none yet); la bits 0-4 the length (SQ_LEN: 0 1/64,
  * 1 1/32, 2 1/16, 3 .. 17 2 .. 16 sixteenths (up to 0.70 at most to the end of its 16-step block), 0.71: 18 .. 29
  * 20 .. 64 sixteenths in fours (a beat), tied over the blocks and the pattern's loop, at most the pattern's LENGTH),
  * bits 5-7 the align in 1/8 of a step, early by it with ev bit 4 (SQ_ALNEG, 0.78: -7/8 .. -1/8, played in the step
@@ -564,6 +574,14 @@ enum { SQ_POLY, SQ_NOTE, SQ_FING, SQ_CHORD = SQ_FING + 8, SQ_NEV };   /* (the st
                                           * SQ_EVU, its own inverse, maps a code to its place and back) */
 #define SQ_OFS(ev) ((ev) == SQ_NOTE || (uint32_t)(ev) - SQ_FING < 8u)   /* (1.18C31) an event OFFSET applies to:
                                           * NOTE, FING 1-8 (not FING POLY, CHORD) */
+/* (1.19.58, the owner's decision; docs/keyrange-wrap.md) SQ_OMAX: the OFFSET's range, -SQ_OMAX .. +SQ_OMAX semitones: what RECORD writes (a note
+ * further from the BASE NOTE folded by octaves into it), the knob's range, what a stored pattern may hold (sq_valid).
+ * Up to 1.19.56 24 (C2 .. C6 around C4): a note recorded from a large keyboard outside those 49 keys played back
+ * one or more octaves off (docs/keyrange-wrap.md). 48: C0 .. C8 around C4, a chord's range (SQ_CHV's 16 .. 112). An
+ * older firmware resets a pattern holding an OFFSET past +-24 to the default (its sq_valid) */
+#ifndef SQ_OMAX
+#define SQ_OMAX 48
+#endif
 static const uint8_t SQ_EVL[] = {SQ_CHORD, 1, 2, 3, 4, 5, 6, 7, 8, 9, SQ_POLY};
 #define SQ_EVU(x) ((uint32_t)SQ_EVL[(x)])
 #define SQ_CHN 8u                        /* (1.02) a pattern's chords (CHORD steps: off its index 0 .. 7; -1 none yet:
@@ -584,6 +602,13 @@ static const uint8_t SQ_EVL[] = {SQ_CHORD, 1, 2, 3, 4, 5, 6, 7, 8, 9, SQ_POLY};
                                           * keys recorded onto the nearest step; OFF: onto the step they fall in, their
                                           * eighth as its ALIGN, sq_rec_hit); the other bits 0 */
 #define SQ_PADM (SQ_PARP | SQ_NLAT | SQ_NRQ)   /* (the pad's bits; GLO > SEQ's defaults, set.sq_def, the same) */
+#define SQ_POV 8u                        /* pad bit 3 (1.19.39): EDIT > PLAY OVER ON (0, every pattern before it: OFF).
+                                          * While it runs the keys and MIDI notes of its part are no input: they play
+                                          * that part's patch over the sequence (key_out, sq_midi_in, sq_so_*), which
+                                          * goes on from the base it had (sq_input: KEY LATCH's notes or the BASE
+                                          * NOTE); FING 1-8 and FING POLY steps play as NOTE there (sq_fire). Not a
+                                          * GLO > SEQ default (set.sq_def's bit 3 is PRECOUNT's) */
+#define SQ_PADX (SQ_PADM | SQ_POV)       /* (a pattern's pad bits as stored) */
 #define SQ_PC_SH 3u                      /* (1.18C40) set.sq_def bits 3-4: GLO > SEQ > PRECOUNT, the bars counted in before
                                           * RECORD's start (0 OFF, as shipped and in every older object; 1, 2; pc_*).
                                           * Never a pattern's pad bit (sq_defaults, sq_clr_to: SQ_PADM) */
@@ -729,17 +754,57 @@ static struct { uint32_t dirty_t, ask_t, tt_t, lcd; uint8_t blk, top, ask, tt, d
 #define QA_SLOTS 8u                      /* the quick-access list's slots */
 #define QA_EMPTY 0xFFu                   /* a slot with no module */
 #ifdef HYB_SHIMMER
-#define QA_NSEC 25u                      /* the blocks a slot may hold (ui.c U_NBLK; 0.84: FX's LEVEL, 23; 0.89 SHIMMER, 24) */
+#define QA_NSEC 34u                      /* the blocks a slot may hold (ui.c U_NBLK; 0.84: FX's LEVEL, 23; 0.89 SHIMMER, 24;
+                                          * 1.19.36 ENV's SLOPES, 25; 1.19.37 SEL 1's FILT VELO, 26, SEL 2's VOICE, BEND,
+                                          * 27, 28; 1.19.40 LFO 1 SET, LFO 1 MOD, LFO 2 SET, LFO 2 MOD, LFO 3 SET, 29 .. 33) */
 #else
-#define QA_NSEC 24u                      /* the blocks a slot may hold (ui.c U_NBLK; 0.84: FX's LEVEL, 23) */
+#define QA_NSEC 33u                      /* the blocks a slot may hold (ui.c U_NBLK; 0.84: FX's LEVEL, 23; 1.19.36 SLOPES;
+                                          * 1.19.37 FILT VELO, VOICE, BEND; 1.19.40 the LFO menu's five) */
 #endif
 #define QA_V2 2u                         /* settings_t qa_ok: qa holds blocks (U_ROW); 1: the first list's twelve sections */
+#define QA_USER 0xF0u                    /* (1.19.29) a slot holding USER 1 .. 4: QA_USER .. QA_USER + 3 (its row:
+                                          * ROW_USER + n, ui.c) */
+#define UB_NB 4u                         /* (1.19.29) the USER blocks */
+#define UB_V1 1u
+#define UB_NONE 0u                       /* a USER block's knob with no parameter (no patch byte 0 has one) */
+#define AK_TEMPO 0u                      /* (1.19.30) settings_t ak: ALGO the tempo */
+#define MK_DEF 0u                        /* (1.19.30) settings_t mk: MASTER the master volume */
+enum { BV_DEF0, BV_STACK, BV_TABS };     /* (1.19.32) settings_t bv, GLO > BLOCK VIEW: BV_DEF0 the build's default (BV_DEF;
+                                          * an older object holds 0 there), BV_STACK, BV_TABS (as chosen) */
+#ifndef BV_DEF
+#define BV_DEF BV_TABS                   /* TABS as shipped (1.19.32, first in a test build so the owner saw it at once;
+                                          * 1.19.67: the owner's decision, the default for fresh settings and a reset:
+                                          * every build since 1.19.32 already had it, no build overrides it). A stored
+                                          * STACK (the player's choice) is kept; 1.19.68: a STACK stored before is
+                                          * set to TABS once on updating units (set_migrate, MIG_BVTABS) */
+#endif
+#define MK_FIX 0xF0u                     /* (1.19.30) settings_t mk: MK_FIX + i PLAY mode's fixed choice i (pm codes) */
+#define UB_XC 0xF0u                      /* a code UB_XC + n: the shimmer's value n (the patch's extension; bytes 240 ..
+                                          * 255, the name and the rest, have no knob) */
+#define UB_MODW 0xFFu                    /* (1.19.68, the owner's decision) a USER knob's or ALGO KNOB's code: MOD WHEEL
+                                          * (P_MODW, mw_turn; not a patch byte). Free in every stored object: patch
+                                          * bytes 1 .. 239 hold knobs, UB_XC + n the shimmer's values n 0 .. 8
+                                          * (HYB_SHIM_N 8 since before 1.19.29). 1.19.29 .. 1.19.67 find it in no list:
+                                          * a USER knob reads NONE (does nothing), ALGO KNOB TEMPO (ub_fill: a code
+                                          * no parameter has), and they keep the byte as stored (glo_save copies set.ub,
+                                          * set.ak): back on 1.19.68 it is MOD WHEEL again */
+#define UB_POV 0xFEu                     /* (1.19.70, the owner's request) a control's code: PLAY OVER on / off (P_POV,
+                                          * sw_turn: the part edited's arp sequencer's EDIT > PLAY OVER) */
+#define UB_ARP 0xFDu                     /* (1.19.70) ARP ON/OFF (P_ARP, sw_turn: the patch's arpeggiator mode, byte 129).
+                                          * Both codes in set.ub, set.ak and set.pm alike; free in every stored object
+                                          * as UB_MODW is (no knob on a byte >= 240, the shimmer's UB_XC + 0 .. 8). Older
+                                          * firmware: a USER knob NONE, ALGO KNOB TEMPO (1.19.29 .. 1.19.69, as UB_MODW
+                                          * in 1.19.67 and older), a PLAY mode control its default (1.19.7 .. 1.19.69:
+                                          * a code below PM_DEF passes their load check, pm_code finds no parameter;
+                                          * a code past PM_DEF + their PM_NF would reset all seven: not used); all
+                                          * keep the stored byte (glo_save copies set.ub, set.ak, set.pm) */
 typedef struct {
     uint32_t magic;
     int8_t oct;                          /* -2 .. +2 */
     uint8_t patch8;                      /* the patch as the first releases number it (OLD_INIT; patch below) */
-    uint8_t lat;                         /* 0 LOW, 1 MED (the reference's 2-block note latency), 2 HIGH (MED, 14 voices) */
-    uint8_t ble_off;                     /* Bluetooth switched off (REC held) */
+    uint8_t lat;                         /* GLO > AUDIO > LATENCY: LAT_LOW, LAT_MED, LAT_HIGH (1 .. 3: the blocks the
+                                          * platform renders ahead since 1.19.42, LAT_V2 in sq_pad; before, 0 .. 2) */
+    uint8_t ble_off;                     /* Bluetooth switched off (GLO > BLUETOOTH; REC held too up to 1.19.66) */
     /* (added after the first release: an object saved before has only the fields above, SET_LEN_V1 bytes) */
     uint8_t dev_ok;                      /* a Bluetooth MIDI device to reconnect to: the last one connected */
     uint8_t dev_type;                    /* its address type (plat_ble_device_info) */
@@ -850,7 +915,9 @@ typedef struct {
                                           * it as 0) FILT KNOBS: 0 ORIGINAL (a new cutoff / resonance value steps), 1
                                           * SMOOTH (it glides: synth.c flt_glide) */
     uint8_t ck_fl;                       /* (1.19.5, in OSC's padding: 1.18C22 .. 1.19.4 saved 0 there and clear it at
-                                          * load) CK_FL_UNLOCK: GLO > MIDI > CLK LOCK OFF (0: ON, an older object's) */
+                                          * load) CK_FL_UNLOCK: GLO > MIDI > CLK LOCK OFF (0: ON, an older object's);
+                                          * CK_FL_USBFIX (1.19.17): GLO > AUDIO > USB LEVEL FIXED (0: KNOB); CK_FL_PCOFF
+                                          * (1.19.28): GLO > MIDI > PROG CHG OFF (0: RX, an older object's) */
     /* (1.18C26, GLO > VELOCITY: added after OSC; an object saved before is SET_LEN_V14 bytes or less: the defaults,
      * velocity on, NORMAL, SENSITIVITY 0, DRUM ACC RAW, the top row with the row's ends) */
     uint8_t ve_ok;                       /* VE_V1: the fields below hold the player's */
@@ -882,14 +949,35 @@ typedef struct {
     uint8_t cm_ok;                       /* CM_V1: cm holds the map */
     uint8_t cm[128];                     /* incoming controller c: 0 its own line (the fixed map), 1 + the line it was
                                           * given to (its patch byte, < CM_NT), 0xFF none (its line moved away) */
-    uint8_t cm_pad[3];
+    uint8_t cs_off;                      /* (1.19.48, in the map's padding: 1.19.6 .. 1.19.47 saved 0 there) GLO > MIDI >
+                                          * CC SHOW: 0 ON (an older object's, the default), 1 OFF (cs_run) */
+    uint8_t scc;                         /* (1.19.55, in the map's padding: 1.19.6 .. 1.19.54 saved 0 there) GLO > MULTI >
+                                          * SPLIT CC: where a fixed-map controller on a patch parameter goes in LAYER
+                                          * and SPLIT: 0 BOTH (an older object's, the default), SCC_A part A, SCC_B
+                                          * part B */
+    uint8_t cm_pad;
     /* (1.19.7: VOL A / B after the map; an object saved before is SET_LEN_V18 bytes or less: as shipped. 1.19.6
      * loads the first SET_LEN_V18 bytes (its object's size) and keeps everything else; saving, it writes 344 B, and
      * 1.19.7 then has both at PV_UNITY) */
     uint8_t pv_ok;                       /* PV_V1: pv_st holds the player's */
     uint8_t pv_st[2];                    /* VOL A, VOL B (pv_vol) as saved, + 1 */
-    uint8_t pv_pad;
+    uint8_t mig;                         /* (1.19.67, VOL A / B's padding: 1.19.7 .. 1.19.66 saved 0 there and keep the
+                                          * byte as stored, at load and in every write) the one-time migrations of
+                                          * stored settings done (MIG_*, set_migrate): a bit set, its change made once */
 #endif
+    /* (1.19.29, the USER blocks: after the build's last fields, VOL A / B's or the eleventh release's; an object saved
+     * before is SET_LEN_UB0 bytes or less: as shipped, ub_defaults) */
+    uint8_t ub_ok;                       /* UB_V1: ub holds the player's */
+    uint8_t ub[UB_NB][4];                /* USER 1 .. 4's K1 .. K4: a parameter's code (ub_par: a patch byte as PLAY
+                                          * mode's list names it; UB_XC + n the shimmer's value n), UB_NONE none */
+    uint8_t ak;                          /* (1.19.30, in 1.19.29's padding: 0 there) GLO > ALGO KNOB: AK_TEMPO the tempo
+                                          * (as before), else a USER knob's code (ub_par): ALGO turns that parameter */
+    uint8_t mk;                          /* (1.19.30, the same padding) PLAY mode's MASTER: MK_DEF the master volume (as
+                                          * before), MK_FIX + i PLAY mode's fixed choice i (PM_DEF + i: SMART, TEMPO,
+                                          * VOLUME), else a patch byte of PLAY mode's list (mst_*) */
+    uint8_t bv;                          /* (1.19.32, the last byte of 1.19.29's padding: 0 there) GLO > BLOCK VIEW: the
+                                          * place under the lit block, BV_DEF0 (the build's default), BV_STACK (the next
+                                          * block dim) or BV_TABS (a row of the list's names) */
 } settings_t;
 #define SET_LEN_V1 8                     /* the first release's settings: magic, oct, patch, lat, ble_off */
 #define SET_LEN_V2 40                    /* the second release's: the device too (its size, padding included) */
@@ -925,6 +1013,8 @@ typedef struct {
 #define SET_LEN_V17 220                  /* 1.19.2's: PLAY mode's controls' MIDI CCs too */
 #define SET_LEN_V18 344                  /* 1.19.6's: the MIDI CC map instead */
 #define SET_LEN_V19 348                  /* 1.19.7's: VOL A / B too */
+#define SET_LEN_V20 368                  /* 1.19.29's: the USER blocks too (SET_LEN_UB0 + 20) */
+#define SET_LEN_UB0 SET_LEN_V19          /* (the object before the USER blocks) */
 #define PV_V1 1u
 #define CM_V1 2u
 #define CM_NT 254u                       /* the map's lines: 0 .. 119 the controllers' bytes, 128 .. 253 the parameters
@@ -935,7 +1025,22 @@ typedef struct {
 #define MO_AINOFF 64u                    /* A IN OFF */
 #define MO_BOMNI 128u                    /* B IN OMNI */
 #define CK_OFS_MAX 50                    /* CLK OFFSET's range, ms */
+#define SCC_A 1u                         /* settings_t scc (1.19.55, GLO > MULTI > SPLIT CC): PART A (0 BOTH) */
+#define SCC_B 2u                         /* PART B */
 #define CK_FL_UNLOCK 1u                  /* settings_t ck_fl: CLK LOCK OFF (1.19.5) */
+#define CK_FL_USBFIX 2u                  /* settings_t ck_fl: GLO > AUDIO > USB LEVEL FIXED (1.19.17; 0 KNOB, as before: the
+                                          * USB audio input at MASTER). FIXED: the USB audio input at full level (the
+                                          * level MASTER fully up gives), MASTER for the speaker and headphones only
+                                          * (plat_usb_audio_full; 1.19.18: the USB tap at the play time as with KNOB).
+                                          * 1.19.5 .. 1.19.16 clear the bit at load: KNOB */
+#define CK_FL_PCOFF 4u                   /* settings_t ck_fl: GLO > MIDI > PROG CHG OFF (1.19.28; 0 RX, as an older object
+                                          * holds it: 1.19.5 .. 1.19.27 clear the bit at load). Bit 3 (8) was a
+                                          * prototype's RX+TX: cleared at load, so such an object loads as RX */
+#define CK_FL_UHOST 16u                  /* settings_t ck_fl: GLO > USB HOST ON (1.19.57; 0 OFF, as an older object
+                                          * holds it: 1.19.5 .. 1.19.56 clear the bit at load. Not bit 3: an old
+                                          * prototype's, see CK_FL_PCOFF) */
+#define PC_RX() (!(set.ck_fl & CK_FL_PCOFF))   /* PROG CHG RX (1.19.28: MIDI Program Change and Bank Select
+                                          * received, docs/program-change.md; the two-part builds alone) */
 #define DC_V1 1u
 #define DR_CH_DEF 10u                    /* DRUM CHANNEL as shipped (GM's drum channel) */
 #define OSC_V1 1u
@@ -974,12 +1079,28 @@ enum { EN_ALL, EN_DRUMS, EN_MIDI, EN_N };   /* settings_t eng: SYNTH+DRUMS, DRUM
 #define VO_V1 1u
 #define SQ_DISARM 1u                     /* settings_t sq_pad: the arp sequencer's PATTERN NONE (sq_pat kept) */
 #define DR_DISARM 2u                     /* the drum sequencer's PATTERN NONE (dr_pat kept) */
+#define LAT_V2 4u                        /* (1.19.42) settings_t sq_pad: lat holds LATENCY as 1.19.42 counts it (LOW 1,
+                                          * MED 2, HIGH 3 blocks ahead). An object without it (written before, or by an
+                                          * older firmware since: 1.19.41 and before clear the bit at load, so their
+                                          * next write drops it) holds the earlier codes (LOW 0, MED 1, HIGH 2 blocks):
+                                          * settings_load takes those by their depth (lat_migrate) */
 #define PT_V1 1u                         /* settings_t pt_ok: patch (and mx_patch) in 1.18C29's index (three user banks:
                                           * the init patch OLD_PATCH_INIT) */
 #define PT_V2 2u                         /* (1.18C30) in this one (six user banks, the init patch PATCH_INIT) */
 #define PM_V1 1u
 #define PM_DEF 0x100u                    /* settings_t pm: the control's default */
 #define PM_SMART 0x101u                  /* settings_t pm: the smart choice (play_smart) */
+#define PM_PRESET 0x102u                 /* (1.19.11) settings_t pm: the patch, as PRESET on HOME (P_PRE) */
+#define PM_TEMPO 0x103u                  /* (1.19.11) the tempo (U_ROW[ROW_GROOVE].p[3]) */
+#define PM_VOL 0x104u                    /* (1.19.11) the part edited's volume (P_VOL, pv_turn) */
+#define PM_MODW 0x105u                   /* (1.19.67, the owner's request) MOD WHEEL: the control a mod wheel (mw_turn) */
+#define PM_NF 6u                         /* (1.19.11) the fixed choices before the parameters: DEFAULT .. VOLUME, MOD WHEEL
+                                          * (1.19.67) (PM_FIX); the codes PM_DEF + i a stored object may hold */
+#define PM_NL (PM_NF + 2u)               /* (1.19.70) the list's fixed lines: those, PLAY OVER (UB_POV), ARP ON/OFF (UB_ARP):
+                                          * codes below PM_DEF (pc_code), so 1.19.7 .. 1.19.69 keep the other six */
+static uint8_t mw_v PLAT_POOL;           /* (1.19.67) MOD WHEEL as last turned by a control (0 .. 127) */
+static uint32_t mw_t PLAT_POOL;          /* its turn's time (pv_v: the value shown; mw_turn: from the engine's again);
+                                          * 1.19.68: its low two bits the parts it went to (mw_parts, 1 .. 3) */
 #define GLO_V1 1u
 enum { RVQ_DEF, RVQ_FULL, RVQ_HALF, RVQ_AUTO, RVQ_N };   /* settings_t rv_q (RVQ_AUTO: after 1.18C30; an older
                                           * firmware takes a value past its RVQ_N as RVQ_DEF, settings_load) */
@@ -1016,6 +1137,12 @@ static uint8_t host_def47;               /* (1.18C48, the host's "gl47": GLO's a
 #endif
 #define RVQ_DEF_NOW RVQ_DEF_Q
 #endif
+#ifdef HYB_TEST_UAUTO_OFF
+#define UAUTO_DEF 0u                     /* (1.19.66, a test build: UNISON AUTO OFF as shipped until 1.19.65, the load
+                                          * compared like for like) */
+#else
+#define UAUTO_DEF 1u                     /* (1.19.66, the owner's decision: GLO > AUDIO > UNISON AUTO ON as shipped) */
+#endif
 #define RVQ_Q(q) ((q) == RVQ_DEF || (q) >= RVQ_N ? RVQ_DEF_NOW : (q))   /* the mode in force (RVQ_FULL, _HALF, _AUTO) */
 void hyb_rv_set_full(int full);          /* (the engine, sy_cln_rv.c: REVERB to the reverb, taken between its blocks) */
 #ifdef HYB_SHIMMER
@@ -1046,15 +1173,19 @@ _Static_assert(__builtin_offsetof(settings_t, mx_ok) == SET_LEN_V10 && __builtin
                && __builtin_offsetof(settings_t, ln_ok) == SET_LEN_V12 && __builtin_offsetof(settings_t, osc_ok) == SET_LEN_V13
                && __builtin_offsetof(settings_t, ve_ok) == SET_LEN_V14 && __builtin_offsetof(settings_t, dc_ok) == SET_LEN_V15
                && __builtin_offsetof(settings_t, cm_ok) == SET_LEN_V16 && __builtin_offsetof(settings_t, pv_ok) == SET_LEN_V18
-               && sizeof(settings_t) == SET_LEN_V19,
+               && __builtin_offsetof(settings_t, ub_ok) == SET_LEN_V19 && sizeof(settings_t) == SET_LEN_V20,
                "the two parts' settings after the eleventh release's, SEQ B's after them, the launcher's, OSC's, VELOCITY's, "
-               "DRUM CHANNEL's, the MIDI CC map last");
+               "DRUM CHANNEL's, the MIDI CC map, VOL A / B, the USER blocks last");
 _Static_assert(__builtin_offsetof(settings_t, flt_sm) == SET_LEN_V13 + 2u, "FILT KNOBS in OSC's padding (its byte 186, "
                "0 in every object 1.18C22 .. C34 saved)");
 #else
-_Static_assert(sizeof(settings_t) == SET_LEN_V10, "the eleventh release's settings: SET_LEN_V10 bytes");
+#define SET_LEN_UB0 SET_LEN_V10          /* (the object before the USER blocks, 1.19.29) */
+#define SET_LEN_V20 (SET_LEN_V10 + 20)
+_Static_assert(__builtin_offsetof(settings_t, ub_ok) == SET_LEN_V10 && sizeof(settings_t) == SET_LEN_V20,
+               "the eleventh release's settings: SET_LEN_V10 bytes, then the USER blocks (1.19.29)");
 #endif
 static settings_t set;
+static int bv_tabs(void) { return (set.bv ? set.bv : BV_DEF) == BV_TABS; }   /* (1.19.32) GLO > BLOCK VIEW TABS */
 #ifdef HYB_MULTI
 static UI_LATE uint32_t pv_cc_of(uint32_t p)   /* part p's volume controller (VOL A / B CC), 128 none */
 {
@@ -1082,19 +1213,20 @@ static UI_LATE int pv_cc(uint32_t c, uint32_t v)   /* audio interrupt: controlle
 /* (1.19.6) the MIDI CC map (GLO > MIDI > MIDI CC, GLO's settings): each line of the fixed map (a controller's patch
  * byte, named by the panel's parameter on it) can take another incoming number, by hand or learnt (cm_rec, cm_run);
  * one number, one line: a number given to a line is taken from the line that had it, which goes back to its own
- * number if that is free, else has none ("--"). A line's number moved: the CC acts through edit_set on the part edited
- * (panel, engine, undo, edit memory: the display follows, SAVE stores it), v x max / 127; its old number goes nowhere.
+ * number if that is free, else has none ("--"). A line's number moved: the CC acts on the part edited as its knob would
+ * (v x max / 127; 1.19.54: the engine takes it in the audio interrupt, cm_in, and the edit buffer follows from the main
+ * loop as for every controller on a patch parameter, cx_drain); its old number goes nowhere.
  * Lines kept: the engine's fixed map as before. Never mapped (pm_cc_bad): 1, 64, 120, 123, the VOL A / B CCs, 7 while
- * GLO > MIDI > CC 7 takes it */
-static volatile uint16_t cm_q[8];        /* audio interrupt -> main loop: (line << 7 | value) */
-static volatile uint8_t cm_h, cm_t;
+ * GLO > MIDI > CC 7 takes it, 0 and 32 while GLO > MIDI > PROG CHG is RX (1.19.28: Bank Select; learn does not take
+ * them either, pc_in has them first) */
 static volatile uint8_t cm_arm;          /* learn armed (cm_run: a line waiting) */
 static volatile uint8_t cm_lrn;          /* the controller learn took, | 0x80 */
 static uint8_t cm_ed, cm_v;              /* the list: 1 a line's number changed (cm_v, 128 none; learn armed), 2 RESET
                                           * ALL asked */
 static UI_LATE int pm_cc_bad(uint32_t c)
 {
-    return c == 1u || c == 64u || c == 120u || c == 123u || c == pv_cc_of(0) || c == pv_cc_of(1) || (c == 7u && set.vol_cc);
+    return c == 1u || c == 64u || c == 120u || c == 123u || c == pv_cc_of(0) || c == pv_cc_of(1) || (c == 7u && set.vol_cc)
+           || (!(c & ~32u) && PC_RX());   /* (1.19.28: CC 0 / 32 while PROG CHG is RX: Bank Select, pc_in) */
 }
 static UI_LATE uint32_t cm_tgt(const uint8_t *m, uint32_t c)   /* incoming c's line, 255 none */
 {
@@ -1119,21 +1251,7 @@ static UI_LATE uint32_t cm_put(uint8_t *m, uint32_t n, uint32_t t)   /* line t t
     if (u < 128u && m[u] == 0xFFu) m[u] = 0u;   /* (the line that lost it: its own number, if free) */
     return u < CM_NT && cm_num(m, u) >= 128u ? u : 255u;
 }
-static UI_LATE int cm_in(uint32_t c, uint32_t v)   /* audio interrupt: controller c, value v; 1 = taken */
-{
-    uint32_t t, h, f;
-    if (pm_cc_bad(c)) return 0;
-    if (cm_arm) { cm_lrn = (uint8_t)(c | 0x80u); return 1; }   /* (learning: the number, nothing set) */
-    if (!(t = set.cm[c])) return 0;      /* (its own line: the engine's fixed map) */
-    if (t != 0xFFu) {                    /* (queued; full: the newest replaced) */
-        h = cm_h;
-        f = ((h + 1u) & 7u) == cm_t;
-        if (f) h = (h - 1u) & 7u;
-        cm_q[h] = (uint16_t)((t - 1u) << 7 | v);
-        if (!f) cm_h = (uint8_t)((h + 1u) & 7u);
-    }
-    return 1;
-}
+static UI_LATE int cm_in(uint32_t st, uint32_t c, uint32_t v);   /* (audio interrupt; after ui.c) */
 static UI_LATE uint32_t cm_mig(uint32_t code, uint32_t k);   /* (a 1.19.2 .. 1.19.5 PLAY mode control's line) */
 #endif
 /* the arp sequencer shown's settings (two in the USB build: sq_mi's) */
@@ -1198,16 +1316,33 @@ static UI_LATE void midi_send_ch(uint32_t st, uint32_t d1, uint32_t d2)   /* a c
 }
 #endif
 
-static void qa_defaults(settings_t *s)   /* the quick-access list as shipped: FILTER 1, AMP ENV, LFO 1, LFO 2 */
+static __attribute__((noinline)) void qa_defaults(settings_t *s)   /* the quick-access list as shipped: USER 1 (1.19.29),
+                                          * FILTER 1, AMP ENV, LFO 1, LFO 2 (1.19.28 and before: from slot 1) */
 {
-    static const uint8_t D[QA_SLOTS] = {7, 16, 18, 19, QA_EMPTY, QA_EMPTY, QA_EMPTY, QA_EMPTY};
+    static const uint8_t D[QA_SLOTS] = {QA_USER, 7, 16, 18, 19, QA_EMPTY, QA_EMPTY, QA_EMPTY};
     uint32_t k;
     s->qa_ok = QA_V2;
     for (k = 0; k < QA_SLOTS; k++)
         s->qa[k] = D[k];
 }
 
-static void glo_defaults(settings_t *s)  /* GLO as shipped: no transpose, any channel, thru off, the clock received
+static UI_LATE void ub_defaults(settings_t *s)   /* (1.19.29) the USER blocks as shipped: USER 1 the filter's cutoff and
+                                          * resonance, the amp envelope's attack and release (the owner's choice); USER 2
+                                          * the filter envelope (its amount, attack, decay, sustain); USER 3 movement and
+                                          * effects (LFO 1's rate and amount, the effects' send, the chorus's mix); USER 4
+                                          * the oscillators (osc 1's shape, osc 2's detune, the balance, the sub) */
+{
+    static const uint8_t D[UB_NB][4] = {{40, 42, 59, 63}, {44, 54, 55, 56}, {67, 128 + 80, 113, 105}, {17, 26, 33, 34}};
+    uint32_t u, k;
+    s->ub_ok = UB_V1;
+    s->ak = AK_TEMPO;                    /* (1.19.30: ALGO the tempo, MASTER the volume, as before) */
+    s->mk = MK_DEF;
+    for (u = 0; u < UB_NB; u++)
+        for (k = 0; k < 4u; k++)
+            s->ub[u][k] = D[u][k];
+}
+
+static __attribute__((noinline)) void glo_defaults(settings_t *s)  /* GLO as shipped: no transpose, any channel, thru off, the clock received
                                           * (EXTERNAL), the device reconnected */
 {
     s->glo_ok = GLO_V1;
@@ -1226,7 +1361,7 @@ enum { VC_SOFT2, VC_SOFT, VC_NORMAL, VC_HARD, VC_HARD2, VC_N };   /* CURVE: SOFT
 #define VE_OFF 1u                        /* settings_t ve_fl: VELOCITY OFF */
 #define VE_DRUM 2u                       /* settings_t ve_fl: DRUM ACC VELOCITY (0: RAW, the keys' velocity as measured,
                                           * as before) */
-#define VE_FIX_DEF 100u                  /* FIXED as shipped */
+#define VE_FIX_DEF 127u                  /* FIXED as shipped (1.19.21: 127; 1.19.20 and before 100) */
 #define VE_TOP0 20u                      /* the top row's first key (C#5), VE_NTOP of them: no converter, the LED-line
                                           * probe's peak (touch_top_peak) */
 #define VE_NTOP 7u
@@ -1261,7 +1396,7 @@ static UI_LATE void ve_check(settings_t *s, int n)   /* GLO > VELOCITY: an older
     if (n < SET_LEN_V19 || s->pv_ok != PV_V1) {   /* (1.19.7: VOL A / B, an older object's: as shipped) */
         s->pv_ok = PV_V1;
         s->pv_st[0] = s->pv_st[1] = 0;
-        s->pv_pad = 0;
+        s->mig = 0;                      /* (1.19.67: no migration done; the byte held padding before 1.19.7) */
     }
     if (n < SET_LEN_V18 || s->cm_ok != CM_V1) {   /* (1.19.6: the MIDI CC map. 1.19.2 .. 1.19.5's object: each PLAY
                                           * mode control's CC to the line of its parameter then; an older one's: none) */
@@ -1271,7 +1406,11 @@ static UI_LATE void ve_check(settings_t *s, int n)   /* GLO > VELOCITY: an older
         for (k = 0; k < 128u; k++) s->cm[k] = 0;
         for (k = 0; k < 7u; k++)
             if (o[k] && o[k] <= 128u) cm_put(s->cm, o[k] - 1u, cm_mig(s->pm[k], k));
+        s->cs_off = 0;                   /* (1.19.48: CC SHOW ON; the byte held another field before 1.19.6) */
+        s->scc = 0;                      /* (1.19.55: SPLIT CC BOTH; the same) */
     }
+    if (s->cs_off > 1u) s->cs_off = 0;   /* (a damaged byte: ON, as shipped) */
+    if (s->scc > SCC_B) s->scc = 0;      /* (1.19.55: a damaged byte: BOTH, as shipped) */
 }
 #endif
 static UI_LATE void md_defaults(settings_t *s)   /* MIDI in and out as shipped: channel 1 to USB and Bluetooth, every
@@ -1285,7 +1424,12 @@ static UI_LATE void md_defaults(settings_t *s)   /* MIDI in and out as shipped: 
     s->clk_src = CS_ANY;
     s->sq_base = SQ_BASE1;
     s->eng = EN_ALL;
+#if FM1B_BLE && !defined(HYB_MULTI)
+    s->md_pad = (uint8_t)(DEF47 || !UAUTO_DEF ? 0u : MD_UAUTO);   /* (1.19.66, the owner's decision: UNISON AUTO ON as shipped; the
+                                          * other unison settings OFF, STEAL NOTES, as before) */
+#else
     s->md_pad = 0;
+#endif
 }
 #ifdef HYB_MULTI
 static UI_LATE void mx_defaults(settings_t *s)   /* the two parts as shipped: SINGLE, split at C4, B on channel 2, 8
@@ -1304,9 +1448,49 @@ static UI_LATE void mx_defaults(settings_t *s)   /* the two parts as shipped: SI
                                           * 0), MONO UNI MAX 6; until 1.18C47 one UNISON MAX for both, 2, and MONO UNI MAX 5) */
     s->mx_unim = 5u;
     s->mx_unx = (uint8_t)(DEF47 ? 0u : MX_UNX_S4 | MX_UNX_M6);
-    s->mx_uauto = 0;
+    s->mx_uauto = (uint8_t)(DEF47 ? 0u : UAUTO_DEF);   /* (1.19.66, the owner's decision: UNISON AUTO ON as shipped, OFF
+                                          * before; 1.19.67: a stored OFF set ON once, set_migrate, then the player's
+                                          * choice kept. DEF47: OFF, as the scripts and the emulator's null test
+                                          * written against those defaults) */
     s->mx_steal = 1u;
     s->mx_vcc[0] = s->mx_vcc[1] = 0;
+}
+/* (1.19.67) the one-time migrations of stored settings: each a bit of settings_t mig and the change it makes once,
+ * over the value stored (the owner's decisions for updating units); the bit set, the player's later choice is kept over
+ * later boots and updates. Kept in VOL A / B's padding, which 1.19.7 .. 1.19.66 keep as stored: a downgrade to one of
+ * them and back finds the bits and changes nothing again (to 1.19.6 or before, whose object ends before it: the bits
+ * are lost, the migrations run again on the way back). Applied by settings_load to every object it loads (so a write
+ * of the settings from a loaded copy, glo_save, carries the bits), to the defaults too (they hold the new values: the
+ * bits set, nothing changes). An object migrated at power-on is written by GLO's own auto-save (app_init: glo_touch_f,
+ * glo_idle). Returns the bits newly set. DEF47 (the host's gl47, the emulator's null-test build): none, nothing changed */
+#define MIG_UAUTO 1u                     /* 1.19.67: GLO > AUDIO > UNISON AUTO ON (UAUTO_DEF), once, even over a stored
+                                          * OFF (1.19.65's default or a choice: the two cannot be told apart) */
+#define MIG_BVTABS 2u                    /* 1.19.68: GLO > BLOCK VIEW TABS, once, over a stored STACK (the owner's decision;
+                                          * TABS is every build's default since 1.19.32, BV_DEF). A unit that ran
+                                          * 1.19.67 has MIG_UAUTO set and this bit clear: it gets this one alone. A
+                                          * stored default (BV_DEF0) or TABS is left as it is (the bit set all the same,
+                                          * so the object is written once). STACK chosen afterwards stays */
+#define MIG_SMART 4u                     /* 1.19.68: PLAY mode's SELECT assigned SMART explicitly set to DEFAULT once, which
+                                          * is MOD WHEEL since 1.19.67 (PM_DEFAULT[4]; the owner's decision). Any other
+                                          * choice on SELECT stays; SMART chosen afterwards stays. DEFAULT, not PM_MODW
+                                          * itself: 1.19.7 .. 1.19.66 take a code past their list (0x105) as damaged and
+                                          * reset all seven controls, but keep DEFAULT (SMART there) */
+#define MW_AONLY 0x80u                   /* (1.19.69, not a migration) GLO > MULTI > MOD WHEEL: 0 A+B (an older object's, the
+                                          * default: 1.19.67 .. 1.19.68 keep the bit through set_migrate, m | d; 1.19.7
+                                          * .. 1.19.66 keep the byte), 1 A: in LAYER and SPLIT the panel's wheel moves
+                                          * part A alone (mw_parts, mw_send) */
+#define MW_A1() ((set.mig & MW_AONLY) != 0u)
+#define MIG(b, x) do { if (!(m & (b))) { x; } d |= (b); } while (0)   /* a migration: bit b, the change x */
+static UI_LATE uint32_t set_migrate(settings_t *s)
+{
+    const uint32_t m = s->mig;
+    uint32_t d = 0;
+    if (DEF47) return 0;
+    MIG(MIG_UAUTO, s->mx_uauto = (uint8_t)UAUTO_DEF);
+    MIG(MIG_BVTABS, if (s->bv == BV_STACK) s->bv = BV_TABS);
+    MIG(MIG_SMART, if (s->pm[4] == PM_SMART) s->pm[4] = (uint16_t)PM_DEF);
+    s->mig = (uint8_t)(m | d);
+    return d & ~m;
 }
 static UI_LATE void sqb_defaults(settings_t *s)   /* SEQ B as shipped: PATTERN NONE (pattern 2 kept), the base
                                           * note C4 */
@@ -1330,7 +1514,7 @@ static UI_LATE void sqb_check(settings_t *s, int n)   /* settings_load: SEQ B's 
  * change at the bar's line (sq_qwant: the audio interrupt switches on the line) */
 #define LN_ROWS 16u
 enum { LN_NO, LN_REP, LN_X1, LN_X2, LN_X4, LN_X8, LN_NMODE };   /* (1.18C18: NO first: a row is NO until a pattern is set (then REP)) */
-static UI_LATE int ln_rows_bad(const uint8_t *t)   /* a table of LN_ROWS rows (4 bytes a row: SYNTH 1, SYNTH 2, the
+static UI_SMALL UI_LATE int ln_rows_bad(const uint8_t *t)   /* a table of LN_ROWS rows (4 bytes a row: SYNTH 1, SYNTH 2, the
                                           * drums, the mode) not valid */
 {
     uint32_t r, bad = 0;
@@ -1508,7 +1692,7 @@ static UI_LATE int sq_valid(const sq_pat_t *q, uint32_t k0, uint32_t k1)   /* st
     uint32_t k, ok = 1;
     for (k = k0; ok && k < k1; k++) {
         const sq_step_t *t = &q->st[k];
-        ok = (t->ev & 0x6Fu) < SQ_NEV && t->off >= -24 && t->off <= 24 && (t->la & 31u) <= SQ_LTOP && t->vel <= 127u;
+        ok = (t->ev & 0x6Fu) < SQ_NEV && t->off >= -SQ_OMAX && t->off <= SQ_OMAX && (t->la & 31u) <= SQ_LTOP && t->vel <= 127u;
     }
     return (int)ok;
 }
@@ -1538,9 +1722,10 @@ static UI_LATE void sq_load_to(sq_pat_t *q, uint32_t n)   /* pattern n from the 
         q->mark = tr[0];
         q->div = tr[1];
         q->lc = tr[2];
-        q->pad = (uint8_t)(tr[3] & SQ_PADM);   /* (PATCH ARP, 0 in every pattern written before 0.71: OFF; KEY
-                                          * LATCH, 0 before 0.75: ON; REC QUANT, 0 before 1.14: ON. A pattern saved
-                                          * keeps its own: GLO > SEQ's defaults never change it) */
+        q->pad = (uint8_t)(tr[3] & SQ_PADX);   /* (PATCH ARP, 0 in every pattern written before 0.71: OFF; KEY
+                                          * LATCH, 0 before 0.75: ON; REC QUANT, 0 before 1.14: ON; PLAY OVER, 0
+                                          * before 1.19.39: OFF. A pattern saved keeps its own: GLO > SEQ's defaults
+                                          * never change it) */
     }
     if (plat_store_read(xo, xf, &q->st[SQ_N], SQ_XREC - 4u) != (int)(SQ_XREC - 4u)
         || plat_store_read(xo, xf + SQ_XREC - 4u, xm, 4u) != 4 || xm[0] != SQ_XMARK || !sq_valid(q, SQ_N, SQ_NMAX))
@@ -1762,7 +1947,9 @@ static UI_LATE void uni_apply(void);
 static UI_LATE void osc_apply(void)      /* GLO > AUDIO > OSC and FILT KNOBS to both parts (taken at their next
                                           * block: synth.c) */
 {
+#if SY_OSC_CLEAN
     S.osc_clean = SB.osc_clean = set.osc_cl ? 1.f : 0.f;
+#endif
     S.flt_sm = SB.flt_sm = set.flt_sm ? 1u : 0u;
 }
 #endif
@@ -1814,9 +2001,68 @@ static UI_LATE uint32_t key_vel_drum(uint32_t k)   /* key k's for a drum accent:
 #define EV_PARAM_A 0x03u                 /* (a byte of part A's patch, whichever part is edited) */
 #define EV_KEY_A 0x04u                   /* (a key's note to part A alone, d2 the velocity, 0 off: key_out) */
 #define EV_KEY_B 0x05u                   /* (the same to part B) */
+#define EV_CC_B 0x06u                    /* (1.19.68) a controller (d1) to part B alone, d2 its value: the panel's MOD WHEEL
+                                          * in CHANNELS with part B edited (mw_send); taken with the keys' codes */
 #define PATCH_REQ_B 0x2000               /* patch_req: pbuf into part B */
 #endif
 #define TP_BYTE 144u                     /* the tempo's patch byte (B 16: bpm - 63) */
+/* (1.19.68, the owner's decision: "the mod wheel shall also work for part B") the panel's MOD WHEEL goes to the parts
+ * the panel's keys play now (sq_parts_key): SINGLE part A, LAYER and SPLIT both (a wheel acts on both halves),
+ * CHANNELS the part edited (ed_part). Each part keeps its own wheel (the engine's cc[1]): the control shows and
+ * continues from the value of the part(s) it addresses now (LAYER, SPLIT: part A's), so changing the part edited
+ * gives no jump at the next turn; a value turned within 300 ms is the control's own (the engine's queue may lag a
+ * block), unless the parts changed since (mw_t's low bits). A received CC 1 keeps its routing by channel */
+#ifdef HYB_MULTI
+static UI_LATE uint32_t mw_parts(void)
+{
+    if (set.mx_mode == SY_M_LAYER || set.mx_mode == SY_M_SPLIT) return MW_A1() ? 1u : 3u;   /* (1.19.69: GLO >
+                                          * MULTI > MOD WHEEL A: part A alone) */
+    return set.mx_mode == SY_M_CHANNELS && ed_part ? 2u : 1u;
+}
+#define MW_CC(m) ((m) == 2u ? SB.cc[1] : S.cc[1])
+#else
+#define mw_parts() 1u
+#define MW_CC(m) S.cc[1]
+#endif
+static UI_LATE uint32_t mw_get(void)     /* the wheel's value as the control shows it and continues from */
+{
+    const uint32_t m = mw_parts();
+    return plat_ms() - (mw_t & ~3u) < 300u && (mw_t & 3u) == m ? mw_v : MW_CC(m);
+}
+#ifdef HYB_MULTI
+#define POV_SQ (SQ_BMO ? 0u : (uint32_t)ed_part)   /* (1.19.69 rec_pov, 1.19.70 P_POV) the arp sequencer PLAY OVER's
+                                          * controls act on: the part edited's; SINGLE: SEQ A (SEQ B is MIDI only) */
+#define POV_PAD sqpa[POV_SQ].pad
+#else
+#define POV_PAD sqp.pad
+#endif
+static UI_LATE uint32_t pov_get(void) { return SQ_FON(POV_PAD, SQ_POV); }   /* (1.19.70) that PLAY OVER: 1 ON */
+static void ev_put(uint32_t st, uint32_t d1, uint32_t d2);
+#ifdef HYB_MULTI
+static UI_LATE void ev_put2(uint32_t a, uint32_t b);
+#endif
+static UI_LATE void mw_send(uint32_t v)  /* the wheel at v: a CC 1 to the parts the keys play (mw_parts), as a
+                                          * received CC 1 reaches a part (the engine's sy_midi) */
+{
+    const uint32_t m = mw_parts();
+    mw_v = (uint8_t)v;
+    mw_t = (plat_ms() & ~3u) | m;
+#ifdef HYB_MULTI
+    if (m == 2u) { ev_put(EV_CC_B, 1u, v); return; }   /* (CHANNELS, part B: B alone) */
+    if (m == 1u && set.mx_mode != SY_M_SINGLE && set.mx_mode != SY_M_CHANNELS) {   /* (1.19.69, MOD WHEEL A in LAYER and
+                                          * SPLIT: part A alone. The panel's way to the engine has no controller for A
+                                          * alone (multi_route: both parts), and the audio path is not changed for it:
+                                          * the CC 1 to both and part B's own value back to B alone (EV_CC_B), both
+                                          * published at once (ev_put2), so the audio interrupt takes them in one drain,
+                                          * before the block renders: B's wheel stays (its engine queue: v, then its
+                                          * own; with SMOOTH its glide's target is its own again) */
+        ev_put2(0xB0u | 1u << 8 | v << 16, EV_CC_B | 1u << 8 | (uint32_t)SB.cc[1] << 16);
+        return;
+    }
+#endif
+    ev_put(0xB0u, 1u, v);                /* (the setup's routing for the panel, multi_route: SINGLE and CHANNELS part
+                                          * A, LAYER and SPLIT both) */
+}
 /* the tempo running (tp_set): the engine's byte + 1 (0: none yet). A patch changed while a sequencer runs keeps it
  * (the patch's own byte not changed: no edit, no undo step); changed while both are stopped, the new patch's. The USB
  * build's two parts share it. ALGO turns it from there (param_turn), HOME shows it. Two parts, 1.18: the global tempo,
@@ -1824,6 +2070,8 @@ static UI_LATE uint32_t key_vel_drum(uint32_t k)   /* key k's for a drum accent:
  * settings keep it (set.tempo, saved by SAVE: glo_save, mx_save_set); both panel copies' B 16 hold it (shadow_send,
  * edit_set) */
 static volatile uint8_t tp_run PLAT_POOL;
+static uint16_t tp_xs PLAT_HIRAM;        /* (1.19.59) the clock's tempo as shown (0: no clock; tp_show) */
+static uint16_t tp_wl PLAT_HIRAM;        /* (1.19.59) the tempo shown at the last look (tp_watch) */
 #define EVQ 64u
 static uint32_t evq[EVQ];
 static volatile uint32_t ev_w, ev_r;
@@ -1850,19 +2098,70 @@ static void shx_sync(void);
 #define SHX_EB(b, v) (v)
 #endif
 static volatile int32_t lat_req = -1;
-static volatile uint8_t re_cc PLAT_POOL;  /* (the audio interrupt: a controller went to the engine; remote.c tells it) */
+#ifdef HYB_MULTI
+/* (1.19.54, the owner's decision: "when someone works on a sound with an external controller, that must be kept when the
+ * patch is saved") every controller in (USB, the TRS jack, Bluetooth) that addresses a patch parameter the panel can
+ * edit, on its fixed number or on a learned / moved line, acts as the panel's knob: the engine takes it in the audio
+ * interrupt, block-accurate (the fixed map as ever, eng_to; a moved line resolved there, cm_in), and the audio
+ * interrupt notes the byte's new value per part (cx_put); the main loop puts it into the edit buffer (cx_drain at every
+ * frame that sees a new one, and before any edit of the panel's: the last one wins), as an edit (the edited mark, the
+ * undo step coalesced as a knob's turn) but without sending it to the engine again; SAVE stores it, a patch change
+ * discards it as any edit. The knob cell and CC SHOW follow at the strip's rate (cs_run). docs/v1.19.54.md */
+static volatile uint32_t cx_w PLAT_HIRAM;   /* the audio interrupt: the newest such controller, bits 0-6 its number,
+                                          * bits 7-8 the parts it set (bit 0 A, bit 1 B), bits 16-31 a count */
+static uint8_t cx_v[2][256] PLAT_HIRAM;  /* each part's bytes as the controllers last set them (the engine's) */
+static uint32_t cx_d[2][2][8] PLAT_HIRAM;   /* [bank][part]: a bit a byte set since the bank was last read */
+static volatile uint8_t cx_e PLAT_HIRAM; /* the bank the audio interrupt marks; the main loop turns it to read the other
+                                          * (the audio interrupt never writes the bank being read: no lock needed) */
+static uint32_t cx_seen PLAT_HIRAM;      /* cx_w as cx_drain last took it */
+static uint16_t cm_pc[128] PLAT_HIRAM;   /* a moved line's parameter as the audio interrupt found it (cm_par): (the line +
+                                          * 1) << 8 | param_ix's index, per incoming number */
+/* the fixed map's numbers whose byte has a parameter on the panel (param_of; the host checks it: "cxpais"): 5, 10,
+ * 17-31 (18 and 23 the PWs on the waves' knobs), 33-49, 51-63, 67-91, 93, 94, 97-102, 105-110, 112-119 */
+static const uint32_t CX_PA[4] = {0xFFFE0420u, 0xFFFBFFFEu, 0x6FFFFFF8u, 0x00FF7E7Eu};
+static struct {
+    uint32_t pend, t, rt;                /* (1.19.48, GLO > MIDI > CC SHOW) the controller to show (bits 0-8 cx_w's
+                                          * number and parts; bit 24 one waits; 1.19.53: bit 26 the rows to draw again,
+                                          * CS_ROWS); when the last was shown; when the rows were drawn for one */
+} cs PLAT_HIRAM;
+#ifdef CX_TEST_LOG
+/* (1.19.54, a test build only) the controllers' timing for the emulator (docs/v1.19.54.md section 2): the audio
+ * interrupt's blocks counted (tl_blk); CC 40 and CC 74 as they arrive (blk << 8 | value), every value the engine is
+ * given for patch byte 40 (bit 31 set) and (1.19.54) every value the edit buffer takes for it (bit 30, cx_take); read
+ * with the emulator's --dump at the end of a run (build/t54/emu, tl_an.py in the note) */
+#define TL_N 768u
+static volatile uint32_t tl_log[TL_N] PLAT_HIRAM;
+static volatile uint32_t tl_n PLAT_HIRAM, tl_blk PLAT_HIRAM;
+#define TL_PUT(w) do { if (tl_n < TL_N) tl_log[tl_n++] = (w); } while (0)
+#endif
+#define CS_WAIT (1u << 24)
+#define CS_ROWS (1u << 26)
+#define CS_FULL (1u << 27)               /* (1.19.55) the rows whole (cx_cols: a byte shown elsewhere than one cell) */
+#define CS_COL0 28u                      /* (1.19.55) bits 28-31: the lit row's columns alone (cx_cols) */
+#define CS_RALL (0xFu << CS_COL0 | CS_FULL | CS_ROWS)   /* (the rows' bits of cs.pend; the rest CC SHOW's) */
+static UI_LATE void cx_put(uint32_t pm, uint32_t by, uint32_t v, uint32_t c)   /* audio interrupt: parts pm's byte by set
+                                          * to v by controller c (the engine has it) */
+{
+    uint32_t k;
+    for (k = 0; k < 2u; k++)
+        if (pm >> k & 1u) { cx_v[k][by] = (uint8_t)v; cx_d[cx_e & 1u][k][by >> 5] |= 1u << (by & 31u); }
+    cx_w = ((cx_w >> 16) + 1u) << 16 | pm << 7 | c;
+}
+#endif
 static volatile uint8_t seq_req PLAT_POOL;   /* MIDI START (1) / STOP (2) with CLOCK EXTERNAL, for input() (the pool:
                                           * the Bluetooth build's RAM is full) */    /* the latency setting to take */
 /* the latency modes (GLO), all with the reference's two blocks (SY_OPT_LATENCY; the effects on the second core a block
- * later, SY_OPT_FXPIPE); they differ in the platform's FIFO (plat_audio_fifo) and the voices it gives room for:
- * LOW renders in the audio interrupt (12 voices); MED a block ahead (2.9 ms more, 14 voices); HIGH two blocks ahead
- * (5.8 ms more, 16 voices): renders may then run past their time, several in a row, as long as the average stays
- * under it. The codes as saved: 1 LOW (the first releases' MED), 2 MED (their HIGH: the same block ahead), 3 HIGH; the
- * first releases' 0 (LOW, notes at the next block: dropped) is taken as LOW */
+ * later, SY_OPT_FXPIPE); they differ in the platform's FIFO (plat_audio_fifo) and the voices it gives room for.
+ * 1.19.42 (the owner's choice: one block deeper each, the render in the audio interrupt dropped): LOW a block ahead
+ * (14 voices); MED two blocks ahead (2.9 ms more than LOW, 16 voices: 1.19.41's HIGH, the factory default); HIGH three
+ * blocks ahead (5.8 ms more than LOW, 16 voices: a block more of room for the load's peaks). Each renders in the
+ * platform's lower-priority interrupt: a render may run past its time, several in a row, as long as the average stays
+ * under it, so the overload handling judges the average in every mode (rvq_tick, the governor). The code is the blocks
+ * ahead (lat_fifo); an object saved before 1.19.42 (no LAT_V2) is taken by its depth: its HIGH (2 blocks) as MED, its
+ * MED (1 block) and LOW (0: the render in the audio interrupt, 12 voices) as LOW */
 #define LAT_LOW 1u
 #define LAT_MED 2u
 #define LAT_HIGH 3u
-#define VOICES_STD 12
 static int voice_cap(void);
 
 static uint16_t ev_drop;                 /* (after 1.08) the messages ev_put dropped since power-on (GLO > ABOUT > DIAGNOSIS) */
@@ -1880,6 +2179,21 @@ static void ev_put(uint32_t st, uint32_t d1, uint32_t d2)   /* main loop */
     RING_PUBLISH();
     ev_w = w + 1u;
 }
+#ifdef HYB_MULTI
+static UI_LATE void ev_put2(uint32_t a, uint32_t b)   /* (1.19.69, main loop) two events (as ev_put builds them) made
+                                          * visible to the audio interrupt at once: one drain takes both or neither */
+{
+    const uint32_t w = ev_w;
+    if (w - ev_r >= EVQ - 1u) {
+        if (ev_drop < 0xFFFFu) ev_drop++;
+        return;
+    }
+    evq[w % EVQ] = a;
+    evq[(w + 1u) % EVQ] = b;
+    RING_PUBLISH();
+    ev_w = w + 2u;
+}
+#endif
 
 /* ------------------------------------------------------ the step sequencer --- */
 /* 16, 32 or 64 steps (its LENGTH) of 1/16 at the tempo the engine's LFO clock uses (S.bpm_now: the MIDI clock's
@@ -1939,24 +2253,15 @@ static struct {
     uint8_t mute;                        /* the synth's next blocks not heard (eng_wake) */
     uint8_t syn;                         /* the engine takes MIDI (the synth on, not fading out) */
 } eng;
-static UI_LATE void eng_clock(uint32_t st)   /* audio interrupt, the synth off: a MIDI clock or transport message on
-                                          * the engine's clock fields, as synth.c apply_event takes it (the tempo's
-                                          * part; the arpeggiator's glide-in starts again with the synth, eng_wake) */
-{
-    if (st == 0xFAu || st == 0xFBu) {
-        S.xclk_on = 1;
-        if (st == 0xFAu) S.xclk_ticks = 0;
-        S.xclk_frames = -1e9f;           /* (the start to the first tick is no spacing) */
-    } else if (st == 0xFCu)
-        S.xclk_on = 0;
-    else if (st == 0xF8u) {
-        if (S.xclk_frames > 0.f && S.xclk_frames < S.fs)
-            S.xclk_per = S.xclk_per > 0.f ? 0.75f * S.xclk_per + 0.25f * S.xclk_frames : S.xclk_frames;
-        S.xclk_frames = 0.f;
-        S.xclk_on = 1;
-        S.xclk_ticks++;
-    }
-}
+/* audio interrupt, the synth off: a MIDI clock or transport message on the engine's clock fields, as synth.c apply_event
+ * takes it (1.19.14: the engine's own sy_clock, one copy; the arpeggiator's glide-in starts again with the synth,
+ * eng_wake) */
+#define eng_clock(st) sy_clock(&S, (int)(st))
+/* (1.19.10) the app's sequencers' tempo (sq_block, xk_rt, RECORD's rec_abs): the MIDI clock's tick by tick as
+ * before 1.19.10 (the engine's bpm_now now follows whole windows of ticks, synth.c sy_xclk_tick: the delay, the
+ * arpeggiator, the LFOs, the key lights' beat), so CLK LOCK and CLK OFFSET behave exactly as they did */
+#define CK_BPM() (S.xclk_on && S.xclk_per > 0.f ? 60.f * S.fs / (24.f * S.xclk_per) \
+                  : S.bpm_now > 1.f ? S.bpm_now : (float)S.patch[128 + 16] + 63.f)
 static UI_LATE void eng_panic(void);
 static UI_LATE void eng_midi(uint32_t st, uint32_t d1, uint32_t d2)   /* audio interrupt: a message to the engine
                                           * (sy_midi), the synth off: the clock's to eng_clock, a patch byte
@@ -1969,12 +2274,15 @@ static UI_LATE void eng_midi(uint32_t st, uint32_t d1, uint32_t d2)   /* audio i
     else if (st >= 0xF8u) eng_clock(st);
 }
 #ifdef HYB_MULTI
-enum { EM_A, EM_B, EM_KEYS, EM_IN };     /* eng_to: part A alone, part B alone, the panel's keys (by the setup), MIDI in
+enum { EM_A, EM_B, EM_KEYS, EM_IN };     /* (EM_A 0, EM_B 1: SCC_A - 1, SCC_B - 1, app_render; the part, cm_in) eng_to: part A alone, part B alone, the panel's keys (by the setup), MIDI in
                                           * (by the setup and part B's channel) */
 static UI_LATE void eng_to(uint32_t to, uint32_t st, uint32_t d1, uint32_t d2)   /* audio interrupt: eng_midi's, two parts */
 {
     sy_synth *p = to == EM_B ? &SB : &S;
     if (st == SY_EV_PARAM && d2 > 127u) d2 = 127u;
+#ifdef CX_TEST_LOG
+    if (d1 == 40u && (st == SY_EV_PARAM || (st & 0xF0u) == 0xB0u)) TL_PUT(0x80000000u | tl_blk << 8 | d2);
+#endif
     if ((st & 0xF0u) == 0xB0u && d1 == 120u) eng_panic();   /* (1.18C49: all sound off, the tails too: the panel's
                                           * PANICs and MIDI in's CC 120; CC 123, all notes off, releases the notes alone) */
     if (eng.syn) {
@@ -2050,6 +2358,10 @@ static float host_rq_h;                  /* (1.14, the host: RECORD's last key, 
 static int sq_qbusy;                     /* (the host: sq_qidle held off, hostcmd.c "qbusy") */
 static uint32_t sq_fulls, sq_ncol;      /* (the host, 0.97: a sequencer's page drawn whole; its parts drawn) */
 static uint32_t host_pl;                 /* (the host, 1.18C35: patches loaded, auditioned; hostcmd.c "plload") */
+static char host_rto[24];                /* (the host, 1.19.12: the transport's calls since "rtoclr", hostcmd.c "rtois": S
+                                          * seq_play's start, P its stop, M its MIDI START, L ln_play, Q ln_seq_play) */
+static uint8_t host_rto_n;
+static void host_rto_put(char c) { if (host_rto_n < sizeof host_rto - 1u) host_rto[host_rto_n++] = c; }
 static uint8_t sq_lastn[2];              /* (the host simulator: each arp sequencer's last note on, hostcmd.c) */
 static uint16_t sq_lastt[2];             /* (the host simulator: its tick in the loop) */
 static uint8_t sq_lastv[2];              /* (the host simulator, 1.02: its velocity; the last note-off's tick) */
@@ -2086,12 +2398,43 @@ static struct {
 #define PL_INIT (fv.n + 1u + RZ1)       /* its line INIT (the bank's patches after it) */
 static volatile uint8_t fv_aud PLAT_POOL;   /* the editor's audition on: part A plays it, the rest muted (pv_glide,
                                           * dr's gain, sq_out, key_out) */
+#ifdef HYB_MULTI
+/* (1.19.39) PLAY OVER: a solo note (a key's, HOLD's or a MIDI note's on a part whose arp sequencer runs with PLAY
+ * OVER ON) and the sequencer's notes share the part's voices; the engine knows a note by its pitch alone (a note-off
+ * ends every voice of its key). So the audio interrupt keeps which pitches sound as solo notes on each part (sq_own,
+ * set by a solo note-on, cleared by its note-off and by PANIC) and the sequencer's notes as ever (nt[]): a note-off
+ * of one goes to the engine only when the other does not hold that pitch there (its note-off ends both later), and
+ * a step struck on a pitch the solo holds restarts it (an off before its on: one voice, not one more per step). Not
+ * for a sequencer's notes fed to the patch's arpeggiator (PATCH ARP ON, its B 1 on): they are its keys, not voices.
+ * The solo notes reach the engine as plain notes (SY_PLAIN), never the arpeggiator's keys */
+static uint32_t sq_own[SQ_NI][4] PLAT_POOL;
+#define SQ_OWNS(p, n) (sq_own[p][(n) >> 5 & 3u] >> ((n) & 31u) & 1u)
+#define SQ_PFED(p) (((p) ? SB.patch[129] : S.patch[129]) != 0)   /* (its part's arpeggiator on: notes are its keys) */
+static UI_LATE void sq_so_eng(uint32_t p, uint32_t n, uint32_t v)   /* audio interrupt: solo note n on part p, on (v)
+                                          * or off (v 0), to the engine as a plain note and kept in sq_own; arp
+                                          * sequencer p sounding that pitch itself: an on restarts it (one voice), an
+                                          * off is left to the sequencer's */
+{
+    const uint32_t b = 1u << (n & 31u), w = n >> 5 & 3u;
+    uint32_t i, h = 0;
+    if (sqr[p].on && !SQ_PFED(p))
+        for (i = 0; i < SQ_NT; i++) h |= sqr[p].nt[i].live && sqr[p].nt[i].note == n;
+    if (v) sq_own[p][w] |= b; else sq_own[p][w] &= ~b;
+    if (h ? v != 0u : !v) eng_to(p ? EM_B : EM_A, 0x80u, n | SY_PLAIN, 0u);   /* (the sequencer has the pitch: before
+                                          * the on, the off its own; else the off alone) */
+    if (v) eng_to(p ? EM_B : EM_A, 0x90u, n | SY_PLAIN, v);
+}
+#endif
 static UI_LATE void sq_out(uint32_t p, uint32_t st, uint32_t note, uint32_t vel)   /* audio interrupt: a note to arp
                                           * sequencer p's part and out (st | SQ_MO: out alone, 1.02) */
 {
     if (fv_aud && !p) st |= 0x100u;      /* (1.18C33: the favorites editor's audition on part A: SEQ A's notes out
                                           * alone, it runs on unheard) */
 #ifdef HYB_MULTI
+    if (!(st & 0x100u) && SQ_OWNS(p, note) && !SQ_PFED(p)) {   /* (1.19.39: a solo note holds the pitch, PLAY OVER) */
+        if (st == 0x90u) eng_to(p ? EM_B : EM_A, 0x80u, note, 0u);   /* (struck: the pitch restarts, one voice) */
+        else st |= 0x100u;               /* (an off: the solo's note-off ends it) */
+    }
     if (!(st & 0x100u) && !(p && SQ_BMO)) eng_to(p ? EM_B : EM_A, st, note, vel);   /* (SEQ A plays part A, on OUT
                                           * CHANNEL; SEQ B part B, on part B's channel, none set: OUT CHANNEL. 1.19.3:
                                           * SINGLE, SEQ B MIDI out alone: part B has no voices there) */
@@ -2240,6 +2583,7 @@ static UI_LATE uint32_t sq_latch(void)   /* audio interrupt, a block's start, SQ
 {
     uint32_t w, c[4], s = 0;
     if (SQI.lclr || sq_metro == 1u + SQ_IIX) { sq_lat_clr(); return 0; }
+    if (SQPI.pad & SQ_POV) return 0;     /* (1.19.39: PLAY OVER: the keys are no input, the latch kept as it was) */
     for (w = 0; w < 4u; w++) {
         c[w] = SQI.keys[w] | SQI.midi[w];
         s |= c[w] & ~SQG.hd[w];
@@ -2345,10 +2689,11 @@ static UI_LATE uint32_t sq_chord(const sq_pat_t *q, const sq_step_t *t, int8_t *
 }
 static UI_LATE uint32_t sq_input(uint8_t *in)   /* audio interrupt: SQI's input notes now, lowest first (16 at
                                           * most): the keys and MIDI notes held; none held, KEY LATCH ON: those
-                                          * latched. Their count (0: none) */
+                                          * latched. Their count (0: none). 1.19.39: PLAY OVER ON, none held */
 {
+    const uint32_t po = SQPI.pad & SQ_POV;
     uint32_t i, w, n = 0, b, m[4], any = 0;
-    for (w = 0; w < 4u; w++) any |= m[w] = SQI.keys[w] | SQI.midi[w];
+    for (w = 0; w < 4u; w++) any |= m[w] = po ? 0u : SQI.keys[w] | SQI.midi[w];
     if (!any && !(SQPI.pad & SQ_NLAT))   /* (none held, KEY LATCH ON: the notes held last, latched; none: the BASE NOTE) */
         for (w = 0; w < 4u; w++) m[w] = SQI.lat[w];
     for (w = 0; w < 4u; w++) {
@@ -2396,8 +2741,14 @@ static UI_LATE void sq_follow(void)      /* audio interrupt, a block's start, SQ
 static UI_LATE void sq_fire(const sq_step_t *p)   /* audio interrupt: step p played now */
 {
     uint32_t i, w, n, ev = p->ev & 15u, lv;
+    int32_t o = p->off;
     uint8_t in[16];
     int8_t co[SQ_CHV];
+    if ((SQPI.pad & SQ_POV) && (ev == SQ_POLY || ev - SQ_FING < 8u)) {   /* (1.19.39: PLAY OVER, no fingers: FING n
+                                          * a NOTE with its OFFSET, FING POLY the base note alone; the step kept) */
+        if (ev == SQ_POLY) o = 0;
+        ev = SQ_NOTE;
+    }
     n = sq_input(in);                    /* the input notes, lowest first (16 at most) */
     if (!n) {                            /* (none held, none latched: the BASE NOTE, so a sequencer started from its page
                                           * sounds; OFF: silent. An input note replaces it at the next step) */
@@ -2413,8 +2764,7 @@ static UI_LATE void sq_fire(const sq_step_t *p)   /* audio interrupt: step p pla
             if (bs + (uint32_t)(int32_t)co[i] < 128u) in[n++] = (uint8_t)(bs + (uint32_t)(int32_t)co[i]);
     } else if (ev != SQ_POLY) {          /* (NOTE: the base + OFFSET; FING n: a finger not held, skipped; 1.18C31: its
                                           * note + OFFSET; out of range, either: skipped) */
-        const uint32_t x = ev == SQ_NOTE ? in[0] + (uint32_t)(int32_t)p->off
-                           : ev - SQ_FING < n ? in[ev - SQ_FING] + (uint32_t)(int32_t)p->off : 128u;
+        const uint32_t x = ev == SQ_NOTE ? in[0] + (uint32_t)o : ev - SQ_FING < n ? in[ev - SQ_FING] + (uint32_t)o : 128u;
         in[0] = (uint8_t)x;
         n = x < 128u;
     }
@@ -2649,7 +2999,7 @@ static UI_LATE void xk_rt(uint32_t st)   /* audio interrupt, CLOCK EXTERNAL: a c
     xk.tl = xk.t;
     if (ck.on && (int32_t)ck.mt >= 0) {  /* the error: the clock's place at this block's start less the master's (its
                                           * tick taken at that block) */
-        const float bpm = S.bpm_now > 1.f ? S.bpm_now : (float)S.patch[128 + 16] + 63.f;   /* (sq_block's) */
+        const float bpm = CK_BPM();      /* (sq_block's) */
         float d = xk.oph - (float)xk.cnt * (16.f / 3.f), e;
         if (d >= 64.f) d -= 128.f; else if (d < -64.f) d += 128.f;
         e = d * 15.f / (32.f * bpm) + (float)set.ck_ofs * 1e-3f;
@@ -2693,6 +3043,8 @@ extern const float SY_DIST5_G[128], SY_DIST5_L[128];
 float sy_exp2_f(float x);
 float sy_log2_f(float x);
 float sy_tanpi_f(float f);
+float sy_sin2pi_f(float t);             /* (1.19.28: the cold callers, dr_level's makeup and the factory wave's trim; the
+                                         * same code as sy_sin2pi's out-of-line copy here was: -154 B) */
 #define sy_exp2(x) sy_exp2_f(x)
 #define sy_log2(x) sy_log2_f(x)
 #define sy_tanpi(x) sy_tanpi_f(x)
@@ -2833,7 +3185,7 @@ static UI_LATE void dr_sends(void)       /* main loop: the kit's SENDs to the bu
     S.dr_b = ds.b;
     if (dw != was) S.fx_wake = 1;
 }
-static UI_LATE void dr_level(void)       /* main loop: LEVEL (set.dr_lev) and DRUM DRIVE (drk.drv) to the drums */
+static UI_SMALL UI_LATE void dr_level(void)       /* main loop: LEVEL (set.dr_lev) and DRUM DRIVE (drk.drv) to the drums */
 {
     const uint32_t lv = set.dr_lev > DR_LCLEAN ? DR_LCLEAN : set.dr_lev, t = (drk.drv & 15u) < DV_N ? drk.drv & 15u : DV_WARM;
     float dd, it, w, sw = 0.f, sd = 0.f;
@@ -2879,7 +3231,7 @@ static UI_LATE void dr_level(void)       /* main loop: LEVEL (set.dr_lev) and DR
                                           * of 100's for every curve) */
         const float a = 0.45f * sy_exp2(-0.18f * (float)i);
         for (j = 0; j < 16u; j++) {
-            const float x = a * sy_sin2pi((float)j * (1.f / 16.f)), y = dv_curve(t, x);
+            const float x = a * sy_sin2pi_f((float)j * (1.f / 16.f)), y = dv_curve(t, x);
             sd += x * x;
             sw += y * y;
         }
@@ -2940,6 +3292,89 @@ typedef struct {                         /* a hit (mk_hat.py) */
 #include "hat_tab4.h"
 #else
 #include "hat_tab.h"
+#endif
+#ifdef HYB_HAT_EXT
+/* (1.19.58, the flash layout study: docs/flash-layout-study.md) the 8-bit table's HAT_MU, HAT_E, HAT_D not in the image
+ * but in the object at PLAT_XDATA0 (0x93000; hat/mk_ext.py makes it from hat_tab.h at the build, fm1.toml gen and
+ * xdata0; the update writes it with the app area in the same session), read in place through the flash's plain XIP
+ * window at constant addresses: the audio path's code is the same instructions as with the tables in the image
+ * (PLAT_DATA_CONST; plat_data(HX_BASE) is that address, checked at power-on, hx_check). hat_tab.h's arrays stay
+ * unreferenced (dropped by the linker). Without the object, a damaged one or one of another build (magic, version,
+ * length, CRC-32 against the numbers this image was built with, hat_ext.h): MODEL SMP plays the synthesized hat, the
+ * strip says so once after power-on and when a hat with SMP is chosen on the kit's page (hx_say) */
+#include "hat_ext.h"
+#if HAT_BITS != 8u
+#error "HYB_HAT_EXT: the 8-bit table only"
+#endif
+#ifdef PLAT_HOST
+static const int16_t *const hx_mu0 = HAT_MU;   /* (the host simulator: its object made from the arrays, hx_host) */
+static const uint8_t *const hx_e0 = HAT_E, *const hx_d0 = HAT_D;
+static const uint32_t hx_n[3] = {sizeof HAT_MU, sizeof HAT_E, sizeof HAT_D};
+#endif
+#define HX_XIP(o) (PLAT_DATA_CONST(HX_BASE) + (o))   /* (plat_data's pointer, a constant) */
+#undef HAT_D
+#define HAT_D (HX_XIP(HX_D_OFF))
+#define HAT_E (HX_XIP(HX_E_OFF))
+#define HAT_MU ((const int16_t *)HX_XIP(HX_MU_OFF))
+static uint8_t hx_ok PLAT_HIRAM;         /* the object checked at power-on (hx_check, always set): the sampled hat may play
+                                          * (.hiram: not among the merged globals the audio interrupt reads) */
+static uint32_t hx_crc(const uint8_t *b, uint32_t n)   /* CRC-32 (zlib's), four bits a step */
+{
+    static const uint32_t T[16] = {
+        0x00000000u, 0x1DB71064u, 0x3B6E20C8u, 0x26D930ACu, 0x76DC4190u, 0x6B6B51F4u, 0x4DB26158u, 0x5005713Cu,
+        0xEDB88320u, 0xF00F9344u, 0xD6D6A3E8u, 0xCB61B38Cu, 0x9B64C2B0u, 0x86D3D2D4u, 0xA00AE278u, 0xBDBDF21Cu};
+    uint32_t c = 0xFFFFFFFFu, i;
+    for (i = 0; i < n; i++) {
+        c ^= b[i];
+        c = (c >> 4) ^ T[c & 15u];
+        c = (c >> 4) ^ T[c & 15u];
+    }
+    return ~c;
+}
+#ifdef PLAT_HOST
+static uint8_t hx_host_mode;             /* (the host: hostcmd.c "hatx": 0 the object as the update writes it, 1 none,
+                                          * 2 one bit of it flipped, 3 another build's; the next "reboot" sees it) */
+static void hx_host(void)                /* (the host: the simulated flash's XDATA0 as the update leaves it) */
+{
+    static uint8_t o[16u + HX_LEN];
+    static int8_t done = -1;
+    uint32_t k, c;
+    if (done == (int8_t)hx_host_mode) return;
+    done = (int8_t)hx_host_mode;
+    for (k = 0; k < 0x4000u; k += 0x1000u) plat_data_erase(HX_BASE + k);
+    if (hx_host_mode == 1u) return;
+    memset(o, 0, sizeof o);
+    memcpy(o + HX_MU_OFF, hx_mu0, hx_n[0]);   /* (mk_ext.py's layout: hat_ext.h's offsets) */
+    memcpy(o + HX_E_OFF, hx_e0, hx_n[1]);
+    memcpy(o + HX_D_OFF, hx_d0, hx_n[2]);
+    c = hx_crc(o + 16, HX_LEN);
+    if (c != HX_CRC) plat_log("hat data: the host's object differs from mk_ext.py's");
+    if (hx_host_mode == 3u) c ^= 1u;     /* (another build's: its CRC) */
+    memcpy(o, "IKXT\1\0\0\0", 8);
+    for (k = 0; k < 4u; k++) { o[8 + k] = (uint8_t)(HX_LEN >> 8 * k); o[12 + k] = (uint8_t)(c >> 8 * k); }
+    if (hx_host_mode == 2u) o[16u + HX_LEN / 2u] ^= 4u;   /* (one bit of the payload flipped) */
+    plat_data_write(HX_BASE, o, sizeof o);
+}
+#endif
+static UI_SMALL void hx_check(void)
+{
+    const uint8_t *h = plat_data(HX_BASE);
+    hx_ok = 0;
+#ifdef PLAT_HOST
+    hx_host();
+#endif
+    if (!h || h != HX_XIP(0) || h[0] != 'I' || h[1] != 'K' || h[2] != 'X' || h[3] != 'T' ||
+        (h[4] | h[5] << 8) != 1u ||
+        (h[8] | h[9] << 8 | (uint32_t)h[10] << 16 | (uint32_t)h[11] << 24) != HX_LEN ||
+        (h[12] | h[13] << 8 | (uint32_t)h[14] << 16 | (uint32_t)h[15] << 24) != HX_CRC)
+        ;
+    else
+        hx_ok = hx_crc(h + 16, HX_LEN) == HX_CRC;
+    if (!hx_ok) plat_log("hat data: missing, damaged or of another build: MODEL SMP plays SYN");
+}
+#define HAT_OK hx_ok
+#else
+#define HAT_OK 1u
 #endif
 #define HAT_G 0.75f                      /* the level (x the kit's LEVEL and the accent's): CH at its peak (5 ms RMS) about
                                           * +2 dB over the synthesized CH, OH the sample's own 7 dB below its CH */
@@ -3189,7 +3624,7 @@ static UI_LATE void dr_hit(uint32_t ins, uint32_t sb)   /* audio interrupt: inst
     }
 #if HAT_HAVE
     if (vi == DR_HH) {                   /* (the hats: MODEL SMP, the sample; the voice's level a flag then) */
-        hs.on = (uint8_t)q->m909;
+        hs.on = (uint8_t)(q->m909 && HAT_OK);   /* (HYB_HAT_EXT: without the object, SYN) */
         if (hs.on) {
             hat_hit(ins - DR_CH, lm, HAT_G * DR_ACCG[acc] * ((float)(q->lev * q->lev) / 10000.f), q->tune, q->tone);
             v->a = 1.f;
@@ -3448,7 +3883,7 @@ static UI_LATE void sq_block(uint32_t frames)   /* audio interrupt, a block's st
         }
     }
     m0 = ck.mt;
-    bpm = S.bpm_now > 1.f ? S.bpm_now : (float)S.patch[128 + 16] + 63.f;
+    bpm = CK_BPM();                      /* (1.19.10: the clock tick by tick, as before) */
 #ifdef HYB_MULTI
     xk.t += frames;                      /* (1.19.5: CLK LOCK's time base; a new run's estimate afresh, the clock gone: no
                                           * place known until the next START) */
@@ -4330,6 +4765,8 @@ static UI_LATE void sq_panic(void)       /* audio interrupt: all notes off (CC 1
     srm[0] = srm[1] = srm[2] = srm[3] = 0;
     for (sq_ii = 0; sq_ii < SQ_NI; sq_ii++) {
         SQI.midi[0] = SQI.midi[1] = SQI.midi[2] = SQI.midi[3] = 0;
+        sq_own[sq_ii][0] = sq_own[sq_ii][1] = sq_own[sq_ii][2] = sq_own[sq_ii][3] = 0;   /* (1.19.39: the solo
+                                          * notes too: the engine's all off ends them) */
         sq_lat_clr();                    /* (KEY LATCH's notes too) */
         if (SQI.on) sq_all_off();
     }
@@ -4342,6 +4779,46 @@ static UI_LATE uint32_t in_parts(uint32_t st)   /* (1.19.4) audio interrupt: the
     if (M.mode != SY_M_CHANNELS) return a;
     if (set.mo & MO_BOMNI) return a | 2u;
     return M.ch_b >= 0 && c == (uint32_t)M.ch_b ? 2u : a;
+}
+/* (1.19.28) MIDI Program Change and Bank Select received (docs/program-change.md). The audio interrupt (pc_in) only
+ * latches a part's request as one halfword, written whole (pc_lat: a count in bits 10-15, the bank as it was when the
+ * Program Change came in bits 7-9, 0 none received (the part's own bank), 1-6 the banks 0-5, 7 any other; the program
+ * in bits 0-6): the main loop (pc_poll) reads it once and takes a count it has not seen, so no request is half read,
+ * none is lost by a clear, and a Bank Select sent after a Program Change never applies to it. Two before the main loop
+ * looks: the last one alone (as a fast PRESET turn). Bank Select is 14 bits, CC 0 << 7 | CC 32; only 0-5 name a bank,
+ * so pc_bank keeps what tells them: 0x80 one received, 8 CC 0 not 0, bits 0-2 CC 32 (6: 6 or more) */
+static volatile uint16_t pc_lat[2];      /* part A's, B's request (0: none since power-on) */
+static uint8_t pc_bank[2];               /* part A's, B's Bank Select; the audio interrupt's alone */
+static UI_LATE int pc_in(uint32_t st, uint32_t d1, uint32_t d2)   /* audio interrupt: a Program Change or Bank Select
+                                          * (CC 0, CC 32) on a part's channel latched for the main loop; 1 = taken.
+                                          * The parts: B CHANNEL > IN's channel part B alone (LAYER, SPLIT, CHANNELS;
+                                          * B IN OMNI in CHANNELS: every channel B too), any other channel part A by A
+                                          * CHANNEL > IN; SINGLE: A alone. Before the channel filter (in_parts), so
+                                          * that B's channel reaches B in LAYER / SPLIT too, where MIDI notes play as
+                                          * the keys. PROG CHG OFF: nothing taken, CC 0 / 32 to the engine's map as
+                                          * before */
+{
+    const uint32_t t = st & 0xF0u, c = st & 15u;
+    uint32_t p, q, b, f;
+    if ((t != 0xC0u && !(t == 0xB0u && !(d1 & ~32u))) || !PC_RX()) return 0;
+    if (M.mode != SY_M_SINGLE && M.ch_b >= 0 && c == (uint32_t)M.ch_b && !(M.mode == SY_M_CHANNELS && set.mo & MO_BOMNI))
+        p = 2u;
+    else {
+        p = !(set.mo & MO_AINOFF) && (!set.midi_ch || c + 1u == set.midi_ch);
+        if (M.mode == SY_M_CHANNELS && set.mo & MO_BOMNI) p |= 2u;
+    }
+    if (!p) return 0;                    /* (a channel no part listens to: as before, the filter drops it) */
+    for (q = 0; q < 2u; q++) {
+        if (!(p >> q & 1u)) continue;
+        b = pc_bank[q];
+        if (t == 0xB0u)
+            pc_bank[q] = (uint8_t)(0x80u | (d1 ? (b & 8u) | (d2 < 6u ? d2 : 6u) : (b & 7u) | (d2 ? 8u : 0u)));
+        else {
+            f = !b ? 0u : (b & 8u) || (b & 7u) >= 6u ? 7u : (b & 7u) + 1u;
+            pc_lat[q] = (uint16_t)((((uint32_t)pc_lat[q] >> 10) + 1u) << 10 | f << 7 | d1);
+        }
+    }
+    return 1;
 }
 static UI_LATE uint32_t sq_parts_in(uint32_t st, uint32_t d1)   /* audio interrupt: the parts a MIDI note in goes to
                                           * (1 A, 2 B, 3 both), as the engine's setup routes it (synth.c multi_route):
@@ -4356,24 +4833,33 @@ static UI_LATE uint32_t sq_parts_in(uint32_t st, uint32_t d1)   /* audio interru
 }
 static UI_LATE int sq_midi_in(uint32_t st, uint32_t d1, uint32_t d2)   /* audio interrupt: a MIDI message in; 1 = taken
                                           * (a note for a part whose sequencer runs: its input; for the other part
-                                          * too (LAYER): played there alone) */
+                                          * too (LAYER): played there alone; 1.19.39: PLAY OVER ON, a solo there) */
 {
-    const uint32_t t = st & 0xF0u, b = 1u << (d1 & 31u), w = d1 >> 5 & 3u;
-    uint32_t to, run, k, rec;
+    const uint32_t t = st & 0xF0u, b = 1u << (d1 & 31u), w = d1 >> 5 & 3u, on = t == 0x90u && d2;
+    uint32_t to, run, k, rec, pv = 0, s = 0;
     if (t == 0xB0u && d1 == 123u) sq_panic();
     if (t != 0x80u && t != 0x90u) return 0;
     to = sq_parts_in(st, d1);
     rec = sr_mi_in(t, d1, d2, to);       /* (1.18C31: RECORD armed on a part: recorded and heard there alone, as
                                           * RECORD's keys: not its input, not the other part's in LAYER) */
+    for (k = 0; k < SQ_NI; k++)          /* (1.19.39: PLAY OVER ON and running: no input, the latch kept) */
+        if (sqr[k].on && (sqpa[k].pad & SQ_POV)) pv |= 1u << k;
     for (k = 0; k < SQ_NI; k++)          /* (on: the parts' sequencers; off: both forget it) */
-        if (t == 0x90u && d2 && (to >> k & 1u) && !rec) {
+        if (on && (to >> k & 1u) && !rec) {
             sqr[k].midi[w] |= b;
-            sq_lat_on(&sqr[k], w, b);
-        } else if (t == 0x80u || !d2) sqr[k].midi[w] &= ~b;
+            if (!(pv >> k & 1u)) sq_lat_on(&sqr[k], w, b);
+        } else if (!on) sqr[k].midi[w] &= ~b;
     if (rec) return 1;
+    for (k = 0; k < SQ_NI; k++)          /* (1.19.39: the solo notes: on where PLAY OVER is (SEQ B in SINGLE: none, no
+                                          * voices), off where one sounds (sq_own; wherever it goes now) */
+        if (on ? (to & pv) >> k & 1u && !(k && SQ_BMO) : SQ_OWNS(k, d1)) {
+            s |= 1u << k;
+            sq_so_eng(k, d1, on ? d2 : 0u);
+        }
     run = (sqr[0].on ? 1u : 0u) | (sqr[1].on ? 2u : 0u);
-    if (!(to & run)) return 0;           /* (no sequencer of its parts runs: as before) */
-    if (to & ~run) eng_to(to & ~run & 1u ? EM_A : EM_B, st, d1, d2);   /* (the part not sequenced plays it) */
+    if (!s && !(to & run)) return 0;     /* (no sequencer of its parts runs: as before) */
+    for (k = 0; k < SQ_NI; k++)          /* (the part not sequenced plays it) */
+        if ((to & ~run & ~s) >> k & 1u) eng_to(k ? EM_B : EM_A, st, d1, d2);
     return 1;
 }
 #else
@@ -4414,7 +4900,8 @@ static volatile uint8_t prof_shown;      /* HOME held: the times are smoothed (e
 #define GOV_XR_BLOCKS 69u                /* the governor: one step for the xruns of ~200 ms at most (128-frame blocks) */
 #define GOV_SLOT_MIN 4u                  /* the voices sounding for a voice's cost to be taken */
 #define GOV_CALM_PCT 60u                 /* calm: the load under this, */
-#define GOV_CALM_PK 75u                  /* no block over this (% of its time), */
+#define GOV_CALM_PK 75u                  /* no block over this (% of its time; the render in the audio interrupt: !GOV_FIX
+                                          * and the host's own clock; GOV_CALM_PKF in every LATENCY since 1.19.42), */
 #define GOV_CALM_BLOCKS 690u             /* and no dropout, for ~2 s */
 #define GOV_FLOOR 4                      /* the limit after dropouts at the least (or the cap) */
 #ifndef GOV_FLOOR2
@@ -4438,7 +4925,8 @@ static volatile uint8_t prof_shown;      /* HOME held: the times are smoothed (e
                                           * time counts against calm from GOV_CALM_PKF on (the FIFO plays a longer
                                           * block without a dropout; the dropouts count as before). 0: as 1.18C32 */
 #endif
-#define GOV_CALM_PKF 150u                /* (GOV_FIX, MED and HIGH) a block not calm from this (% of its time) */
+#define GOV_CALM_PKF 150u                /* (GOV_FIX; every LATENCY since 1.19.42, 1.19.41's MED and HIGH) a block not calm
+                                          * from this (% of its time) */
 #ifndef GOV_BUD
 #define GOV_BUD 1                        /* (1.18C49) 1: the budget: a patch whose sounding voices really
                                           * cost more than the block allows (the load averaged at BUD_ON or more for
@@ -4474,9 +4962,9 @@ static uint32_t gov_xr;                  /* the xruns it has seen */
 
 /* GLO > AUDIO > REVERB AUTO and the overload guard (after 1.18C30). rvq_tick runs after every
  * block (app_render) with p, that block's render time, and pct, the platform's load smoothed over ~16 blocks (both % of
- * the block's time: the first core's render with its wait for the second, the path a block takes). A block's own time
- * counts with LATENCY LOW alone (it renders in the audio interrupt: a block past its time is a dropout); MED and HIGH
- * render ahead (a block may run past its time as long as the average stays under it): pct and the dropouts there.
+ * the block's time: the first core's render with its wait for the second, the path a block takes). Every LATENCY
+ * renders ahead since 1.19.42 (a block may run past its time as long as the average stays under it): pct and the
+ * dropouts count (1.19.41's LOW rendered in the audio interrupt, where a block past its time was a dropout: p counted).
  * AUTO: the reverb FULL while the load allows it; HALF (about a third of FULL's reverb for
  * the figures) from a block at RVA_UP_PK or the load at RVA_UP; FULL again after RVA_HOLD blocks at least and RVA_CALM
  * blocks in a row with the load under RVA_DOWN (RVA_UP less FULL's own share and a margin: back in FULL the load stays
@@ -4509,7 +4997,7 @@ static uint32_t gov_xr;                  /* the xruns it has seen */
                                           * wait). The engine keeps each held note a voice (synth.c SY_SHED_KEEP). 0: as
                                           * 1.18C34 */
 #endif
-#define GRD_GAP_AVG 16u                  /* (GRD_FIX, MED and HIGH) blocks between two sheds */
+#define GRD_GAP_AVG 16u                  /* (GRD_FIX; every LATENCY since 1.19.42) blocks between two sheds */
 #ifndef RVA_FIX
 #define RVA_FIX 1                        /* (1.18C36, the user's device test: a reverb tail cut while playing) 1: a switch
                                           * of the reverb's path clears its ring (the tail cut), and HALF saves little on
@@ -4564,6 +5052,9 @@ static volatile uint32_t stat_vab;        /* (the VOICES tile: A's and B's count
 
 static volatile uint32_t blk_peak;      /* the longest block since the screen looked, % of its time (the load figure is
                                           * smoothed over 16 blocks: a chord's first block that clicks hides in it) */
+static volatile uint32_t out_pk PLAT_POOL;   /* (1.19.65) HOME's level meter: the loudest sample the audio interrupt's probe
+                                          * saw since the screen looked, of the synth's clip point (0x10000 = the
+                                          * clamp, 0 dB), bit 31 a sample at the clamp (a clip); app_render, draw_home */
 void sy_fx_reset(sy_synth *s);           /* (the engine's sy_int.h: the effects' buffers and states cleared) */
 void hyb_rv_clear(void);                 /* (the reverb's: its ring and its input filter cleared at its next block, the
                                           * shimmer's buffer too: sy_cln_rv.c) */
@@ -4707,7 +5198,8 @@ static void rvq_tick(uint32_t p, uint32_t pct, int xr)
     xr = 0;
 #endif
     const uint32_t q = RVQ_Q(set.rv_q);
-    const uint32_t pk = set.lat == LAT_LOW ? p : pct;   /* (MED, HIGH: the average; a block may run past its time) */
+    const uint32_t pk = pct;             /* (the average in every mode: a block may run past its time; 1.19.41's LOW,
+                                          * the render in the audio interrupt, judged p, the block's own) */
     const int over = pk >= GRD_PK || xr;
 #if GRD_FIX
     int rv_now = 0;                      /* (the reverb taken HALF by this block: no voices shed with it) */
@@ -4759,7 +5251,7 @@ static void rvq_tick(uint32_t p, uint32_t pct, int xr)
                 const int fl = gov_floor(), left = (int)stat_voices - k;
                 grd_blk = blocks;
 #if GRD_FIX
-                grd_gap = set.lat == LAT_LOW ? GRD_GAP : GRD_GAP_AVG;
+                grd_gap = GRD_GAP_AVG;   /* (1.19.41's LOW: GRD_GAP) */
 #endif
                 if (grd_n < 0xFFFFu) grd_n = (uint16_t)(grd_n + (uint32_t)k);
                 if (GOV_MAX > left) GOV_MAX = left > fl ? left : fl;
@@ -4775,6 +5267,12 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     int port;
     const float g = (float)master_q12 * (8388607.f / 4096.f);   /* full scale 1.0 -> 24 bit, at MASTER */
     static float vg = 1.f;               /* the synth's volume (set.vol) as a gain, glided a block at a time */
+#ifdef HYB_MULTI
+    sy_xclk_ul = set.ck_fl & CK_FL_UNLOCK;   /* (1.19.14: CLK LOCK locks the patch arpeggiator too, synth.c arp_cph) */
+#endif
+#ifdef CX_TEST_LOG
+    tl_blk++;
+#endif
     if (patch_req >= 0) {                /* a patch change: between two blocks */
 #ifdef HYB_MULTI
         sy_synth *pp = patch_req & PATCH_REQ_B ? &SB : &S;   /* (two parts: PATCH_REQ_B, part B's) */
@@ -4829,8 +5327,13 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                                           * off while its sequencer runs) */
             const uint32_t b = (e & 0xFFu) == EV_PARAM_B;
             eng_to(b ? EM_B : EM_A, SY_EV_PARAM, e >> 8 & 0xFFu, sqr[b].hold && (e >> 8 & 0xFFu) == 129u ? 0u : e >> 16 & 0xFFu);
-        } else if ((e & 0xFFu) == EV_KEY_A || (e & 0xFFu) == EV_KEY_B)   /* (a key's note to one part alone) */
-            eng_to((e & 0xFFu) == EV_KEY_B ? EM_B : EM_A, e >> 16 & 0xFFu ? 0x90u : 0x80u, e >> 8 & 0xFFu, e >> 16 & 0xFFu);
+        } else if ((e & 0xFFu) - EV_KEY_A <= EV_CC_B - EV_KEY_A) {   /* (a key's note to one part alone;
+                                          * 1.19.68: EV_CC_B, a controller to part B alone) */
+            const uint32_t b = (e & 0xFFu) != EV_KEY_A, n = e >> 8 & 0xFFu, v = e >> 16 & 0xFFu;
+            if ((e & 0xFFu) == EV_CC_B) eng_to(EM_B, 0xB0u, n, v);
+            else if (n & SY_PLAIN) sq_so_eng(b, n & 127u, v);   /* (1.19.39: a solo note, PLAY OVER: sq_own) */
+            else eng_to(b ? EM_B : EM_A, v ? 0x90u : 0x80u, n, v);
+        }
 #else
         if ((e & 0xFFu) - 1u < 2u && (e >> 8 & 0xFFu) == TP_BYTE) tp_set(e >> 16 & 0x7Fu);   /* (the tempo: the
                                           * running one) */
@@ -4849,6 +5352,10 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
                                           * the clock) */
         uint32_t st = (pkt >> 8) & 0xFFu, cin = pkt & 0x0Fu;
         const uint32_t rt = st == 0xF8u || st == 0xFAu || st == 0xFBu || st == 0xFCu;   /* (clock and transport) */
+#ifdef CX_TEST_LOG
+        if ((st & 0xF0u) == 0xB0u && ((pkt >> 16 & 0x7Fu) == 40u || (pkt >> 16 & 0x7Fu) == 74u))
+            TL_PUT(tl_blk << 8 | (pkt >> 24 & 0x7Fu));
+#endif
         if ((uint32_t)port < NPORTS && (set.in_off >> port & 1u))
             continue;                    /* (an IN port off: nothing from it, not even thru; SysEx comes another way,
                                           * the platform's, and is not touched) */
@@ -4861,6 +5368,8 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             continue;                    /* (clock and transport to the engine; SysEx and the rest not) */
         if (dr_mi_in(pkt)) continue;     /* (1.18C31: DRUM CHANNEL's notes, the drums') */
 #ifdef HYB_MULTI
+        if (pc_in(st, pkt >> 16 & 0x7Fu, pkt >> 24 & 0x7Fu)) continue;   /* (1.19.28: Program Change, Bank Select:
+                                          * pc_poll) */
         if (rt ? set.clk != CLK_EXT || (clk_src_eff() != CS_ANY && (uint32_t)port != CS_PORT[clk_src_eff() & 3u])
                : (st & 0x80u) && !in_parts(st))   /* (B's channel too: CHANNELS alone, 1.18C31; 1.19.4: A IN OFF,
                                           * B IN OMNI) */
@@ -4880,7 +5389,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         if (st < 0xF0u && sq_midi_in(st, pkt >> 16 & 0x7Fu, pkt >> 24 & 0x7Fu))
             continue;                    /* (the sequencer runs: a note is its input) */
 #ifdef HYB_MULTI
-        if ((st & 0xF0u) == 0xB0u && cm_in(pkt >> 16 & 0x7Fu, pkt >> 24 & 0x7Fu)) continue;   /* (1.19.6: the MIDI CC
+        if ((st & 0xF0u) == 0xB0u && cm_in(st, pkt >> 16 & 0x7Fu, pkt >> 24 & 0x7Fu)) continue;   /* (1.19.6: the MIDI CC
                                           * map's moved lines, learn) */
         if ((st & 0xF0u) == 0xB0u && pv_cc(pkt >> 16 & 0x7Fu, pkt >> 24 & 0x7Fu)) continue;   /* (VOL A / B CC) */
 #endif
@@ -4888,7 +5397,29 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             set.vol = (uint8_t)(pkt >> 24 & 0x7Fu);   /* (CC 7: the synth's volume, not saved by itself; GLO shows it) */
             continue;
         }
-        if ((st & 0xF0u) == 0xB0u) re_cc = 1u;   /* (the remote editor told, remote.c: the engine's page A) */
+#ifdef HYB_MULTI
+        if ((st & 0xF0u) == 0xB0u && (CX_PA[pkt >> 21 & 3u] >> (pkt >> 16 & 31u) & 1u)) {   /* (1.19.54) a patch
+                                          * parameter on the fixed map: the parts the engine routes it to (as
+                                          * multi_route: SINGLE A, LAYER and SPLIT both, CHANNELS by the channel),
+                                          * their edit buffers follow (cx_drain) */
+            const uint32_t c = pkt >> 16 & 0x7Fu, v = pkt >> 24 & 0x7Fu;
+            uint32_t pm = M.mode == SY_M_CHANNELS ? in_parts(st) : M.mode == SY_M_SINGLE ? 1u : 3u;
+            if (pm == 3u && M.mode != SY_M_CHANNELS && set.scc) {   /* (1.19.55: LAYER, SPLIT with GLO > MULTI >
+                                          * SPLIT CC PART A / B, set.scc: that part alone, the engine's (the other
+                                          * part's byte as it was) and its edit buffer) */
+                pm = set.scc;
+                cx_put(pm, c, v, c);
+                eng_to(pm - 1u, eng.syn ? st : SY_EV_PARAM, c, v);
+                continue;
+            }
+            cx_put(pm, c, v, c);
+            if (!eng.syn) {              /* (the synth off: the engine takes no controller, eng_to; the patch byte
+                                          * set at once, as a moved line's and the panel's) */
+                if (pm & 1u) eng_to(EM_A, SY_EV_PARAM, c, v);
+                if (pm & 2u) eng_to(EM_B, SY_EV_PARAM, c, v);
+            }
+        }
+#endif
 #ifdef HYB_MULTI
         if (M.mode == SY_M_CHANNELS && (set.mo & MO_BOMNI)) {   /* (1.19.4: B IN OMNI: part B every channel, A by
                                           * A IN) */
@@ -4944,15 +5475,36 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         if (eng.now != EN_ALL) {         /* (the synth off: the engine's MIDI clock reading goes on, as at the end of
                                           * its block, synth.c sy_render: no tick for 1 s, stopped; its tempo) */
             S.xclk_frames += (float)SY_BLOCK;
+            S.xclk_wf += (float)SY_BLOCK;
             if (S.xclk_on && S.xclk_frames > S.fs) { S.xclk_on = 0; S.xclk_per = 0.f; }
-            S.bpm_now = S.xclk_on && S.xclk_per > 0.f ? 60.f * S.fs / (24.f * S.xclk_per)
-                                                      : (float)S.patch[128 + 16] + 63.f;
+            {
+                const float p = S.xclk_pw > 0.f ? S.xclk_pw : S.xclk_per;   /* (1.19.10: synth.c tempo_bpm) */
+                S.bpm_now = S.xclk_on && p > 0.f ? 60.f * S.fs / (24.f * p) : (float)S.patch[128 + 16] + 63.f;
+            }
         }
         nz += z ^ 1u;
         if (eng.now != EN_MIDI) {
             dr_render(lr + 2u * i, SY_BLOCK, g);   /* (the drums after it: dry, centred) */
             if (eng.fade && eng.to == EN_MIDI) eng_ramp(lr + 2u * i);   /* (ENGINE: all fading) */
         } else dr.act = S.dr_on = 0;     /* (MIDI ONLY: the drums' hits not heard, now or later) */
+    }
+    if (nz || dr.act) {                  /* (1.19.65) the level meter's probe: every 8th frame of the block read back (no
+                                          * pass of its own over the block: 16 frames of 128), against the level the
+                                          * synth's clamp gives at this gain (i24_out: +-1.0 x g x its volume; the
+                                          * drums alone: g). Reads only: the sound is the same */
+        const float c = eng.now == EN_ALL ? g * vg : g;
+        const int32_t ci = (int32_t)c;
+        int32_t m = 0;
+        uint32_t k;
+        for (k = 0; k < 2u * n; k += 16u) {
+            const int32_t a = lr[k] < 0 ? -lr[k] : lr[k], b = lr[k + 1u] < 0 ? -lr[k + 1u] : lr[k + 1u];
+            if (a > m) m = a;
+            if (b > m) m = b;
+        }
+        if (m && ci > 0) {
+            const uint32_t q = m >= ci ? 0x80010000u : (uint32_t)((float)m * (65536.f / c)), o = out_pk;
+            out_pk = ((q & 0x1FFFFu) > (o & 0x1FFFFu) ? q & 0x1FFFFu : o & 0x1FFFFu) | ((q | o) & 0x80000000u);
+        }
     }
     /* the governor: as many voices as fit in GOV_PCT of the block, from what a voice costs now and what the rest
      * costs. The voices' share (their control blocks, the first core's voices, the wait for the second) goes by
@@ -4970,10 +5522,11 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         if (p > blk_peak) blk_peak = p;
 #if GOV_FIX
 #ifdef PLAT_HOST
-        if (host_pk >= 0 ? (uint32_t)host_pk >= (set.lat == LAT_LOW ? GOV_CALM_PK : GOV_CALM_PKF) : p >= GOV_CALM_PK)
-            gov_busy = blocks;           /* (hpk: the blocks' time faked; else the computer's, as LOW's) */
+        if (host_pk >= 0 ? (uint32_t)host_pk >= GOV_CALM_PKF : p >= GOV_CALM_PK)
+            gov_busy = blocks;           /* (hpk: the blocks' time faked; else the computer's, against GOV_CALM_PK as
+                                          * 1.19.41's LOW took it) */
 #else
-        if (p >= (set.lat == LAT_LOW ? GOV_CALM_PK : GOV_CALM_PKF)) gov_busy = blocks;
+        if (p >= GOV_CALM_PKF) gov_busy = blocks;   /* (every mode renders ahead; 1.19.41's LOW: GOV_CALM_PK) */
 #endif
 #else
 #ifdef PLAT_HOST
@@ -5133,73 +5686,46 @@ void app_panic(void)
 static UI_LATE void fv_load(void);
 static uint8_t shadow[SH_LEN];           /* the patch as the screen and the knobs see it (the engine's copy follows
                                           * through the queue; its extension past it: SH_LEN) */
-static uint8_t sx_edit;                  /* shadow holds a single from SysEx (app_sysex), not set.patch: no edits are
-                                          * kept for it (em_set), SAVE stores it; another patch chosen ends it */
+static uint8_t sx_edit;                  /* shadow holds a single from SysEx (app_sysex), not set.patch: SAVE lit by it
+                                          * (em_set leaves it), SAVE stores it; another patch chosen ends it */
 
-/* the edits not saved, kept in RAM per patch: a byte's value that differs from the bank's (a patch left and chosen
- * again comes back as it was left; until power-off). Full: the oldest edit of another patch makes room */
-#define EM_N 128u
-static struct { uint16_t patch; uint8_t byte, val; } em[EM_N] PLAT_POOL;
-static uint32_t em_n;
+/* (1.19.28) the edits not saved: no memory of them across patch changes. A patch chosen loads as stored; the patch
+ * left keeps its edits only in UNDO's one step (undo_sh: back to it as it was left). Up to 1.19.27 the edits were kept
+ * in RAM per patch (em[], 128 bytes' values) and came back when the patch was chosen again. ed_dirty: per part, the
+ * patch up differs from the bank's (SAVE lit, the patch list's dot, the remote editor's STAT): set by an edit to a
+ * value not stored, found again by a whole compare when an edit returns a byte to its stored value, cleared by a load
+ * and SAVE */
+static uint8_t ed_dirty[2] PLAT_POOL;
 #ifdef HYB_MULTI
-#define EM_P(p) ((p) | (uint32_t)ed_part << 15)   /* (two parts: each part's edits of a patch its own, the part edited's:
-                                          * part B on A001 does not change part A's A001) */
+#define ED_D ed_dirty[ed_part]
 #else
-#define EM_P(p) (p)
+#define ED_D ed_dirty[0]
 #endif
 #ifdef HYB_SHIMMER
-#define EM_X 0x4000u                     /* em[].patch: the byte is the extension's (256 + byte; a patch's index < 0x4000) */
-#define EM_K(p, b) (EM_P(p) | ((b) >= 256u ? EM_X : 0u))
-#define EM_PM(e) ((uint32_t)(e) & ~EM_X)  /* (an edit's patch) */
-#define EM_B(i) ((uint32_t)em[i].byte | (em[i].patch & EM_X ? 256u : 0u))   /* (an edit's byte) */
 #define EM_STORED(p, b) shx_stored((p), (b))
 #else
-#define EM_K(p, b) EM_P(p)
-#define EM_PM(e) ((uint32_t)(e))
-#define EM_B(i) ((uint32_t)em[i].byte)
 #define EM_STORED(p, b) patch_bytes(p)[b]
 #endif
-
-static int em_find(uint32_t p, uint32_t b)
+static UI_LATE int ed_diff_b(const uint8_t *s, uint32_t p)   /* buffer s differs from patch p's stored bytes (the
+                                          * global tempo's byte aside; 1.19.54: either part's buffer) */
 {
-    uint32_t i;
-    for (i = 0; i < em_n; i++)
-        if (em[i].patch == EM_K(p, b) && em[i].byte == (uint8_t)b)
-            return (int)i;
-    return -1;
-}
-static void em_drop(uint32_t i)
-{
-    for (; i + 1u < em_n; i++)
-        em[i] = em[i + 1u];
-    em_n--;
-}
-static void em_set(uint32_t p, uint32_t b, uint32_t v)   /* patch p's byte b is v now */
-{
-    int i;
-    if (sx_edit && p == set.patch)
-        return;                          /* (the edit buffer holds a SysEx single: the edit is in shadow alone) */
-    i = em_find(p, b);
-    if (i >= 0) em_drop((uint32_t)i);
-    if (v == EM_STORED(p, b))
-        return;                          /* (as the bank has it: no edit) */
-    if (em_n >= EM_N) {
-        uint32_t k;
-        for (k = 0; k < em_n && EM_PM(em[k].patch) == EM_P(p); k++)
-            ;
-        em_drop(k < em_n ? k : 0u);      /* (all this patch's: its oldest) */
+    uint32_t k;
+    for (k = 0; k < SH_LEN; k++) {
+#ifdef HYB_MULTI
+        if (k == TP_BYTE) continue;
+#endif
+        if (s[k] != EM_STORED(p, k)) return 1;
     }
-    em[em_n].patch = (uint16_t)EM_K(p, b); em[em_n].byte = (uint8_t)b; em[em_n].val = (uint8_t)v;
-    em_n++;
-}
-static int em_edited(uint32_t p)
-{
-    uint32_t i;
-    for (i = 0; i < em_n; i++)
-        if (EM_PM(em[i].patch) == EM_P(p))
-            return 1;
     return 0;
 }
+#define ed_diff() ed_diff_b(shadow, set.patch)   /* the patch up differs from the bank's */
+static void em_set(uint32_t p, uint32_t b, uint32_t v)   /* the patch up's (p) byte b is v now: an edit */
+{
+    if (sx_edit || p != set.patch)
+        return;                          /* (the edit buffer holds a SysEx single or a roll: SAVE lit by sx_edit) */
+    ED_D = (uint8_t)(v != EM_STORED(p, b) || (ED_D && ed_diff()));
+}
+static int em_edited(uint32_t p) { return p == set.patch && ED_D; }   /* (the patch up alone can be edited) */
 
 /* patch i with its edits into shadow, and to the engine (at the next block). (The audio interrupt and the main loop
  * share the first core: pbuf is not read while it is written, patch_req being off meanwhile) */
@@ -5246,9 +5772,7 @@ static void load_patch(uint32_t i)
 #ifdef HYB_SHIMMER
     shx_put(patch_ext(i), shadow);       /* (its extension: as stored, or the defaults) */
 #endif
-    for (k = 0; k < em_n; k++)
-        if (EM_PM(em[k].patch) == EM_P(i))
-            shadow[EM_B(k)] = em[k].val;
+    ED_D = 0;                            /* (as stored: 1.19.28, no edits kept from before) */
     shadow_send();
 }
 static void shadow_send(void)            /* shadow to the engine, whole (at the next block) */
@@ -5278,18 +5802,21 @@ static void settings_defaults(settings_t *s)
         ((uint8_t *)s)[k] = 0;           /* (no device either) */
     s->magic = SET_MAGIC;
 #if defined(HYB_MULTI) && FM1B_BLE
-    s->lat = LAT_HIGH;                   /* (1.18C42, the user's choice) the Bluetooth two-part build: HIGH as shipped
-                                          * (two blocks ahead: the most room for the load's peaks); a LATENCY saved
+    s->lat = LAT_MED;                    /* (1.19.42, the owner's choice) the Bluetooth two-part build: MED, two blocks
+                                          * ahead (1.18C42 .. 1.19.41's default HIGH, the same depth); a LATENCY saved
                                           * stays (the settings object holds it) */
 #else
-    s->lat = LAT_LOW;                    /* LOW: the standard (the user's choice) */
+    s->lat = LAT_LOW;                    /* LOW: the standard (the user's choice; since 1.19.42 a block ahead, the
+                                          * nearest to the render in the audio interrupt these builds had) */
 #endif
+    s->sq_pad = LAT_V2;                  /* (lat as 1.19.42 counts it) */
 #ifdef APP_HOST_CMD
     if (host_old_def) s->lat = LAT_LOW;  /* (the host's "glold") */
 #endif
     s->patch = 0;                        /* (A001) */
     s->pt_ok = PT_V2;
     qa_defaults(s);
+    ub_defaults(s);                      /* (1.19.29) */
     glo_defaults(s);
     pm_defaults(s);
     s->sq_ok = SQ_V1;
@@ -5306,6 +5833,7 @@ static void settings_defaults(settings_t *s)
     mx_defaults(s);
     sqb_defaults(s);
     ve_check(s, 0);
+    set_migrate(s);                      /* (1.19.67: the defaults hold the new values; the bits set) */
 #endif
 }
 
@@ -5320,11 +5848,11 @@ static UI_SMALL int settings_load(settings_t *s)
     int n = plat_store_load(OBJ_SETTINGS, s, sizeof *s), ok;
     uint32_t k;
 #ifdef HYB_MULTI
-    ok = (n == (int)sizeof *s || n == SET_LEN_V18 || n == SET_LEN_V17 || n == SET_LEN_V16 || n == SET_LEN_V15 || n == SET_LEN_V14 || n == SET_LEN_V13 || n == SET_LEN_V12
+    ok = (n == (int)sizeof *s || n == SET_LEN_V19 || n == SET_LEN_V18 || n == SET_LEN_V17 || n == SET_LEN_V16 || n == SET_LEN_V15 || n == SET_LEN_V14 || n == SET_LEN_V13 || n == SET_LEN_V12
           || n == SET_LEN_V11 || n == SET_LEN_V10 || n == SET_LEN_V9 ||   /* (1.18C26: V14 and V13 too; 1.18C22-C25
                                           * took a V13 object for none, its settings the defaults) */
 #else
-    ok = (n == (int)sizeof *s || n == SET_LEN_V9 ||
+    ok = (n == (int)sizeof *s || n == SET_LEN_V10 || n == SET_LEN_V9 ||
 #endif
           n == SET_LEN_V8 || n == SET_LEN_V7 || n == SET_LEN_V6 || n == SET_LEN_V5 || n == SET_LEN_V4K || n == SET_LEN_V4 || n == SET_LEN_V3 || n == SET_LEN_V2 || n == SET_LEN_V1) && s->magic == SET_MAGIC && s->oct >= -2
          && s->oct <= 2 && s->patch8 <= OLD_INIT && s->lat <= LAT_HIGH && s->ble_off <= 1u;
@@ -5332,7 +5860,11 @@ static UI_SMALL int settings_load(settings_t *s)
         settings_defaults(s);
         return 0;
     }
-    if (s->lat < LAT_LOW) s->lat = LAT_LOW;   /* (the dropped LOW of the first releases) */
+    if (n < SET_LEN_V7 || !(s->sq_pad & LAT_V2))   /* (1.19.42) an older object's LATENCY by its depth: HIGH (3, two
+                                          * blocks ahead) as MED, MED (2, one block) and LOW (1, the render in the
+                                          * audio interrupt; 0, the first releases' dropped LOW) as LOW. In RAM only:
+                                          * stored with the next write of the settings, as any of them */
+        s->lat = (uint8_t)(s->lat > LAT_LOW ? s->lat - 1u : LAT_LOW);
     if (n == SET_LEN_V1 || s->dev_ok != 1u)   /* no device saved */
         for (k = SET_LEN_V1; k < __builtin_offsetof(settings_t, qa_ok); k++)
             ((uint8_t *)s)[k] = 0;
@@ -5340,7 +5872,9 @@ static UI_SMALL int settings_load(settings_t *s)
     ok = n >= SET_LEN_V3 && (s->qa_ok == 1u || s->qa_ok == QA_V2);   /* the quick-access list: each slot a
                                                      * block (the first list: one of its twelve sections) or empty */
     for (k = 0; ok && k < QA_SLOTS; k++)
-        ok = s->qa[k] < (s->qa_ok == 1u ? 12u : QA_NSEC) || s->qa[k] == QA_EMPTY;
+        ok = s->qa[k] < (s->qa_ok == 1u ? 12u : QA_NSEC) || s->qa[k] == QA_EMPTY
+             || (s->qa_ok == QA_V2 && s->qa[k] - QA_USER < UB_NB);   /* (1.19.29: USER 1 .. 4; 1.19.28 and before
+                                          * take such a list for damaged: theirs as shipped) */
     if (!ok)
         qa_defaults(s);
     else if (s->qa_ok == 1u) {           /* (the first list's sections: their blocks now) */
@@ -5360,9 +5894,23 @@ static UI_SMALL int settings_load(settings_t *s)
 #ifdef HYB_MULTI
     if (n < SET_LEN_V4K || s->tempo > 128u) s->tempo = 0;   /* (1.18: none saved) */
 #endif
+    if (n < SET_LEN_V20 || s->ub_ok != UB_V1)   /* (1.19.29: the USER blocks; an older object's as shipped, its
+                                          * quick-access list kept as it was) */
+        ub_defaults(s);
+    if (n < SET_LEN_V20 || s->bv > BV_TABS) s->bv = BV_DEF0;   /* (1.19.32: BLOCK VIEW, an older object's the default) */
+    if (n < SET_LEN_V20) {               /* (1.19.29) an older object whose quick-access list is exactly the one 1.19.28
+                                          * and before shipped (FILTER 1, AMP ENV, LFO 1, LFO 2, the rest empty: never
+                                          * changed by the player) takes the new one (USER 1 first); any other list stays.
+                                          * In RAM only: stored with the next save of the settings, as any of them */
+        static const uint8_t OLD[QA_SLOTS] = {7, 16, 18, 19, QA_EMPTY, QA_EMPTY, QA_EMPTY, QA_EMPTY};
+        for (k = 0; k < QA_SLOTS && s->qa[k] == OLD[k]; k++)
+            ;
+        if (k == QA_SLOTS) qa_defaults(s);
+    }
     ok = n >= SET_LEN_V5 && s->pm_ok == PM_V1;
     for (k = 0; ok && k < 7u; k++)
-        ok = s->pm[k] <= PM_SMART;
+        ok = s->pm[k] < PM_DEF + PM_NF;   /* (1.19.11: PRESET, TEMPO, VOLUME too; an older firmware takes those
+                                          * as damaged: the defaults) */
     if (!ok)
         pm_defaults(s);
     if (n >= SET_LEN_V6 && s->pt_ok == PT_V1) {   /* (1.18C29 and before: three user banks, the init patch 640; the
@@ -5385,6 +5933,7 @@ static UI_SMALL int settings_load(settings_t *s)
         s->sq_pat = 0;
         s->sq_pad = 0;
     }
+    s->sq_pad |= LAT_V2;                 /* (lat taken as 1.19.42 counts it, above) */
     if (n < SET_LEN_V8 || s->dr_ok != DR_V1 || s->dr_pat >= DR_PATS || s->dr_lev > DR_LMAX) {
         s->dr_ok = DR_V1;
         s->dr_pat = 0;
@@ -5415,44 +5964,66 @@ static UI_SMALL int settings_load(settings_t *s)
     sqb_check(s, n);
     if (n < SET_LEN_V12 || s->mx_vcc[0] > PV_CC_OFF || s->mx_vcc[1] > PV_CC_OFF) s->mx_vcc[0] = s->mx_vcc[1] = 0;
     ln_check(s, n);
-    if (n < SET_LEN_V14 || s->osc_ok != OSC_V1 || s->osc_cl > 1u) {   /* (an older object: ORIGINAL) */
+    if (n < SET_LEN_V14 || s->osc_ok != OSC_V1 || s->osc_cl > 1u) {   /* (an older object: ORIGINAL. 1.19.28: built
+                                          * without CLEAN, SY_OSC_CLEAN 0, the byte is kept as stored and saved again
+                                          * as it is, unused: the engine plays ORIGINAL) */
         s->osc_ok = OSC_V1;
         s->osc_cl = 0;
     }
     if (n < SET_LEN_V14 || s->flt_sm > 1u) s->flt_sm = 0;   /* (FILT KNOBS: an older object's, ORIGINAL) */
-    s->ck_fl = n < SET_LEN_V14 ? 0u : s->ck_fl & CK_FL_UNLOCK;   /* (1.19.5: CLK LOCK; an older object's ON) */
+    s->ck_fl = n < SET_LEN_V14 ? 0u : s->ck_fl & (CK_FL_UNLOCK | CK_FL_USBFIX | CK_FL_PCOFF | CK_FL_UHOST);   /* (1.19.5:
+                                          * CLK LOCK; an older object's ON. 1.19.17: USB LEVEL; an older object's KNOB.
+                                          * 1.19.28: PROG CHG; an older object's RX. 1.19.57: USB HOST; an older
+                                          * object's OFF) */
     ve_check(s, n);
+    if (set_migrate(s)) return 2;        /* (1.19.67: migrated now; app_init writes it, GLO's auto-save) */
 #endif
     return 1;
 }
 
-/* the quick-access list as it is now, saved at once into the settings object as saved (what SAVE keeps, the octave
- * or the patch, stays as it was saved: dev_remember's way) */
-static int qa_save(void)
-{
-    settings_t s;
-    uint32_t k;
-    settings_load(&s);
-    s.qa_ok = QA_V2;
-    for (k = 0; k < QA_SLOTS; k++)
-        s.qa[k] = set.qa[k];
-    return store_save(OBJ_SETTINGS, &s, sizeof s);
-}
-
-#define VOICES_MED 14
-#define VOICES_HIGH 16
+#define VOICES_LOW 14                    /* LOW's voices (a block ahead; 1.19.41's MED) */
+#define VOICES_MH 16                     /* MED's and HIGH's (two and three blocks ahead) */
+#define LAT_VOICES(l) ((l) == LAT_LOW ? VOICES_LOW : VOICES_MH)
 #ifdef HYB_MULTI
-static int lat_cap(void) { return set.lat == LAT_HIGH ? VOICES_HIGH : set.lat == LAT_MED ? VOICES_MED : VOICES_STD; }
+static int lat_cap(void) { return LAT_VOICES(set.lat); }
 static int voice_cap(void) { return set.mx_maxv && set.mx_maxv < lat_cap() ? set.mx_maxv : lat_cap(); }   /* (MAX VOICES) */
 #else
-static int voice_cap(void) { return set.lat == LAT_HIGH ? VOICES_HIGH : set.lat == LAT_MED ? VOICES_MED : VOICES_STD; }
+static int voice_cap(void) { return LAT_VOICES(set.lat); }
 #endif
-static int lat_fifo(void) { return set.lat == LAT_HIGH ? 2 : set.lat == LAT_MED ? 1 : 0; }   /* the platform's blocks */
+static int lat_fifo(void) { return (int)set.lat; }   /* the platform's blocks ahead: the code (1 .. 3) */
+_Static_assert(LAT_HIGH <= PLAT_AUDIO_FIFO_MAX, "the platform's FIFO: HIGH's blocks");
 
 static UI_LATE void kit_load(void);
 static UI_LATE void kit_bus_text(uint32_t c, char *v);
+static UI_LATE void ub_fill(void);
+static UI_LATE void mst_reset(void);
+static void glo_touch_f(uint32_t f);    /* (1.19.67: app_init, a migrated object written) */
+/* (1.19.47, the owner's decision) the patch at power-on, whatever was loaded or saved before: part A favorite 1 (the
+ * first favorite whose slot is filled: one emptied since is passed over), none: A001 (an empty A001: the init patch
+ * under its number, as PRESET loads an empty slot); part B (b 1) favorite 2 if its slot is filled, else part A's. The
+ * stored patch (settings_t patch, patch8, mx_patch) is no longer used: SAVE keeps it as it was stored (pw_st) */
+static uint16_t pw_st PLAT_POOL;
+static UI_SMALL uint32_t pw_pick(uint32_t b)
+{
+    uint32_t k = 0;
+    if (b && fv.n > 1u && patch_filled(fv.p[1])) return fv.p[1];
+    while (k < fv.n && !patch_filled(fv.p[k])) k++;
+    return k < fv.n ? fv.p[k] : PU_0;
+}
+static struct {                         /* (1.19.57) GLO > USB HOST at power-on (uh_frame) */
+    uint32_t t0;                         /* app_init's time */
+    uint8_t boot;                        /* the power-on's choice made (UH_BOOT_MS) */
+    uint8_t pc;                          /* USB HOST ON, but a computer had the port at power-on: a device this time */
+    uint8_t quiet;                       /* (1.19.58) Bluetooth stopped the host: the platform's "OFF" (it comes a
+                                          * frame later on the FM-1) not said, the strip says why */
+} uhx PLAT_HIRAM;
 void app_init(void)
 {
+    mst_reset();                         /* (1.19.30: no volume held at power-on) */
+#if defined(HYB_HAT_EXT) && HAT_HAVE
+    hx_check();                          /* (1.19.58: the hat's tables in XDATA0, checked before the audio starts) */
+#endif
+    tp_xs = tp_wl = 0;                   /* (1.19.59: .hiram, NOINIT: the tempo shown, tp_show) */
 #if defined(HYB_RT_SPARE) && !defined(PLAT_HOST)
     {   /* (.rt_spare, NOLOAD: the boot clears .bss and the pool, not it) */
         extern uint32_t _rts_start[], _rts_end[];
@@ -5473,7 +6044,15 @@ void app_init(void)
     sy_prof_clock = plat_ticks24;
     if (!HYB_ONE_CORE && plat_cpu2_set(1) == 0)   /* the second core: half the voices (only here, at power-on) */
         sy_set_cpu2(plat_cpu2_run, plat_cpu2_wait);
+#ifdef HYB_MULTI
+    if (settings_load(&set) == 2)        /* (1.19.67: a stored object migrated now, set_migrate: written by GLO's own
+                                          * auto-save, glo_idle, once all is idle STORE_IDLE_MS after the power-on or
+                                          * the last key, the transport stopped; as a change in GLO would be) */
+        glo_touch_f(0u);
+#else
     settings_load(&set);
+#endif
+    ub_fill();                           /* (1.19.29: the USER blocks' knobs) */
 #ifdef HYB_MULTI
     pv_vol[0] = (uint8_t)pv_saved(0);    /* (1.19.7: VOL A / B as saved) */
     pv_vol[1] = (uint8_t)pv_saved(1);
@@ -5481,13 +6060,19 @@ void app_init(void)
 #ifdef HYB_TEST_BT_OFF
     set.ble_off = 1;                     /* (a test build: Bluetooth off at power-on, as if saved so: the emulator) */
 #endif
+    uhx.t0 = plat_ms();                  /* (1.19.57: USB HOST's power-on choice UH_BOOT_MS from here; the host's
+                                          * "reboot" too) */
+    uhx.boot = uhx.pc = uhx.quiet = 0;
+#ifdef HYB_TEST_USBH
+    set.ck_fl |= CK_FL_UHOST;            /* (1.19.57, a test build: USB HOST ON as if saved so: the emulator) */
+#endif
 #ifdef HYB_TEST_LAT_HIGH
     set.lat = LAT_HIGH;                  /* (a test build: GLO > AUDIO > LATENCY HIGH, its voices: the emulator's load) */
 #endif
 #ifdef HYB_TEST_DLEV
     set.dr_lev = HYB_TEST_DLEV;          /* (1.18C42, a test build: the drums' LEVEL, above 100 the drive: the emulator) */
 #endif
-#if defined(HYB_TEST_OSC_CLEAN) && defined(HYB_MULTI)
+#if defined(HYB_TEST_OSC_CLEAN) && defined(HYB_MULTI) && SY_OSC_CLEAN
     set.osc_cl = 1;                      /* (a test build: GLO > AUDIO > OSC CLEAN: the emulator's load) */
 #endif
 #ifdef HYB_RV_LEND
@@ -5505,11 +6090,12 @@ void app_init(void)
 #endif
 #ifdef HYB_MULTI
     osc_apply();                         /* (AUDIO's OSC) */
+    plat_usb_audio_full((set.ck_fl & CK_FL_USBFIX) != 0u);   /* (1.19.17: AUDIO's USB LEVEL, before the first block) */
 #endif
 #ifdef HYB_VELO
     ve_apply();                          /* (GLO > VELOCITY: the keys' sensing) */
 #endif
-    plat_audio_fifo(lat_fifo());         /* MED, HIGH: the platform renders one or two blocks ahead */
+    plat_audio_fifo(lat_fifo());         /* the platform renders one (LOW), two (MED) or three (HIGH) blocks ahead */
     ub_scan();
     fv_load();                           /* (1.18C33: PRESET's favorites) */
 #ifdef HYB_MULTI
@@ -5521,12 +6107,8 @@ void app_init(void)
     dr_load(set.dr_pat);                 /* (the drum sequencer's; it starts off) */
     kit_load();                          /* (the drum kit) */
     dr_init();
-    if (!patch_filled(set.patch)) {      /* (a slot emptied since, or a factory slot: the first filled user slot, else
-                                          * the init patch) */
-        uint32_t q = PU_0;
-        while (q < PATCH_INIT && !patch_filled(q)) q++;
-        set.patch = (uint16_t)q;
-    }
+    pw_st = set.patch;                   /* (1.19.47: the stored patch, kept as stored by SAVE, unused) */
+    set.patch = (uint16_t)pw_pick(0);    /* (1.19.47, the owner's rule: favorite 1, else A001) */
     uw_scan();                           /* the user waves (waves.c), before the first wave table is built */
     sy_user_wave = uw_get;
     {
@@ -5543,7 +6125,8 @@ void app_init(void)
     {   /* part B: its patch (an emptied slot: the init patch), the setup */
         const uint8_t *b;
         uint32_t k;
-        patch_o = (uint16_t)(patch_filled(set.mx_patch) ? set.mx_patch : PATCH_INIT);
+        patch_o = (uint16_t)pw_pick(1);  /* (1.19.47: favorite 2, else part A's; set.mx_patch, SAVE's until 1.19.46,
+                                          * stays as stored, unused) */
         b = patch_bytes(patch_o);
         for (k = 0; k < 256u; k++)
             shadow_o[k] = b[k];
@@ -5577,13 +6160,15 @@ static struct {
     uint32_t alt_t;                      /* the LCD's alternation of the patch and the module starts here */
     uint8_t looking;                     /* Bluetooth MIDI devices: the scan's list up (lib/btdev) */
     uint32_t rec_t;                      /* REC went down (0: not held, or its hold already acted) */
-    uint8_t d_lcd, d_tabs, d_rows, d_col;   /* what to draw again (d_col: the lit row's turned column) */
+    uint8_t d_lcd, d_tabs, d_rows, d_col;   /* what to draw again (d_col: 1 the lit row's turned column, 2 d_cm) */
     uint8_t view;                        /* V_*: HOME and the quick-access list, the list's slots, a menu, its EDIT
                                           * groups, a group */
     uint8_t qpos;                        /* V_QUICK: 0 HOME, 1 .. n the list's blocks, n + 1 EDIT */
     uint8_t menu, pos, gcur, grp;        /* the menu (U_MENU); the place in its blocks or its group's rows (rl_*); the
                                           * cursor in its EDIT list; the group (U_GRP) */
     uint8_t mpos[7];                     /* the place each menu was left at (U_NMENU) */
+    uint8_t d_cm;                        /* (1.19.55, in the padding after mpos) the lit row's columns to draw again,
+                                          * bit k column k (a controller's edit: cx_cols, cs_run) */
     const struct u_param_s *vl_p;        /* the parameter whose list of values is up (until vl_until) */
     uint32_t vl_until;
     uint8_t shift_used;                  /* OCT- held as SHIFT has been used (its release then no octave) */
@@ -5601,10 +6186,15 @@ static struct {
     uint8_t glook;                       /* GLO's device list is up: Bluetooth MIDI devices looked for (ui.looking) */
     uint8_t ps_b;                        /* (0.96) the bank PRESET browses on INIT (0 A .. 4 E): the one INIT was
                                           * reached from (pb_*) */
-    uint8_t rp_ask;                      /* (0.96) "RESET PATCH ?" asked: INIT reached with the patch edited (rp_*) */
-    uint16_t rp_park;                    /* (after 0.98) RESET PATCH's patch left (EM_P + 1; 0 none): its edits kept
-                                          * for UNDO alone, forgotten when the list loads it again (rp_rec, ps_go) */
-    uint32_t glo_t;                      /* a GLO setting changed then: saved GLO_SAVE_MS later (0: nothing to save) */
+    uint8_t rp_ask;                      /* (after 0.98) RANDOMIZE reached in the patch list (rp_*; 1.19.28: the RESET
+                                          * PATCH question that shared it is gone) */
+    uint32_t glo_t;                      /* a global setting changed outside GLO then (set_touch: the sequencers'
+                                          * patterns chosen, their BASE NOTE and the drums' LEVEL on their pages, the
+                                          * tempo by ALGO, a part's VOL by SHIFT + ALGO / MASTER, Bluetooth by REC
+                                          * held): SAVE saves it (AUTO SAVE ON: GLO_SAVE_MS later, store_wait); 0 none */
+    uint8_t gauto;                       /* (1.19.46, the owner's decision) a setting changed in GLO, PLAY mode's
+                                          * assignments, HOME's slots or a USER block's knobs (glo_touch): written
+                                          * without SAVE at the first safe moment (glo_idle), 0 none */
     uint8_t pcur, pch;                   /* PLAY mode's assignment editor (V_PLAYED): the cursor (a control, PC_N: BACK);
                                           * choosing its parameter (the list of all) */
     uint16_t psel;                       /* the parameter chosen meanwhile: 0 DEFAULT, 1 SMART, 2 + the list's (pl_*) */
@@ -5636,7 +6226,7 @@ enum { V_QUICK, V_LIST, V_MENU, V_GLIST, V_GROUP, V_GLO, V_PLAY, V_PLAYED, V_SAV
 #define LCD_ALT_MS 3000u                 /* the patch and the module in turn, each this long */
 #define LCD_EDIT_MS 10000u               /* a parameter turned: its name and value this long */
 
-static void text_cat(char *d, const char *s)
+static __attribute__((noinline)) void text_cat(char *d, const char *s)
 {
     while (*d)
         d++;
@@ -5662,7 +6252,149 @@ static void put_num(char *p, uint32_t v, int w)   /* right-aligned decimal, w pl
 #else
 #define RZ1 0u
 #endif
+/* (1.19.59, the owner's request) the tempo every display shows: while an external MIDI clock leads (S.xclk_on), the
+ * clock's, in whole BPM as it comes (it may lie outside the knob's 63 .. 190; at most 999, the fields' three digits),
+ * else the one running (tp_run; HOME's BPM tile as before). The clock's figure (S.bpm_now, the engine's tempo over
+ * whole windows of ticks) still moves a little tick by tick: the number shown keeps its value until the clock's
+ * leaves it by more than 0.75 BPM (a hysteresis: no flicker between two neighbours). Its state in .hiram (NOINIT,
+ * set at power-on: app_init: tp_xs, tp_wl beside tp_run), not among the merged globals the audio interrupt reads
+ * (1.19.58's lesson) */
+static UI_LATE uint32_t tp_show(void)
+{
+    const float b = S.bpm_now;
+    if (S.xclk_on && b > 1.f) {
+        if (!tp_xs || b > (float)tp_xs + 0.75f || b < (float)tp_xs - 0.75f) {
+            const uint32_t r = (uint32_t)(b + 0.5f);
+            tp_xs = (uint16_t)(r > 999u ? 999u : r);
+        }
+        return tp_xs;
+    }
+    tp_xs = 0;
+    return (uint32_t)(tp_run ? tp_run - 1u : shadow[TP_BYTE]) + 63u;
+}
+#define TP_EXT() (S.xclk_on && S.bpm_now > 1.f)   /* (a clock's tempo shown: a tempo knob turned changes nothing) */
+static UI_LATE uint32_t tp_kv(uint32_t v)   /* a tempo knob's byte as its arc shows it: the clock's tempo while one leads */
+{
+    uint32_t b;
+    if (!TP_EXT()) return v;
+    b = tp_show();
+    return b < 63u ? 0u : b > 190u ? 127u : b - 63u;
+}
 #include "ui.c"
+
+/* (1.19.48, the owner's) two controls moved at the same time are shown together: the strip's parameter display (lcd
+ * mode 1, LCD_EDIT_MS after the last move) holds up to two controls, each in its slot (tw[0] the left half, tw[1] the
+ * right): a panel knob (param_turn, vl_first, PLAY mode's MASTER on a parameter: TW_KNOB) or a controller CC SHOW
+ * says (cs_run: TW_CC). One held: the strip as before (the full name and value). Two held: both, a short name and the
+ * value's number in three digits each at fixed places (ui.c draw_lcd2), and in the blocks and PLAY mode both knobs'
+ * cells framed (tw_two). A control (its parameter) keeps its slot while it is held; a third takes the slot moved
+ * longest ago. A slot ends with its time, with the page (another view) and, a knob's, when the page resets the
+ * parameter display (ui.edit_t 0) */
+#define TW_KNOB 1u
+#define TW_CC 2u
+#define TW_LRN 6u                        /* (ccshow-learned; 1.19.54 every controller on the part edited) shown as
+                                          * TW_CC (its full text, the part first), its value the edit buffer's, its
+                                          * cell framed as a knob's (the cell follows: cx_drain, cs_run) */
+typedef struct {
+    const u_param_t *p;                  /* the parameter (0: a controller without one, its number shown) */
+    uint32_t t;                          /* its last move (| 1), 0 none */
+    uint8_t kind, view;                  /* TW_KNOB / TW_CC; the view it moved in */
+    uint8_t col;                         /* a knob: its column in the lit row, PLAY mode its control (PC_N MASTER) */
+    uint8_t c, v, pt;                    /* a controller: its number, its value, the parts (in_parts) */
+} tw_t;
+static tw_t tw[2] PLAT_HIRAM;
+static UI_LATE int tw_on(uint32_t i, uint32_t now)   /* slot i held */
+{
+    const tw_t *e = &tw[i];
+    return e->t && (int32_t)(now - e->t) < (int32_t)LCD_EDIT_MS && e->view == ui.view && ((e->kind & TW_CC) || ui.edit_t);
+}
+static UI_LATE uint32_t tw_n(uint32_t now) { return (uint32_t)tw_on(0u, now) + (uint32_t)tw_on(1u, now); }
+static UI_LATE void tw_put(const u_param_t *p, uint32_t kind, int32_t col, uint32_t c, uint32_t v, uint32_t pt,
+                           uint32_t now)   /* a control moved: its slot (its own while held, else a free one, else the
+                                          * one moved longest ago) */
+{
+    const int a = tw_on(0u, now), b = tw_on(1u, now);
+    tw_t *e;
+    uint32_t i;
+    if (a && tw[0].p == p) i = 0;
+    else if (b && tw[1].p == p) i = 1;
+    else if (!a) i = 0;
+    else if (!b) i = 1;
+    else i = (int32_t)(tw[1].t - tw[0].t) < 0 ? 1u : 0u;
+    e = &tw[i];
+    e->p = p;
+    e->t = now | 1u;
+    e->kind = (uint8_t)kind;
+    e->view = (uint8_t)ui.view;
+    e->col = (uint8_t)col;
+    e->c = (uint8_t)c;
+    e->v = (uint8_t)v;
+    e->pt = (uint8_t)pt;
+}
+static UI_LATE const tw_t *tw_two(uint32_t now, int32_t prim)   /* two knobs held: the one not framed as prim (the
+                                          * knob turned last), 0 none */
+{
+    uint32_t i;
+    if (tw_n(now) != 2u) return 0;
+    for (i = 0; i < 2u; i++)
+        if (tw[i].kind != TW_CC && (int32_t)tw[i].col != prim) return &tw[i];   /* (a knob's, a learned line's) */
+    return 0;
+}
+static UI_LATE void tw_name(const tw_t *e, char *s)   /* a slot's short name (the block's label; a controller's
+                                          * wave / PW its byte's) */
+{
+    s[0] = 0;
+    if (!e->p) { text_cat(s, "CC"); put_sint(s + 2, (int32_t)e->c, 0); return; }
+    if ((e->kind & TW_CC) && e->p->kind == V_WPW) { text_cat(s, e->c == e->p->byte ? "WAVE" : "PW"); return; }
+    text_cat(s, p_short(e->p));
+}
+static UI_LATE uint32_t tw_val(const tw_t *e)   /* a slot's value as a number (a list's: its place) */
+{
+    uint32_t mx, v;
+    if (!e->p) return e->v;
+    if (e->kind & TW_CC) {
+        mx = e->p->kind == V_WPW ? (e->c == e->p->byte ? 64u : 127u) : p_max(e->p);
+        v = e->v;
+    } else {
+        mx = p_max(e->p);
+        v = shadow[p_byte(e->p)];
+    }
+    return v > mx ? mx : v;
+}
+#ifdef APP_HOST_CMD
+static char host_sa[40], host_sv[24];    /* (the host: the strip as drawn last, hostcmd.c "stripis"; two controls: "N0 V0 | N1 V1") */
+#endif
+static UI_LATE void tw_draw(void)        /* the strip: both slots (draw) */
+{
+    char a[8], b[8];
+    tw_name(&tw[0], a);
+    tw_name(&tw[1], b);
+    draw_lcd2(a, tw_val(&tw[0]), b, tw_val(&tw[1]));
+#ifdef APP_HOST_CMD
+    snprintf(host_sa, sizeof host_sa, "%s %03u | %s %03u", a, (unsigned)tw_val(&tw[0]), b, (unsigned)tw_val(&tw[1]));
+    host_sv[0] = 0;
+#endif
+}
+#ifdef HYB_MULTI
+static UI_LATE void cs_text(const tw_t *e, char *a, char *t)   /* a controller's slot as the full strip says it */
+{
+    const u_param_t *p = e->p;
+    const uint32_t c = e->c, v = e->v;
+    a[0] = t[0] = 0;
+    if (e->pt != 3u && M.mode != SY_M_SINGLE && (M.mode == SY_M_CHANNELS || !(e->pt >> ed_part & 1u)))
+        text_cat(a, e->pt == 2u ? "B " : "A ");   /* (CHANNELS: the part; 1.19.55, LAYER / SPLIT: SPLIT CC's part when it
+                                          * is not the part edited) */
+    if (p->kind == V_WPW) {              /* (wave and PW share a knob: the byte's own) */
+        text_cat(a, p->name);
+        text_cat(a, c == p->byte ? " Wave" : " PW");
+        if (c == p->byte) wave_text(v > 64u ? 64u : v, t);
+        else put_sint(t, (int32_t)v, 0);
+    } else {
+        p_name(p, a);
+        strip_text(p, v > p_max(p) ? p_max(p) : v, t);
+    }
+}
+#endif
 
 void app_say(const char *a, const char *b)
 {
@@ -5690,6 +6422,13 @@ void app_say(const char *a, const char *b)
     }
 }
 static UI_LATE void say_on(const char *a, uint32_t on) { app_say(a, on ? "ON" : "OFF"); }   /* "<a>  ON" / "OFF" */
+#if defined(HYB_HAT_EXT) && HAT_HAVE
+static UI_LATE void hx_say(uint32_t ms)  /* the strip: the sampled hat's data is not there (MODEL SMP plays SYN), for ms */
+{
+    app_say("NO HAT DATA", "REINSTALL");
+    ui.msg_until = plat_ms() + ms;
+}
+#endif
 #ifdef HYB_MULTI
 static int text_eq(const char *a, const char *b);
 #define MH_MS 1500u                      /* the muted-part hint stays this long after the last key or start */
@@ -5784,8 +6523,8 @@ static void patch_line(char *s)          /* the patch up (two parts: "B:" and th
 static void patch_line(char *s) { patch_label(s, set.patch, shadow); }   /* the patch up */
 #endif
 
-/* PRESET's order (0.96): within the bank of the patch up, INIT, then its filled slots (001 .. 128, the empty ones left
- * out); on INIT the bank it was reached from (ui.ps_b). Up to 0.95 the order ran over all the banks (INIT, A001 ..
+/* PRESET's order (0.96): within the bank of the patch up, INIT, then its slots (001 .. 128; 1.19.29: the empty ones
+ * too, as INIT patches: patch_pick; before, left out); on INIT the bank it was reached from (ui.ps_b). Up to 0.95 the order ran over all the banks (INIT, A001 ..
  * E128): PRESET past a bank's last patch went on into the next bank's first. The bank changes with OCT- / OCT+ and the
  * list up (ps_bank) alone */
 static UI_LATE uint32_t pb_b0(void)      /* the bank's first slot */
@@ -5797,7 +6536,7 @@ static UI_LATE uint32_t pb_n(void)       /* the places: INIT and the bank's fill
     const uint32_t b0 = pb_b0();
     uint32_t q, n = 1;
     for (q = b0; q < b0 + PA_N; q++)
-        n += (uint32_t)patch_filled(q);
+        n += (uint32_t)patch_pick(q);
     return n;
 }
 static UI_LATE uint32_t pb_pos(uint32_t p)   /* patch p's place (INIT 0) */
@@ -5805,22 +6544,22 @@ static UI_LATE uint32_t pb_pos(uint32_t p)   /* patch p's place (INIT 0) */
     uint32_t q, n = 1;
     if (p >= PATCH_INIT) return 0;
     for (q = p / PA_N * PA_N; q < p; q++)
-        n += (uint32_t)patch_filled(q);
+        n += (uint32_t)patch_pick(q);
     return n;
 }
-static UI_LATE uint32_t pb_patch(uint32_t pos)   /* the patch at place pos */
+static UI_SMALL UI_LATE uint32_t pb_patch(uint32_t pos)   /* the patch at place pos */
 {
     const uint32_t b0 = pb_b0();
     uint32_t q;
     for (q = b0; pos && q < b0 + PA_N; q++)
-        if (patch_filled(q) && !--pos) return q;
+        if (patch_pick(q) && !--pos) return q;
     return PATCH_INIT;
 }
 /* the patch list (PRESET turned): the patch up in the middle (INIT, then the bank's patches in PRESET's order, pb_*);
  * a patch with edits not saved has a dot (ui.c ls_*) */
 static UI_LATE uint32_t fe_patch(uint32_t i);
 static UI_LATE int fv_find(uint32_t p);
-static void pl_item(uint32_t i, char *t, char *pre, uint32_t *fl)   /* (1.18C33: the favorites' section over RANDOMIZE:
+static UI_SMALL void pl_item(uint32_t i, char *t, char *pre, uint32_t *fl)   /* (1.18C33: the favorites' section over RANDOMIZE:
                                           * EDIT FAVORITES, favorite n .. 1 numbered; the favorites editor: its favorites,
                                           * then the bank's patches as stored, fe_*) */
 {
@@ -5839,7 +6578,12 @@ static void pl_item(uint32_t i, char *t, char *pre, uint32_t *fl)   /* (1.18C33:
     else if (i == PL_RZ) { text_cat(t, "RANDOMIZE"); return; }   /* (below INIT, after 0.98: rz_go) */
 #endif
     else p = pb_patch(i - PL_INIT);
-    if (p == set.patch && !fv.ed) patch_label(t, p, shadow);
+    if (!fv.ed && patch_pick(p) && !ub_filled(p - PU_0)) {   /* (1.19.29: an empty slot, an INIT patch: "A005 INIT",
+                                          * the empty slot's look) */
+        patch_tag(t, p);
+        text_cat(t, " INIT");
+        *fl |= LS_EMPTY;
+    } else if (p == set.patch && !fv.ed) patch_label(t, p, shadow);
     else if (p >= PU_0 && p < PATCH_INIT) {   /* (a user patch: its name alone, not the whole patch read) */
         char nm[10];
         ub_name(p - PU_0, nm);
@@ -5898,13 +6642,41 @@ static UI_LATE uint32_t sq_parts_key(uint32_t note)   /* the parts a key's note 
     return set.mx_mode == SY_M_SPLIT && (key_zb[note >> 5 & 3u] >> (note & 31u) & 1u) ? 2u : 1u;
 }
 static UI_LATE void key_send(uint32_t st, uint32_t note, uint32_t v);
+static uint32_t sq_so[SQ_NI][4] PLAT_POOL;   /* (1.19.39) main loop: the notes the keys (and HOLD) play over a sequence
+                                          * on part A, B (PLAY OVER), a bit a note: their note-offs go there as such,
+                                          * whatever the sequencer or its setting is by then (key_out) */
+#define SQ_SO(i, n) (sq_so[i][(n) >> 5 & 3u] >> ((n) & 31u) & 1u)
+static UI_LATE uint32_t sq_povm(void)    /* (1.19.39) the arp sequencers running with PLAY OVER ON (bit 0 A, 1 B): the
+                                          * keys are no input there */
+{
+    return (sqr[0].run && (sqpa[0].pad & SQ_POV) ? 1u : 0u) | (sqr[1].run && (sqpa[1].pad & SQ_POV) ? 2u : 0u);
+}
+static UI_LATE void key_ev(uint32_t m, uint32_t note, uint32_t v)   /* a key's note to the parts m alone (v 0: off) */
+{
+    if (m & 1u) ev_put(EV_KEY_A, note, v);
+    if (m & 2u) ev_put(EV_KEY_B, note, v);
+}
 static UI_LATE void key_out(uint32_t st, uint32_t note, uint32_t v)   /* a key's note on (0x90) or off (0x80): to its
                                           * parts, those whose sequencer runs leave it out (its input there, sq_keys_put);
-                                          * none runs: as before (the setup routes it), out over MIDI too */
+                                          * none runs: as before (the setup routes it), out over MIDI too. 1.19.39: a
+                                          * part whose sequencer runs with PLAY OVER ON plays it over the sequence
+                                          * (a plain note, SY_PLAIN; sq_so: its off goes there) */
 {
     const uint32_t to = sq_parts_key(note), run = (sqr[0].run ? 1u : 0u) | (sqr[1].run ? 2u : 0u), d = to & ~run;
+    const uint32_t b = 1u << (note & 31u), w = note >> 5 & 3u;
+    uint32_t s, i;
     if (fv_aud) {                        /* (1.18C33: the favorites editor: the keys play its audition, part A) */
         ev_put(EV_KEY_A, note, st == 0x80u ? 0u : v);
+        key_send(st, note, v);
+        return;
+    }
+    s = st == 0x80u ? SQ_SO(0, note) | SQ_SO(1, note) << 1 : to & sq_povm() & (SQ_BMO ? 1u : 3u);   /* (SINGLE: SEQ
+                                          * B's part has no voices, part A plays the keys as before) */
+    if (s) {                             /* (1.19.39: over a sequence; the rest as it would go) */
+        for (i = 0; i < SQ_NI; i++)
+            if (s >> i & 1u) sq_so[i][w] = st == 0x80u ? sq_so[i][w] & ~b : sq_so[i][w] | b;
+        key_ev(s, note | SY_PLAIN, st == 0x80u ? 0u : v);
+        key_ev((run ? d : to) & ~s, note, st == 0x80u ? 0u : v);
         key_send(st, note, v);
         return;
     }
@@ -6091,7 +6863,7 @@ static struct {
     uint32_t next, fails;                /* the next attempt's time; failed attempts in a row */
 } ar;
 
-static int bytes_eq(const uint8_t *a, const uint8_t *b, uint32_t n)
+static __attribute__((noinline)) int bytes_eq(const uint8_t *a, const uint8_t *b, uint32_t n)
 {
     while (n--)
         if (*a++ != *b++)
@@ -6099,7 +6871,7 @@ static int bytes_eq(const uint8_t *a, const uint8_t *b, uint32_t n)
     return 1;
 }
 
-static int text_eq(const char *a, const char *b)
+static __attribute__((noinline)) int text_eq(const char *a, const char *b)
 {
     while (*a && *a == *b)
         a++, b++;
@@ -6242,7 +7014,7 @@ static void auto_reconnect(uint32_t now)   /* every frame */
     }
 }
 
-static void ble_device_say(void)
+static UI_SMALL void ble_device_say(void)
 {
     char name[21];
     if (btdev_found(btdev_pick(), name, 0))
@@ -6273,11 +7045,31 @@ static void ble_device_button(void)
     app_say(ev == BTDEV_CONNECTING ? btdev_word(ev) : "BLE", ev == BTDEV_CONNECTING ? btdev_name() : btdev_word(ev));
 }
 
-/* UNDO (SHIFT = OCT- held, then HOME): the last steps back, newest first. A step is a knob's turn (one parameter,
- * turned without a pause of UNDO_GAP_MS: back to its value before) or a patch change (PRESET turned while the patch
- * list is up counts once: back to the patch before, with its edits) */
+/* UNDO (SHIFT = OCT- held, then HOME): the last step back (1.19.28: one step; five until 1.19.27). The step is a
+ * knob's turn (one parameter, turned without a pause of UNDO_GAP_MS: back to its value before), a patch change (PRESET
+ * turned while the patch list is up counts once, a Program Change, a favorite, the launcher's set for the part edited:
+ * back to the patch before with the edits it had when it was left, undo_sh), a SysEx single (back to the patch up
+ * before the first single), a RANDOMIZE roll (the roll before, the original). Taken, it is gone: UNDO again says
+ * NOTHING (no redo) */
 static uint32_t home_sig[2];             /* (the HOME screen's parts as drawn: below) */
-#define UNDO_N 5u                        /* (the player's choice: five steps are enough, the RAM is short) */
+#ifdef APP_HOST_CMD
+static uint32_t host_hf[8];              /* (1.19.65, the host: HOME's load read for the tile, its first line drawn,
+                                          * the load shown changed, HOME drawn whole, PLAY mode's load read, its figure
+                                          * drawn; hostcmd.c "homefig") */
+static int32_t host_fj = -1;             /* (the host's "homefig jit N W": the load read jumps over N .. N + W - 1, a value
+                                          * a read, as a busy unit's does; W 1: N steady) */
+static uint32_t host_fjn = 1u, host_fw = 4u;
+static uint32_t host_cpu(void)
+{
+    if (host_fj < 0) return plat_cpu_pct();
+    host_fjn = host_fjn * 1103515245u + 12345u;
+    return (uint32_t)host_fj + (host_fjn >> 16) % host_fw;
+}
+#define UI_CPU() host_cpu()
+#else
+#define UI_CPU() plat_cpu_pct()
+#endif
+#define UNDO_N 1u                        /* (1.19.28, the owner's choice: one step is enough) */
 #define UNDO_GAP_MS 1500u
 #define UNDO_PATCH 0xFFFFu               /* a step's byte: a patch change (patch: the one before) */
 #ifdef HYB_RAND
@@ -6285,28 +7077,49 @@ static uint32_t home_sig[2];             /* (the HOME screen's parts as drawn: b
 static UI_LATE void rz_apply(uint32_t seed);
 #endif
 static struct { uint16_t patch, byte; uint8_t old; } undo[UNDO_N] PLAT_POOL;
-static uint32_t undo_n, undo_t;          /* the steps kept (the newest last); the last step's time */
-static void undo_push(uint32_t patch, uint32_t byte, uint32_t old)
+static uint32_t undo_n, undo_t;          /* the step kept (0, 1); its time */
+static uint8_t undo_sh[SH_LEN] PLAT_POOL;   /* (1.19.28) a patch change's step: the patch left as it was (its edits,
+                                          * its extension), with its sx_edit and ed_dirty */
+static uint8_t undo_sx PLAT_POOL, undo_dd PLAT_POOL;
+static void undo_push(uint32_t patch, uint32_t byte, uint32_t old)   /* the step, the one before gone */
 {
-    uint32_t i;
-    if (undo_n >= UNDO_N) {              /* (full: the oldest goes) */
-        for (i = 0; i + 1u < UNDO_N; i++)
-            undo[i] = undo[i + 1u];
-        undo_n--;
-    }
-    undo[undo_n].patch = (uint16_t)patch; undo[undo_n].byte = (uint16_t)byte; undo[undo_n].old = (uint8_t)old;
-    undo_n++;
+    undo[0].patch = (uint16_t)patch; undo[0].byte = (uint16_t)byte; undo[0].old = (uint8_t)old;
+    undo_n = 1;
 }
-static const u_param_t *param_of(uint32_t byte)   /* the panel's parameter on this byte, 0 none */
+static UI_SMALL void undo_patch(void)             /* (1.19.28) the step: a patch change, back to the edit buffer as it is now
+                                          * (the patch about to be left) */
+{
+    uint32_t k;
+    undo_push(set.patch, UNDO_PATCH, 0);
+    for (k = 0; k < SH_LEN; k++) undo_sh[k] = shadow[k];
+    undo_sx = sx_edit;
+    undo_dd = ED_D;
+}
+static void undo_sh_put(void)            /* (1.19.28) the patch change's step's edit buffer back (set.patch loaded) */
+{
+    uint32_t k;
+    for (k = 0; k < SH_LEN; k++) shadow[k] = undo_sh[k];
+    sx_edit = undo_sx;
+    ED_D = undo_dd;
+    shadow_send();
+}
+static UI_LATE uint32_t param_ix(uint32_t byte)   /* the panel's parameter on this byte: its row x 4 + its knob + 1, 0
+                                          * none (the audio interrupt too: cm_par) */
 {
     uint32_t r, k;
     for (r = 0; r < U_NROW; r++)
         for (k = 0; k < 4u; k++) {
             const u_param_t *p = &U_ROW[r].p[k];
-            if (p->label[0] && (P_BYTE0(p) == byte || (p->kind == V_WPW && p->byte == byte + 1u)))
-                return p;
+            if (p->label && (P_BYTE0(p) == byte || (p->kind == V_WPW && p->byte == byte + 1u)))
+                return r * 4u + k + 1u;
         }
     return 0;
+}
+#define PARAM_AT(i) (&U_ROW[((i) - 1u) >> 2].p[((i) - 1u) & 3u])
+static const u_param_t *param_of(uint32_t byte)   /* the panel's parameter on this byte, 0 none */
+{
+    const uint32_t i = param_ix(byte);
+    return i ? PARAM_AT(i) : 0;
 }
 #ifdef HYB_MULTI
 static UI_LATE const u_param_t *cm_line(uint32_t c)   /* (1.19.6) the MIDI CC map's line c's parameter, 0: not one
@@ -6314,8 +7127,45 @@ static UI_LATE const u_param_t *cm_line(uint32_t c)   /* (1.19.6) the MIDI CC ma
 {
     return c < 120u ? (pm_cc_bad(c) ? 0 : param_of(c)) : c >= 128u && c < CM_NT ? param_of(c) : 0;
 }
+_Static_assert(U_NROW * 4u < 255u, "cm_pc: a parameter's index in 8 bits");
+static UI_LATE const u_param_t *cm_par(uint32_t c, uint32_t t)   /* audio interrupt (1.19.54): line t's parameter for
+                                          * incoming c, as cm_line, the line's look-up kept per number (cm_pc: the
+                                          * lines' parameters never change; pm_cc_bad does, asked each time) */
+{
+    uint32_t e = cm_pc[c];
+    if (t < 120u && pm_cc_bad(t)) return 0;
+    if (e >> 8 != t + 1u) cm_pc[c] = (uint16_t)(e = (t + 1u) << 8 | (t < CM_NT && (t < 120u || t >= 128u) ? param_ix(t) : 0u));
+    return e & 0xFFu ? PARAM_AT(e & 0xFFu) : 0;
+}
+static UI_LATE int cm_in(uint32_t st, uint32_t c, uint32_t v)   /* audio interrupt: controller c, value v on status
+                                          * st; 1 = taken (learn, a moved line, a number whose line moved away) */
+{
+    uint32_t t, by, pm, k;
+    const u_param_t *p;
+    if (pm_cc_bad(c)) return 0;
+    if (cm_arm) { cm_lrn = (uint8_t)(c | 0x80u); return 1; }   /* (learning: the number, nothing set) */
+    if (!(t = set.cm[c])) return 0;      /* (its own line: the engine's fixed map) */
+    if (t == 0xFFu || (p = cm_par(c, t - 1u)) == 0) return 1;   /* (1.19.54: resolved here, as its knob: the byte the
+                                          * knob changes, a wave / PW line by the shape's side; v x max / 127) */
+    pm = M.mode == SY_M_CHANNELS ? in_parts(st) : 1u << ed_part;   /* (the part edited; 1.19.55, the owner's decision:
+                                          * CHANNELS the parts of the message's channel, as the fixed map's) */
+    if (p_ofa(p)) pm &= 1u;              /* (part A's effects: part B has none, its knob nothing; p_parta) */
+    if (!pm) return 1;
+    by = p_byte(p);
+    v = (v * p_max(p) + 63u) / 127u;
+#ifdef HYB_SHIMMER
+    if (P_RT(p)) v = rt_byte(p, v);      /* (a destination's places past its list: the shimmer's targets, as the knob
+                                          * holds them; 1.19.53 and before stored the place itself, 128 / 129) */
 #endif
-static void undo_step(void)
+    if (by == TP_BYTE) tp_set(v);        /* (the global tempo, as the panel's: both parts) */
+    else
+        for (k = 0; k < 2u; k++)         /* (EM_A 0, EM_B 1) */
+            if (pm >> k & 1u) eng_to(k, SY_EV_PARAM, by, sqr[k].hold && by == 129u ? 0u : SHX_EB(by, v));
+    cx_put(pm, by, v, c);
+    return 1;
+}
+#endif
+static UI_SMALL void undo_step(void)
 {
     char a[24], v[12];
     uint32_t p, b;
@@ -6334,6 +7184,7 @@ static void undo_step(void)
         all_notes_off();
         set.patch = (uint16_t)p;
         load_patch(p);
+        if (b == UNDO_PATCH) undo_sh_put();   /* (as it was left) */
     }
     a[0] = v[0] = 0;
 #ifdef HYB_RAND
@@ -6373,19 +7224,23 @@ static void overlay_off(void)            /* the patch list or a value list away 
 }
 
 /* the quick-access list (set.qa): SELECT on HOME steps through its blocks, the empty slots left out, then EDIT */
-static uint32_t qa_count(void)
+static __attribute__((noinline)) uint32_t qa_count(void)
 {
     uint32_t k, n = 0;
     for (k = 0; k < QA_SLOTS; k++)
         n += set.qa[k] != QA_EMPTY;
     return n;
 }
+static uint32_t qa_row(uint32_t q)       /* a slot's block as a row (USER n: ROW_USER + n, 1.19.29) */
+{
+    return q >= QA_USER ? ROW_USER + (q - QA_USER) : q;
+}
 static int32_t qa_nth(uint32_t i)        /* the list's block i (from 0), -1 none */
 {
     uint32_t k;
     for (k = 0; k < QA_SLOTS; k++)
         if (set.qa[k] != QA_EMPTY && !i--)
-            return set.qa[k];
+            return (int32_t)qa_row(set.qa[k]);
     return -1;
 }
 static int qa_on_module(void) { return ui.view == V_QUICK && ui.qpos >= 1u && ui.qpos <= qa_count(); }
@@ -6456,9 +7311,7 @@ static UI_LATE void mx_slot_other(void)  /* SAVE wrote the patch edited into the
                                           * restart, then the patch saved (the part edited's: both parts the same) */
 {
     uint32_t k;
-    const uint32_t ep = (uint32_t)patch_o | (uint32_t)!ed_part << 15;   /* (the other part's EM_P) */
-    for (k = em_n; k-- > 0;)
-        if (EM_PM(em[k].patch) == ep) em_drop(k);
+    ed_dirty[!ed_part] = 0;
     for (k = 0; k < SH_LEN; k++)
         shadow_o[k] = shadow[k];
     sx_o = 0;
@@ -6477,13 +7330,11 @@ static UI_LATE int mx_save_set(void)     /* SAVE's settings: part A's patch in p
     uint32_t k;
     pv_keep();                           /* (1.19.7: VOL A / B saved with the rest) */
     o = set;
-    o.patch = ed_part ? patch_o : set.patch;
-    o.patch8 = (uint8_t)old_of_patch(o.patch);
-    o.mx_patch = ed_part ? set.patch : patch_o;
+    o.patch = pw_st;                     /* (1.19.47: the patches at power-on are the favorites': the stored ones kept
+                                          * as they were, patch8 and mx_patch too) */
     o.tempo = tp_run;                    /* (1.18: the global tempo, GLO's settings saved with the rest) */
     for (k = 0; k < sizeof o.ln; k++) ((uint8_t *)o.ln)[k] = 0;   /* (1.18C27: the launcher's table not kept here) */
     o.ln_ok = 0;
-    set.mx_patch = o.mx_patch;
     return store_save(OBJ_SETTINGS, &o, sizeof o);
 }
 static UI_LATE void mx_apply(void)       /* GLO > MULTI to the engine (taken at its next block; a new mode or VOICES
@@ -6519,32 +7370,35 @@ static void view_reset(void)             /* a new place: no parameter turned yet
     ui.d_rows = ui.d_lcd = 1;
 }
 
-static void qa_go(uint32_t pos)          /* HOME (0), the list's block pos, or EDIT (past the last) */
+static UI_SMALL void qa_go(uint32_t pos)          /* HOME (0) or the list's block pos (past the last: the last; 1.19.34: no EDIT
+                                          * place, the slots' list follows the last page: qa_select) */
 {
     uint32_t n = qa_count();
     ui.view = V_QUICK;
-    ui.qpos = (uint8_t)(pos > n + 1u ? n + 1u : pos);
+    ui.qpos = (uint8_t)(pos > n ? n : pos);
     if (qa_on_module())
         ui.sec = (uint32_t)qa_nth(ui.qpos - 1u);
     view_reset();
 }
 
 /* the menus (FX, SEL, ENV, LFO, EDIT, ARP): a menu's blocks, SELECT a step (K1..K4 change the lit one, the next
- * below it, dim), then EDIT (REC: the list of its groups) and BACK. A group: its rows the same way, then BACK. The
- * matrix (EDIT) has no blocks: its button opens the list of its six assigns */
-enum { RL_NONE = -1, RL_EDIT = -2, RL_BACK = -3 };
-static uint32_t rl_n(void)               /* the places of the menu's or the group's list */
+ * below it, dim); past the last block the list of its EDIT groups follows directly (1.19.35, as HOME's slots' list in
+ * 1.19.34: SELECT walks its lines, left from the first the last block; REC opens a group). A group: its rows the same
+ * way. No BACK places or lines (1.19.35: HOME goes a level up; up to 1.19.34 an EDIT place, REC: the list, and BACK
+ * after the blocks, the rows and the groups' lines). The matrix (EDIT) has no blocks: its button opens the list of its
+ * six assigns */
+enum { RL_NONE = -1, RL_EDIT = -2 };
+static uint32_t rl_n(void)               /* the places of the menu's or the group's list: its blocks or rows */
 {
-    const u_menu_t *M = &U_MENU[ui.menu];
-    return ui.view == V_GROUP ? U_GRP[ui.grp].nr + 1u : menu_nb(ui.menu, shadow) + (M->ng ? 1u : 0u) + 1u;
+    return ui.view == V_GROUP ? U_GRP[ui.grp].nr : menu_nb(ui.menu, shadow);
 }
-static int32_t rl_item(uint32_t pos)     /* place pos: a row (U_ROW), EDIT, BACK or none (FX: its blocks by the
-                                          * delay / reverb mode, ui.c menu_blk) */
+static UI_SMALL int32_t rl_item(uint32_t pos)     /* place pos: a row (U_ROW; FX: its blocks by the delay / reverb mode, ui.c
+                                          * menu_blk), EDIT right after a menu's last block (its groups' list: shown
+                                          * dim under it in STACK, a grey tab in TABS; never a place of its own), or none */
 {
-    uint32_t nr = ui.view == V_GROUP ? U_GRP[ui.grp].nr : menu_nb(ui.menu, shadow);
+    uint32_t nr = rl_n();
     if (pos < nr) return (int32_t)(ui.view == V_GROUP ? group_r0(ui.grp) + pos : menu_blk(ui.menu, pos, shadow));
-    if (pos >= rl_n()) return RL_NONE;
-    return pos + 1u == rl_n() ? RL_BACK : RL_EDIT;
+    return pos == nr && ui.view == V_MENU && U_MENU[ui.menu].ng ? RL_EDIT : RL_NONE;
 }
 static int32_t row_on(void)              /* the row K1..K4 act on, -1 none */
 {
@@ -6552,7 +7406,7 @@ static int32_t row_on(void)              /* the row K1..K4 act on, -1 none */
     if (ui.view == V_MENU || ui.view == V_GROUP) return rl_item(ui.pos) >= 0 ? rl_item(ui.pos) : -1;
     return -1;
 }
-static void rl_go(uint32_t pos)          /* a place of the menu's or the group's list */
+static UI_SMALL void rl_go(uint32_t pos)          /* a place of the menu's or the group's list */
 {
     ui.pos = (uint8_t)pos;
     if (ui.view == V_MENU) ui.mpos[ui.menu] = (uint8_t)pos;
@@ -6565,7 +7419,7 @@ static void glist_go(uint32_t cur)
     ui.gcur = (uint8_t)cur;
     view_reset();
 }
-static void menu_go(uint32_t m)          /* a menu's blocks, at the place last left (no blocks: its groups) */
+static UI_SMALL void menu_go(uint32_t m)          /* a menu's blocks, at the place last left (no blocks: its groups) */
 {
     if (ui.view == V_MENU && ui.menu == m) ui.mpos[m] = 0;   /* (its button again: the first block) */
     ui.menu = (uint8_t)m;
@@ -6579,11 +7433,11 @@ static void group_go(uint32_t g, uint32_t pos)
     ui.grp = (uint8_t)g;
     rl_go(pos);
 }
-static void menu_up(void)                /* one level up: a group to its menu's list, the list to its EDIT, a menu to
-                                          * HOME */
+static void menu_up(void)                /* one level up: a group to its menu's list, the list to its menu's last block
+                                          * (1.19.35; before, the EDIT place), a menu (the matrix's list) to HOME */
 {
     if (ui.view == V_GROUP) glist_go(ui.grp - menu_g0(ui.menu));
-    else if (ui.view == V_GLIST && U_MENU[ui.menu].nb) { ui.view = V_MENU; rl_go(rl_n() - 2u); }
+    else if (ui.view == V_GLIST && U_MENU[ui.menu].nb) { ui.view = V_MENU; rl_go(rl_n() - 1u); }
     else qa_go(0);
 }
 static int play_on(void);
@@ -6605,8 +7459,9 @@ static uint32_t menu_button(uint32_t b)  /* the menu a button opens (SEL: its pa
  * shows a summary of it), an on / off turns, PANIC and FORGET do it, a value with more choices (TRANSPOSE, CHANNEL,
  * LATENCY, SYNTH VOL, ENGINE, OUT's CHANNEL and PORTS, CLOCK's MODE and SOURCE) opens the list of its values (SELECT or K1
  * chooses, taken at once; REC keeps it, HOME goes back to the value before), SEARCH the list of Bluetooth MIDI devices
- * (REC connects or lets go). BACK or HOME: a level up (to the page's line). Saved by themselves GLO_SAVE_MS after the
- * last change */
+ * (REC connects or lets go). BACK or HOME: a level up (to the page's line). Saved by themselves (1.19.46, whatever
+ * AUTO SAVE says: glo_idle) at the first safe moment after the last change; AUTO SAVE ON saves the patterns, the kit and
+ * the settings changed outside GLO by themselves too */
 enum { G_NONE, G_TR, G_MIDI, G_BT, G_AUDIO, G_BACK, G_CH, G_THRU, G_CLK, G_PANIC, G_BLE, G_SEARCH, G_FORGET, G_AUTO,
        G_LAT, G_CC, G_KEYL, G_ABOUT, G_VER, G_BY, G_KOFI, G_DIAG, G_TRSD, G_VOL, G_VCC, G_INP, G_OUT, G_CLKP, G_IUSB, G_ITRS, G_IBT,
        G_OCH, G_OTO, G_CSRC, G_KIT, G_ENG, G_ASAVE, G_RVQ,
@@ -6629,9 +7484,18 @@ enum { G_NONE, G_TR, G_MIDI, G_BT, G_AUDIO, G_BACK, G_CH, G_THRU, G_CLK, G_PANIC
        G_BOUT, G_ACH, G_BCH, G_CLKO,     /* (1.19.4: B CHANNEL > OUT; MIDI's A CHANNEL, B CHANNEL (their pages: IN, G_CH /
                                           * G_MCHB, and OUT, G_OCH / G_BOUT), CLK OFFSET) */
        G_CLKL,                           /* (1.19.5: MIDI's CLK LOCK, ON / OFF) */
+       G_USBL,                           /* (1.19.17: AUDIO's USB LEVEL, KNOB / FIXED: set.ck_fl CK_FL_USBFIX) */
+       G_PCHG,                           /* (1.19.28: MIDI's PROG CHG, OFF / RX: set.ck_fl CK_FL_PCOFF) */
+       G_CCSH,                           /* (1.19.48: MIDI's CC SHOW, ON / OFF: set.cs_off) */
+       G_SCC,                            /* (1.19.55: MULTI's SPLIT CC, BOTH / PART A / PART B: set.scc) */
+       G_MWP,                            /* (1.19.69: MULTI's MOD WHEEL, A+B / A: set.mig MW_AONLY) */
 #elif FM1B_BLE
        G_UNI, G_UNIM, G_UAUTO, G_STEAL,  /* (AUDIO's unison settings, in md_pad) */
 #endif
+       G_ALGO,                           /* (1.19.30: ALGO KNOB, TEMPO or a parameter: set.ak, ak_*) */
+       G_TEMPO,                          /* (1.19.31: TEMPO, the global tempo ALGO turns as shipped: tp_run, TP_BYTE) */
+       G_BVIEW,                          /* (1.19.32: BLOCK VIEW, STACK / TABS: set.bv, bv_tabs) */
+       G_UHOST,                          /* (1.19.57: MIDI's USB HOST, OFF / ON: set.ck_fl CK_FL_UHOST, uh_*) */
        G_N };
 enum { GP_TOP, GP_MIDI, GP_BT, GP_AUDIO, GP_ABOUT, GP_IN, GP_OUT, GP_CLK,
 #ifdef HYB_MULTI
@@ -6645,72 +7509,92 @@ enum { GP_TOP, GP_MIDI, GP_BT, GP_AUDIO, GP_ABOUT, GP_IN, GP_OUT, GP_CLK,
 _Static_assert(SQ_PARP == 1u << (G_SPARP - G_SPARP) && SQ_NLAT == 1u << (G_SKLAT - G_SPARP)
                && SQ_NRQ == 1u << (G_SRQ - G_SPARP) && SQ_DOUT == 1u << (G_SDOUT - G_SPARP),
                "GLO > SEQ: the pad's bits in their order (DRUM OUT's too)");
-#ifdef HYB_VELO
-#define GLO_PMAX 13u                     /* a page's lines at most (1.18C48: AUDIO's 13) */
+#if FM1B_USB_HOST                        /* (1.19.57: MIDI's USB HOST line, in a build with the platform's host alone;
+                                          * 1.19.69: the first page's, above BLUETOOTH) */
+#define G_UH_ROW G_UHOST,
+#define G_UH_N 1
 #else
-#define GLO_PMAX 11u
+#define G_UH_ROW
+#define G_UH_N 0
 #endif
+#ifdef HYB_VELO
+#define GLO_PMAX 16u                     /* a page's lines at most (1.18C48: AUDIO's 13; 1.19.17: 14, USB LEVEL; 1.19.32:
+                                          * the first page 15, BLOCK VIEW; 1.19.57: MIDI's 16, USB HOST) */
+#else
+#define GLO_PMAX 13u                     /* (1.19.31: the Bluetooth build's first page 12, TEMPO; 1.19.32: 13, BLOCK VIEW) */
+#endif
+#if SY_OSC_CLEAN
+#define G_OSC_ROW G_OSC,                 /* (AUDIO's OSC; 1.19.28: none in a build without CLEAN, SY_OSC_CLEAN 0) */
+#define G_OSC_N 1
+#else
+#define G_OSC_ROW
+#define G_OSC_N 0
+#endif
+#define G_IS_OSC(g) (SY_OSC_CLEAN && (g) == G_OSC)
 #if FM1B_BLE && defined(HYB_MULTI)       /* the Bluetooth build with two parts: the Bluetooth build's
                                           * pages, VELOCITY and MULTI after TRANSPOSE and AUDIO's voice settings as the
                                           * USB build's. 1.19.1 (a player's report): VELOCITY under TRANSPOSE, KEY
                                           * LIGHTS and AUTO SAVE above ABOUT; part B's channel (B CHANNEL) under MIDI
                                           * after CHANNEL, no longer on MULTI (1.19.1, 1.19.2: dimmed and fixed in
                                           * SINGLE; 1.19.3: SEQ B's channel there too, never dimmed). Nothing stored follows a line's place (ui.gpos is not saved) */
-static const uint8_t GLO_PAGE[GP_N][GLO_PMAX] = {{G_TR, G_VELO, G_MULTI, G_MIDI, G_BT, G_AUDIO, G_SEQ, G_KIT, G_KEYL,
-                                                  G_ASAVE, G_ABOUT, G_BACK},
+static const uint8_t GLO_PAGE[GP_N][GLO_PMAX] = {{G_TEMPO, G_TR, G_VELO, G_MULTI, G_MIDI, G_UH_ROW G_BT, G_AUDIO, G_SEQ,
+                                                  G_KIT, G_KEYL, G_BVIEW, G_ALGO, G_ASAVE, G_ABOUT, G_BACK},
                                                  {G_ACH, G_BCH, G_DRCH, G_INP, G_OUT, G_CLKP, G_CLKO, G_CLKL, G_THRU,
-                                                  G_VCC, G_CC, G_PANIC, G_BACK},
+                                                  G_VCC, G_CC, G_CCSH, G_PCHG, G_PANIC, G_BACK},
                                                  {G_BLE, G_SEARCH, G_FORGET, G_AUTO, G_BACK},
                                                  {G_LAT, G_MAXV, G_UNI, G_UNIL, G_UNIM, G_UAUTO, G_STEAL, G_VOL, G_ENG,
-                                                  G_RVQ, G_OSC, G_FLT, G_BACK},
+                                                  G_RVQ, G_OSC_ROW G_FLT, G_USBL, G_BACK},
                                                  {G_VER, G_BY, G_KOFI, G_DIAG, G_TRSD, G_BACK}, {G_IUSB, G_ITRS, G_IBT, G_BACK},
                                                  {G_OTO, G_BACK}, {G_CLK, G_CSRC, G_BACK},
                                                  {G_MMODE, G_MEDIT, G_MSPLIT, G_MDYN, G_MVOI, G_MSEND, G_MVOA, G_MVOB,
-                                                  G_MVCA, G_MVCB, G_BACK},
+                                                  G_MVCA, G_MVCB, G_SCC, G_MWP, G_BACK},
                                                  {G_CH, G_OCH, G_BACK}, {G_MCHB, G_BOUT, G_BACK},
                                                  {G_SPARP, G_SKLAT, G_SRQ, G_SPCNT, G_SBASE, G_SBASEB, G_SDOUT, G_BACK},
                                                  {G_VON, G_VFIX, G_VCRV, G_VSENS, G_VDRUM, G_VCAL, G_BACK},
                                                  {G_VK0, G_VK1, G_VK2, G_VK3, G_VK4, G_VK5, G_VK6, G_VSKIP, G_VNORM,
                                                   G_VRST, G_BACK}};
-static const uint8_t GLO_PN[GP_N] = {12, 13, 5, 13, 6, 4, 2, 3, 11, 3, 3, 8, 7, 11};
+static const uint8_t GLO_PN[GP_N] = {15 + G_UH_N, 15, 5, 13 + G_OSC_N, 6, 4, 2, 3, 13, 3, 3, 8, 7, 11};   /* (1.19.57: MIDI
+                                          * 16, USB HOST; 1.19.69, the owner: TEMPO the first line, USB HOST on the
+                                          * first page above BLUETOOTH, no longer in MIDI: 16 and 15) */
 #elif FM1B_BLE
-static const uint8_t GLO_PAGE[GP_N][GLO_PMAX] = {{G_TR, G_MIDI, G_BT, G_AUDIO, G_KEYL, G_ASAVE, G_SEQ, G_KIT, G_ABOUT,
-                                                  G_BACK},
+static const uint8_t GLO_PAGE[GP_N][GLO_PMAX] = {{G_TEMPO, G_TR, G_MIDI, G_BT, G_AUDIO, G_KEYL, G_BVIEW, G_ALGO, G_ASAVE,
+                                                  G_SEQ, G_KIT, G_ABOUT, G_BACK},
                                                  {G_CH, G_INP, G_OUT, G_CLKP, G_THRU, G_VCC, G_CC, G_PANIC, G_BACK},
                                                  {G_BLE, G_SEARCH, G_FORGET, G_AUTO, G_BACK},
                                                  {G_LAT, G_UNI, G_UNIM, G_UAUTO, G_STEAL, G_VOL, G_ENG, G_RVQ, G_BACK},
                                                  {G_VER, G_BY, G_KOFI, G_DIAG, G_TRSD, G_BACK}, {G_IUSB, G_ITRS, G_IBT, G_BACK},
                                                  {G_OCH, G_OTO, G_BACK}, {G_CLK, G_CSRC, G_BACK},
                                                  {G_SPARP, G_SKLAT, G_SRQ, G_SPCNT, G_SBASE, G_BACK}};
-static const uint8_t GLO_PN[GP_N] = {10, 9, 5, 9, 6, 4, 3, 3, 6};   /* (AUDIO: USB audio on / off left out, the platform has
+static const uint8_t GLO_PN[GP_N] = {13, 9, 5, 9, 6, 4, 3, 3, 6};   /* (AUDIO: USB audio on / off left out, the platform has
                                           * no way to refuse the USB audio stream while it runs) */
 #elif defined(HYB_MULTI)   /* the USB build with two parts: VELOCITY and MULTI after TRANSPOSE, its
                                           * page (1.19.1: the order and B CHANNEL as the Bluetooth build's) */
-static const uint8_t GLO_PAGE[GP_N][GLO_PMAX] = {{G_TR, G_VELO, G_MULTI, G_MIDI, G_AUDIO, G_SEQ, G_KIT, G_KEYL, G_ASAVE,
-                                                  G_ABOUT, G_BACK},
+static const uint8_t GLO_PAGE[GP_N][GLO_PMAX] = {{G_TEMPO, G_TR, G_VELO, G_MULTI, G_MIDI, G_AUDIO, G_SEQ, G_KIT, G_KEYL,
+                                                  G_BVIEW, G_ALGO, G_ASAVE, G_ABOUT, G_BACK},
                                                  {G_ACH, G_BCH, G_DRCH, G_INP, G_OUT, G_CLKP, G_CLKO, G_CLKL, G_THRU,
-                                                  G_VCC, G_CC, G_PANIC, G_BACK},
+                                                  G_VCC, G_CC, G_CCSH, G_PCHG, G_PANIC, G_BACK},
                                                  {G_BACK},
                                                  {G_LAT, G_MAXV, G_UNI, G_UNIL, G_UNIM, G_UAUTO, G_STEAL, G_VOL, G_ENG,
-                                                  G_RVQ, G_OSC, G_FLT, G_BACK},
+                                                  G_RVQ, G_OSC_ROW G_FLT, G_USBL, G_BACK},
                                                  {G_VER, G_BY, G_KOFI, G_DIAG, G_TRSD, G_BACK}, {G_IUSB, G_ITRS, G_BACK},
                                                  {G_OTO, G_BACK}, {G_CLK, G_CSRC, G_BACK},
                                                  {G_MMODE, G_MEDIT, G_MSPLIT, G_MDYN, G_MVOI, G_MSEND, G_MVOA, G_MVOB,
-                                                  G_MVCA, G_MVCB, G_BACK},
+                                                  G_MVCA, G_MVCB, G_SCC, G_MWP, G_BACK},
                                                  {G_CH, G_OCH, G_BACK}, {G_MCHB, G_BOUT, G_BACK},
                                                  {G_SPARP, G_SKLAT, G_SRQ, G_SPCNT, G_SBASE, G_SBASEB, G_SDOUT, G_BACK},
                                                  {G_VON, G_VFIX, G_VCRV, G_VSENS, G_VDRUM, G_VCAL, G_BACK},
                                                  {G_VK0, G_VK1, G_VK2, G_VK3, G_VK4, G_VK5, G_VK6, G_VSKIP, G_VNORM,
                                                   G_VRST, G_BACK}};
-static const uint8_t GLO_PN[GP_N] = {11, 13, 1, 13, 6, 3, 2, 3, 11, 3, 3, 8, 7, 11};
+static const uint8_t GLO_PN[GP_N] = {14, 15, 1, 13 + G_OSC_N, 6, 3, 2, 3, 12, 3, 3, 8, 7, 11};
 #else   /* the USB build (no Bluetooth): no BLUETOOTH page (GP_BT stays, out of reach), no BT port in */
-static const uint8_t GLO_PAGE[GP_N][GLO_PMAX] = {{G_TR, G_MIDI, G_AUDIO, G_KEYL, G_ASAVE, G_SEQ, G_KIT, G_ABOUT, G_BACK},
+static const uint8_t GLO_PAGE[GP_N][GLO_PMAX] = {{G_TEMPO, G_TR, G_MIDI, G_AUDIO, G_KEYL, G_BVIEW, G_ALGO, G_ASAVE, G_SEQ,
+                                                  G_KIT, G_ABOUT, G_BACK},
                                                  {G_CH, G_INP, G_OUT, G_CLKP, G_THRU, G_VCC, G_CC, G_PANIC, G_BACK},
                                                  {G_BACK}, {G_LAT, G_VOL, G_ENG, G_RVQ, G_BACK},
                                                  {G_VER, G_BY, G_KOFI, G_DIAG, G_TRSD, G_BACK}, {G_IUSB, G_ITRS, G_BACK},
                                                  {G_OCH, G_OTO, G_BACK}, {G_CLK, G_CSRC, G_BACK},
                                                  {G_SPARP, G_SKLAT, G_SRQ, G_SPCNT, G_SBASE, G_BACK}};
-static const uint8_t GLO_PN[GP_N] = {9, 9, 1, 5, 6, 3, 3, 3, 6};
+static const uint8_t GLO_PN[GP_N] = {12, 9, 1, 5, 6, 3, 3, 3, 6};
 #endif
 #ifdef HYB_MULTI
 static const uint8_t GLO_OPEN[GP_N] = {G_NONE, G_MIDI, G_BT, G_AUDIO, G_ABOUT, G_INP, G_OUT, G_CLKP, G_MULTI, G_ACH,
@@ -6754,10 +7638,11 @@ static const char *const G_NAME[G_N] = {"", "TRANSPOSE", "MIDI", "BLUETOOTH", "A
                                         "VELOCITY", "VELOCITY", "FIXED", "CURVE", "SENSITIVITY", "DRUM ACC", "CALIBRATE",
                                         "C#5", "D5", "D#5", "E5", "F5", "F#5", "G5", "CHECK", "RESET", "SKIP KEY",
                                         "DRUM CHANNEL", "OUT", "A CHANNEL", "B CHANNEL", "CLK OFFSET",
-                                        "CLK LOCK",
+                                        "CLK LOCK", "USB LEVEL", "PROG CHG", "CC SHOW", "SPLIT CC", "MOD WHEEL",
 #elif FM1B_BLE
                                         "UNISON MAX", "MONO UNI MAX", "UNISON AUTO", "STEAL",
 #endif
+                                        "ALGO KNOB", "TEMPO", "BLOCK VIEW", "USB HOST",
                                         };
 static UI_LATE uint32_t glo_page_of(uint32_t g)   /* the page line g opens (GP_TOP: none) */
 {
@@ -6774,7 +7659,30 @@ static UI_LATE uint32_t glo_line(uint32_t p, uint32_t g)   /* g's line on page p
     return i < GLO_PN[p] ? i : 0u;
 }
 
-static void glo_touch(void) { ui.glo_t = plat_ms() | 1u; }   /* (saved GLO_SAVE_MS later: app_frame) */
+/* (1.19.46) ui.gauto: bit 0 a setting of GLO, PLAY mode's assignments, HOME's slots or a USER block's knobs changed
+ * (written by itself at the first safe moment, glo_idle, no SAVE needed); the others: a setting GLO shares with a place
+ * outside it changed in GLO (written then; changed outside, it stays SAVE's: glo_save) */
+#define GA_TP 2u                         /* GLO > TEMPO (ALGO's elsewhere) */
+#define GA_BT 4u                         /* GLO's BLUETOOTH (1.19.67: the only place; up to 1.19.66 REC held elsewhere) */
+#define GA_VOL 8u                        /* MULTI's VOL A / B (SHIFT + ALGO, PLAY's MASTER elsewhere) */
+#define GA_BASE 16u                      /* GLO > SEQ's BASE NOTE(s) (the sequencer's page elsewhere) */
+#define GA_NOW 32u                       /* (1.19.70, the owner's decision: every GLO setting stored at once) a change made
+                                          * in GLO: written GLO_REST_MS after its last change (a turn's detents: one
+                                          * write), whatever sounds or runs (glo_idle); REC's: at once (qa_rec, glo_now) */
+#define GLO_REST_MS 300u
+static uint32_t gnow_t PLAT_POOL;        /* (1.19.70) the last change in GLO (GA_NOW) */
+static void glo_touch_f(uint32_t f)      /* (a change: busy, as a key; 1.19.70: made in GLO, GA_NOW and its time) */
+{
+    const uint32_t now = plat_ms();
+    if (ui.view == V_GLO) { f |= GA_NOW; gnow_t = now; }
+    ui.gauto |= (uint8_t)(1u | f);
+    st_busy_t = now;
+}
+static UI_SMALL void glo_touch(void) { glo_touch_f(0u); }
+static void set_touch(void) { ui.glo_t = plat_ms() | 1u; }   /* a global setting changed elsewhere: SAVE's (AUTO SAVE
+                                          * ON: GLO_SAVE_MS later, app_frame), as before 1.19.46 */
+static UI_SMALL void glo_touch_v(uint32_t f) { if (ui.view == V_GLO) glo_touch_f(f); else set_touch(); }   /* (the tempo,
+                                          * Bluetooth: GLO's own when changed there) */
 #ifdef HYB_VELO
 /* GLO > VELOCITY > CALIBRATE (1.18C26; a guide after 1.18C30): the top row's keys (C#5 .. G5, no converter: the LED-line
  * probe's peak, latched for each press by fm1-base's lib/touch.c, the same peak its note plays) given ends of their
@@ -7007,7 +7915,7 @@ static UI_LATE void ve_cal_lcd(char *a, char *v)   /* the strip on CALIBRATE: wh
         for (k = 0; k < VE_NTOP && !(vc.bad >> k & 1u); k++)
             ;
         if (k < VE_NTOP) { text_cat(a, G_NAME[G_VK0 + k]); text_cat(a, " DIFFERS"); text_cat(v, "REC: REDO"); }
-        else { text_cat(a, "ALL DONE"); text_cat(v, set.ve_fl & VE_OFF ? "VELOCITY IS OFF" : ui.glo_t ? "PRESS SAVE" : "SAVED"); }
+        else { text_cat(a, "ALL DONE"); text_cat(v, set.ve_fl & VE_OFF ? "VELOCITY IS OFF" : ui.gauto ? "SAVING" : "SAVED"); }
         return;
     }
     put_sint(v + text_len(v), vc.key + 1, 0);   /* (the key's place of seven) */
@@ -7016,14 +7924,17 @@ static UI_LATE void ve_cal_lcd(char *a, char *v)   /* the strip on CALIBRATE: wh
 #endif
 
 /* GLO's settings into the settings object as saved (what SAVE keeps, the octave and the patch, stays as it was saved:
- * dev_remember's way); the saved device too (FORGET) */
-static int glo_save(void)
+ * dev_remember's way); the saved device too (FORGET). all 0 (1.19.46, the write without SAVE): the settings changed
+ * outside GLO alone (the sequencers' patterns chosen, their PATTERN NONE, the drums' pattern and LEVEL) stay as saved;
+ * those GLO shares with other places (the tempo, BASE NOTE, VOL A / B, Bluetooth) are written as they are now */
+static int glo_save(int all)
 {
     settings_t s;
     uint32_t k;
+    const uint32_t m = all ? 0xFFu : ui.gauto;   /* (the shared settings GLO changed) */
     settings_load(&s);
     s.lat = set.lat;
-    s.ble_off = set.ble_off;
+    if (m & GA_BT) s.ble_off = set.ble_off;
     for (k = SET_LEN_V1; k < __builtin_offsetof(settings_t, qa_ok); k++)
         ((uint8_t *)&s)[k] = ((const uint8_t *)&set)[k];
     s.glo_ok = GLO_V1;
@@ -7038,12 +7949,22 @@ static int glo_save(void)
     s.pm_ok = PM_V1;
     for (k = 0; k < 7u; k++)
         s.pm[k] = set.pm[k];
-    s.sq_ok = SQ_V1;
-    s.sq_pat = set.sq_pat;
-    s.sq_pad = set.sq_pad;
-    s.dr_ok = DR_V1;
-    s.dr_pat = set.dr_pat;
-    s.dr_lev = set.dr_lev;
+    s.qa_ok = QA_V2;                     /* (1.19.46: HOME's slots, written with these; until 1.19.45 at once, qa_save) */
+    for (k = 0; k < QA_SLOTS; k++)
+        s.qa[k] = set.qa[k];
+    if (all) {
+        s.sq_ok = SQ_V1;
+        s.sq_pat = set.sq_pat;
+        s.sq_pad = set.sq_pad;
+        s.dr_ok = DR_V1;
+        s.dr_pat = set.dr_pat;
+        s.dr_lev = set.dr_lev;
+#ifdef HYB_MULTI
+        s.sqb_ok = SQB_V1;               /* (SEQ B) */
+        s.sqb_pat = set.sqb_pat;
+        s.sqb_pad = set.sqb_pad;
+#endif
+    }
     s.vo_ok = VO_V1;
     s.vol = set.vol;
     s.vol_cc = set.vol_cc;
@@ -7052,7 +7973,7 @@ static int glo_save(void)
     s.out_to = set.out_to;
     s.in_off = set.in_off;
     s.clk_src = set.clk_src;
-    s.sq_base = set.sq_base;
+    if (m & GA_BASE) s.sq_base = set.sq_base;
     s.eng = set.eng;
     s.md_pad = set.md_pad;               /* (AUTO SAVE) */
 #ifdef HYB_MULTI
@@ -7069,13 +7990,13 @@ static int glo_save(void)
     s.mx_unx = set.mx_unx;               /* (1.18C48: the unison caps' rest) */
     s.mx_uauto = set.mx_uauto;
     s.mx_steal = set.mx_steal;
-    s.sqb_ok = SQB_V1;                   /* (SEQ B) */
-    s.sqb_pat = set.sqb_pat;
-    s.sqb_pad = set.sqb_pad;
-    s.sqb_base = set.sqb_base;
+    s.sqb_ok = SQB_V1;                   /* (SEQ B's BASE NOTE) */
+    if (m & GA_BASE) s.sqb_base = set.sqb_base;
     s.mx_vcc[0] = set.mx_vcc[0];         /* (VOL A / B CC) */
     s.mx_vcc[1] = set.mx_vcc[1];
-    s.tempo = tp_run;                    /* (1.18: the global tempo, the one running) */
+    s.mig = (uint8_t)((s.mig & ~MW_AONLY) | (set.mig & MW_AONLY));   /* (1.19.69: MULTI > MOD WHEEL; the migrations'
+                                          * bits as loaded) */
+    if (m & GA_TP) s.tempo = tp_run;     /* (1.18: the global tempo, the one running) */
     s.osc_ok = OSC_V1;                   /* (1.18C22: OSC) */
     s.osc_cl = set.osc_cl;
     s.flt_sm = set.flt_sm;               /* (FILT KNOBS, in OSC's padding) */
@@ -7092,35 +8013,199 @@ static int glo_save(void)
     s.ck_ofs = set.ck_ofs;
     s.cm_ok = CM_V1;                     /* (1.19.6: the MIDI CC map) */
     for (k = 0; k < 128u; k++) s.cm[k] = set.cm[k];
-    pv_keep();                           /* (1.19.7: VOL A / B) */
-    s.pv_st[0] = set.pv_st[0];
-    s.pv_st[1] = set.pv_st[1];
+    s.cs_off = set.cs_off;               /* (1.19.48: CC SHOW, in the map's padding) */
+    s.scc = set.scc;                     /* (1.19.55: SPLIT CC, the same) */
+    if (m & GA_VOL) {
+        pv_keep();                       /* (1.19.7: VOL A / B) */
+        s.pv_st[0] = set.pv_st[0];
+        s.pv_st[1] = set.pv_st[1];
+    }
 #endif
+    s.ub_ok = UB_V1;                     /* (1.19.29: the USER blocks) */
+    for (k = 0; k < sizeof s.ub; k++) ((uint8_t *)s.ub)[k] = ((const uint8_t *)set.ub)[k];
+    s.ak = set.ak;                       /* (1.19.30: ALGO KNOB, PLAY mode's MASTER) */
+    s.mk = set.mk;
+    s.bv = set.bv;                       /* (1.19.32: BLOCK VIEW) */
     return store_save(OBJ_SETTINGS, &s, sizeof s);
 }
 
-static void ble_toggle(void)             /* Bluetooth off / on (REC held; GLO's BLUETOOTH) */
+/* (1.19.57) GLO > USB HOST: the USB port the host of a USB MIDI keyboard, controller or synth (another FM-1),
+ * through a powered hub or adapter (the FM-1 gives the port no power; fm1-base's plat_usb_host). OFF: the port a
+ * device, as always (a computer: USB MIDI, USB audio, the web page, the screen mirror, updates). ON: the port a host;
+ * none of the computer's functions meanwhile. Saved with GLO's settings (set.ck_fl CK_FL_UHOST). Every power-on the
+ * port is a device first (the platform's rule: the update paths always work): with USB HOST ON it becomes a host
+ * UH_BOOT_MS after power-on unless a computer has taken it by then (uhx.pc: "ON (PC)", a device this time; REC twice
+ * makes it a host anyway). The device's MIDI comes in as USB's (PORT_USB: IN PORTS, the channels, the CC map, MIDI
+ * learn, CLOCK SOURCE USB) and OUT PORTS USB goes to it. A session that ends (unplugged, host mode off) is let go by
+ * the platform: a note-off for each note and a pedal up for each pedal its input held, as its own input (felucca-bsp
+ * FELUCCA_USB_HOST_RELEASE): nothing in the audio path.
+ * (1.19.58) The host and Bluetooth are exclusive: the port is a host only while Bluetooth is OFF (set.ble_off, as set:
+ * also when Bluetooth's ON waits for a restart, bt_lent), since connecting a device blocks the main loop, Bluetooth's
+ * tasks with it, up to seconds. (1.19.69, the owner's decision: "Bluetooth OFF is simply required for host mode";
+ * 1.19.58 .. 1.19.68 kept USB HOST ON waiting behind Bluetooth, "ON (BT)", "NEEDS BT OFF", "USB HOST WAITS") USB HOST
+ * switched ON while Bluetooth is ON: refused, it stays OFF, the strip says "TURN OFF" "BLUETOOTH FIRST" (uh_toggle).
+ * Bluetooth switched ON while USB HOST is ON: Bluetooth wins (the last action), USB HOST is switched OFF, the host
+ * stopped, the strip says "USB HOST OFF" and "BT ON" (or "BT ON RESTART" while its memory is lent: uh_bt). Settings
+ * with both ON (1.19.58 .. 1.19.68's, a restore): Bluetooth runs and USB HOST is set OFF once at the power-on's choice
+ * (UH_BOOT_MS), the strip as there; both written at once (glo_now). There is no waiting state any more. The host does
+ * not use Bluetooth's memory (its state is in PLAT_HIRAM either way) */
+#define UH_BOOT_MS 2000u
+#define UH_BT() (FM1B_BLE && !set.ble_off)   /* Bluetooth ON (as set): no host */
+static UI_LATE void glo_now(void);       /* (1.19.69) GLO's settings written now (BLUETOOTH, AUTO CONNECT, FORGET, USB
+                                          * HOST: glo_rec; USB HOST set OFF by Bluetooth: uh_bt, uh_frame) */
+static UI_LATE void uh_num(char *v, const char *k, int32_t x)   /* " K12": k, then x in decimal */
 {
+    text_cat(v, k);
+    put_sint(v + text_len(v), x, 0);
+}
+static UI_LATE void uh_toggle(void)      /* REC on USB HOST: OFF / ON, at once (written by glo_rec's glo_now). ON with
+                                          * Bluetooth ON: refused (1.19.69), the hint */
+{
+    if (!(set.ck_fl & CK_FL_UHOST) && UH_BT()) {
+        app_say("BLUETOOTH", "OFF FIRST");   /* (nothing changes: the setting OFF, the port a device) */
+        return;
+    }
+    set.ck_fl ^= CK_FL_UHOST;
+    uhx.boot = 1;
+    uhx.pc = 0;
+    if (!(set.ck_fl & CK_FL_UHOST) && plat_usb_host_state() == USBH_OFF)
+        say_on("USB HOST", 0u);          /* (a computer kept the port: off without the platform's news) */
+    else
+        plat_usb_host((set.ck_fl & CK_FL_UHOST) != 0u);
+    glo_touch();
+}
+static UI_LATE void uh_off_bt(void)      /* (1.19.69) Bluetooth is ON and USB HOST ON (switched so, or stored so by an
+                                          * older version): USB HOST OFF, the host stopped, the strip says so; written
+                                          * at once */
+{
+    set.ck_fl &= (uint8_t)~CK_FL_UHOST;
+    uhx.pc = 0;
+    if (plat_usb_host_state() != USBH_OFF) {
+        plat_usb_host(0);
+        uhx.quiet = 1;                   /* (the platform's "OFF" not said: the strip says why) */
+    }
+#ifdef HYB_RV_LEND
+    app_say("USB HOST OFF", bt_lent ? "BT ON RESTART" : "BT ON");   /* (lent: Bluetooth on at the next power-on) */
+#else
+    app_say("USB HOST OFF", "BT ON");
+#endif
+    glo_touch();
+    glo_now();
+    if (ui.view == V_GLO) ui.d_rows = ui.d_lcd = 1;
+}
+static UI_LATE void uh_bt(void)          /* (1.19.58) Bluetooth switched (ble_toggle, after it): ON switches USB HOST OFF
+                                          * (1.19.69; before: the host waited) */
+{
+    if ((set.ck_fl & CK_FL_UHOST) && UH_BT()) uh_off_bt();
+}
+static UI_LATE void uh_info(char *v)     /* the strip on USB HOST: what the last attach reached, for a support photo:
+                                          * "S13/13 R1" (the step now / the deepest, plat.h USBH_S_*: 13 a device
+                                          * playing, 14 tried and failed, 15 low speed), " E-1@4" the last control
+                                          * transfer's error at its step (-1 no answer, -2 stall, -3 timeout), " R" the
+                                          * bus resets of the last attach, " HH" a hub behind the hub */
+{
+    const uint32_t f = plat_usb_host_info();
+    uh_num(v, "S", (int32_t)(f & 15u));
+    uh_num(v, "/", (int32_t)(f >> 4 & 15u));
+    if (f >> 8 & 255u) { uh_num(v, " E", (int8_t)(f >> 8 & 255u)); uh_num(v, "@", (int32_t)(f >> 16 & 15u)); }
+    if (f >> 20 & 7u) uh_num(v, " R", (int32_t)(f >> 20 & 7u));
+    if (f >> 23 & 1u) text_cat(v, " HH");
+}
+static UI_LATE void uh_frame(uint32_t now)   /* app_frame: the power-on's choice; the platform's news to the strip; a new
+                                          * device: all notes and pedals off to it */
+{
+    static const char *const W[] = {"", "ON", "OFF", "MIDI DEVICE", "NO MIDI", "LOW SPEED", "LOST"};
+    int m;
+    if (!uhx.boot && now - uhx.t0 >= UH_BOOT_MS) {
+        uhx.boot = 1;
+        if (set.ck_fl & CK_FL_UHOST) {
+            if (UH_BT())                 /* (both stored ON, 1.19.58 .. 1.19.68's: Bluetooth runs, USB HOST OFF once,
+                                          * 1.19.69) */
+                uh_off_bt();
+            else if (plat_midi_out_link()) {   /* (a computer configured the FM-1: it keeps the port this time) */
+                uhx.pc = 1;
+                app_say("USB HOST", "PC ON USB");
+            } else
+                plat_usb_host(1);
+        }
+    }
+#ifdef HYB_TEST_USBH_OFF
+    if ((set.ck_fl & CK_FL_UHOST) && now >= HYB_TEST_USBH_OFF && now < HYB_TEST_USBH_OFF + 500u) uh_toggle();   /* (a
+                                          * test build: OFF at that time, ms) */
+#endif
+#ifdef HYB_TEST_USBH_ON
+    if (!(set.ck_fl & CK_FL_UHOST) && now >= HYB_TEST_USBH_ON && now < HYB_TEST_USBH_ON + 500u) uh_toggle();   /* (and
+                                          * ON again) */
+#endif
+#ifdef HYB_TEST_USBH_GLO
+    if (now >= HYB_TEST_USBH_GLO && now < HYB_TEST_USBH_GLO + 500u && ui.view != V_GLO) {   /* (a test build: GLO >
+                                          * USB HOST under the cursor: the screenshots) */
+        ui.view = V_GLO;
+        ui.gpage = GP_TOP;
+        ui.gpos = (uint8_t)glo_line(GP_TOP, G_UHOST);
+        ui.gch = G_NONE;
+        ui.d_rows = ui.d_lcd = 1;
+    }
+#endif
+    if (ui.view == V_GLO && !ui.gch && GLO_PAGE[ui.gpage][ui.gpos] == G_UHOST
+        && plat_usb_host_state() != USBH_OFF) {
+        static uint32_t t;               /* (its status in the strip, drawn again twice a second) */
+        if (now - t >= 500u) { t = now; ui.d_lcd = 1; }
+    }
+    (void)plat_usb_lost();               /* (the platform lets go of what a lost session held: FELUCCA_USB_HOST_RELEASE) */
+    m = plat_usb_host_msg();
+    if (m <= USBH_MSG_NONE || m > USBH_MSG_LOST) return;
+    if (uhx.quiet) {                     /* (1.19.58: Bluetooth stopped the host: its "OFF" not said) */
+        uhx.quiet = 0;
+        if (m == USBH_MSG_OFF) { if (ui.view == V_GLO) ui.d_rows = ui.d_lcd = 1; return; }
+    }
+    if (m == USBH_MSG_MIDI && (midi_to() & TO_USB)) {   /* (notes or a pedal a device may still hold from before: the
+                                          * platform dropped what was queued for it, maybe a note-off) */
+        uint32_t c;
+        for (c = 0; c < 16u; c++) {
+            plat_midi_send(0x0Bu | (0xB0u | c) << 8 | 123u << 16, TO_USB);
+            plat_midi_send(0x0Bu | (0xB0u | c) << 8 | 64u << 16, TO_USB);
+        }
+    }
+    app_say("USB HOST", W[m]);
+    if (ui.view == V_GLO) ui.d_rows = ui.d_lcd = 1;
+}
+#if FM1B_USB_HOST
+#define UH_BT_SWITCHED() uh_bt()         /* (1.19.58: the USB host follows) */
+#else
+#define UH_BT_SWITCHED() ((void)0)
+#endif
+static void ble_toggle(void)             /* Bluetooth off / on: GLO's BLUETOOTH (1.19.67: REC held no longer; the texts
+                                          * and the write for a switch outside GLO stay for the host's bleoff) */
+{
+#ifdef HYB_RV_LEND
+    const char *const rs = ui.view == V_GLO ? "RESTART" : "SAVE+RESTART";   /* (1.19.46: GLO's written by itself) */
+#endif
     set.ble_off = (uint8_t)!set.ble_off;
 #ifdef HYB_RV_LEND
     if (bt_lent) {                       /* (its memory is the reverb's until a restart: on then, as saved; 1.14: SAVE
-                                          * named, GLO's settings are written by SAVE alone with AUTO SAVE off) */
-        app_say(set.ble_off ? "Bluetooth" : "BT ON", set.ble_off ? "OFF" : "SAVE+RESTART");   /* ("Bluetooth"
+                                          * named, GLO's settings were written by SAVE alone with AUTO SAVE off; 1.19.46:
+                                          * GLO's BLUETOOTH written by itself; outside GLO, REC held up to 1.19.66,
+                                          * by SAVE) */
+        app_say(set.ble_off ? "Bluetooth" : "BT ON", set.ble_off ? "OFF" : rs);   /* ("Bluetooth"
                                           * and "ON: SAVE+RESTART" do not fit the strip) */
-        glo_touch();
+        glo_touch_v(GA_BT);
+        UH_BT_SWITCHED();
         return;
     }
     if (set.ble_off) {                   /* (1.14) off, not lent yet: its memory goes to the shimmer and REVERB FULL at
                                           * the next power-on, once the setting is saved */
         plat_ble_enable(0);
-        app_say("BT OFF", "SAVE+RESTART");
-        glo_touch();
+        app_say("BT OFF", rs);
+        glo_touch_v(GA_BT);
+        UH_BT_SWITCHED();
         return;
     }
 #endif
     plat_ble_enable(!set.ble_off);
     say_on("Bluetooth", !set.ble_off);
-    glo_touch();
+    glo_touch_v(GA_BT);
+    UH_BT_SWITCHED();
 }
 
 static void glo_panic(void)              /* all notes off: the keys' and HOLD's (and out over MIDI), then every voice;
@@ -7160,8 +8245,15 @@ static const char *const MX_NAME[SY_M_N] = {"SINGLE", "LAYER", "SPLIT", "CHANNEL
 #else
 #define GV_BASE(g) set.sq_base
 #endif
+static UI_LATE uint32_t ub_ln(void);
+static UI_LATE const u_param_t *ub_lp(uint32_t i);
+static UI_LATE uint32_t ub_lcode(uint32_t i);
+static UI_LATE uint32_t ub_lidx(uint32_t c);
+static UI_LATE void ub_fix_name(uint32_t i, char *t, const char *none);
 static UI_LATE uint32_t gv_n(uint32_t g)
 {
+    if (g == G_ALGO) return ub_ln();     /* (1.19.30: ALGO KNOB, the USER knobs' list with TEMPO for its NONE) */
+    if (g == G_TEMPO) return 128u;       /* (1.19.31: the tempo's byte 0 .. 127, 63 .. 190 BPM, ARP > GROOVE's knob) */
     if (g == G_RVQ || g == G_SPCNT) return 3u;   /* (REVERB: FULL, HALF, AUTO; PRECOUNT: OFF, 1 BAR, 2 BARS) */
     if (g == G_SBASE || g == G_SBASEB) return SQ_BASE_HI - SQ_BASE_LO + 2u;   /* (GLO > SEQ's BASE NOTE: OFF, C1 .. C7) */
 #ifdef HYB_MULTI
@@ -7176,7 +8268,8 @@ static UI_LATE uint32_t gv_n(uint32_t g)
     if (g == G_MDYN || g == G_UAUTO || g == G_STEAL) return 2u;
     if (g == G_MVCA || g == G_MVCB) return 121u;   /* (OFF, 0 .. 119) */
     if (g == G_MVOA || g == G_MVOB) return 128u;   /* (VOL A / B 0 .. 127) */
-    if (g == G_OSC || g == G_FLT) return 2u;   /* (ORIGINAL, CLEAN / SMOOTH) */
+    if (G_IS_OSC(g) || g == G_FLT || g == G_USBL || g == G_PCHG || g == G_MWP) return 2u;   /* (ORIGINAL, CLEAN /
+                                          * SMOOTH; KNOB, FIXED; OFF, RX; A+B, A) */
     if (g == G_VFIX) return 127u;        /* (VELOCITY's FIXED 1 .. 127, CURVE, SENSITIVITY -5 .. +5) */
     if (g == G_VCRV) return VC_N;
     if (g == G_VSENS) return 2u * VE_SENS_MAX + 1u;
@@ -7197,13 +8290,20 @@ static UI_LATE uint32_t gv_n(uint32_t g)
 }
 static UI_LATE uint32_t gv_get(uint32_t g)
 {
+    if (g == G_ALGO) return set.ak == AK_TEMPO ? 0u : ub_lidx(set.ak);
+    if (g == G_TEMPO) return tp_run ? tp_run - 1u : shadow[TP_BYTE];   /* (the tempo running, as HOME's BPM tile:
+                                          * the internal one, also while an external clock leads) */
     if (g == G_RVQ) return RVQ_Q(set.rv_q) - RVQ_FULL;
     if (g == G_SPCNT) return SQ_PCB;
     if (g == G_SBASE || g == G_SBASEB) return GV_BASE(g) ? GV_BASE(g) - SQ_BASE_LO + 1u : 0u;
 #ifdef HYB_MULTI
     if (g == G_MMODE) return set.mx_mode;
-    if (g == G_OSC) return set.osc_cl;
+    if (G_IS_OSC(g)) return set.osc_cl;
     if (g == G_FLT) return set.flt_sm;
+    if (g == G_USBL) return (set.ck_fl & CK_FL_USBFIX) != 0u;
+    if (g == G_PCHG) return PC_RX();
+    if (g == G_SCC) return set.scc;      /* (1.19.55: BOTH, PART A, PART B; gv_n's 3) */
+    if (g == G_MWP) return MW_A1();      /* (1.19.69: A+B, A) */
     if (g == G_VFIX) return set.ve_fix - 1u;
     if (g == G_VCRV) return set.ve_crv;
     if (g == G_VSENS) return (uint32_t)(set.ve_sens + VE_SENS_MAX);
@@ -7250,8 +8350,22 @@ static UI_LATE char *pat_text(char *t, const char *w, int32_t n)   /* "<w>n" int
 static UI_LATE void sq_on_i(uint32_t i, int on);
 static UI_LATE void sq_show(uint32_t i);
 #endif
-static UI_LATE void gv_set(uint32_t g, uint32_t i)
+static UI_LATE void edit_set(uint32_t by, uint32_t v, uint32_t now);
+static int32_t knob_steps(uint32_t k, int32_t e);
+static UI_SMALL UI_LATE void gv_set(uint32_t g, uint32_t i)
 {
+    if (g == G_ALGO) {                   /* (1.19.30) ALGO KNOB: the next turn of ALGO takes it (ak_p) */
+        set.ak = (uint8_t)(i ? ub_lcode(i) : AK_TEMPO);
+        ub_fill();
+        glo_touch();
+        return;
+    }
+    if (g == G_TEMPO) {                  /* (1.19.31) TEMPO: as ALGO turns it (edit_set: the tempo running, the engine,
+                                          * the two-part builds' GLO settings to save, no patch's) */
+        if (!TP_EXT()) edit_set(TP_BYTE, i > 127u ? 127u : i, plat_ms());   /* (1.19.59: under an external clock
+                                          * nothing set, as the knob's turn: param_turn) */
+        return;
+    }
     if (g == G_SPCNT) {                  /* (1.18C40: PRECOUNT, the next start's: pc_ticks) */
         set.sq_def = (uint8_t)((set.sq_def & ~SQ_PCM) | (i < 3u ? i : 0u) << SQ_PC_SH);
         glo_touch();
@@ -7264,15 +8378,36 @@ static UI_LATE void gv_set(uint32_t g, uint32_t i)
 #else
         sq.lclr = 1;
 #endif
-        glo_touch();
+        glo_touch_f(GA_BASE);
         return;
     }
 #ifdef HYB_MULTI
-    if (g == G_OSC || g == G_FLT) {      /* OSC, FILT KNOBS: both parts' next block takes it (sy_synth osc_clean,
+    if (G_IS_OSC(g) || g == G_FLT) {     /* OSC, FILT KNOBS: both parts' next block takes it (sy_synth osc_clean,
                                           * flt_sm: synth.c) */
-        if (g == G_OSC) set.osc_cl = (uint8_t)(i ? 1u : 0u);
+        if (G_IS_OSC(g)) set.osc_cl = (uint8_t)(i ? 1u : 0u);
         else set.flt_sm = (uint8_t)(i ? 1u : 0u);
         osc_apply();
+        glo_touch();
+        return;
+    }
+    if (g == G_SCC) {                    /* (1.19.55) SPLIT CC: the audio interrupt reads it at the next controller */
+        set.scc = (uint8_t)(i <= SCC_B ? i : 0u);
+        glo_touch();
+        return;
+    }
+    if (g == G_MWP) {                    /* (1.19.69) MOD WHEEL: the next turn of the panel's wheel (mw_send) */
+        set.mig = (uint8_t)(i ? set.mig | MW_AONLY : set.mig & ~MW_AONLY);
+        glo_touch();
+        return;
+    }
+    if (g == G_PCHG) {                   /* (1.19.28) PROG CHG: OFF, RX */
+        set.ck_fl = (uint8_t)(i ? set.ck_fl & ~CK_FL_PCOFF : set.ck_fl | CK_FL_PCOFF);
+        glo_touch();
+        return;
+    }
+    if (g == G_USBL) {                   /* (1.19.17) USB LEVEL: the platform's next block takes it */
+        set.ck_fl = (uint8_t)(i ? set.ck_fl | CK_FL_USBFIX : set.ck_fl & ~CK_FL_USBFIX);
+        plat_usb_audio_full(i != 0u);
         glo_touch();
         return;
     }
@@ -7308,7 +8443,7 @@ static UI_LATE void gv_set(uint32_t g, uint32_t i)
 #ifdef HYB_MULTI
     if (g == G_MVOA || g == G_MVOB) {    /* (1.19.7: VOL A / B, as SHIFT + ALGO sets them) */
         pv_vol[g == G_MVOB] = (uint8_t)(i & 127u);
-        glo_touch();
+        glo_touch_f(GA_VOL);
         return;
     }
     if (g == G_MVCA || g == G_MVCB) {    /* (VOL A / B CC: the list's 0 OFF, i controller i - 1) */
@@ -7435,16 +8570,18 @@ static UI_LATE void gv_set(uint32_t g, uint32_t i)
 #else
 #define RVQ_FNAME "FULL32"
 #endif
-static UI_LATE void gv_text(uint32_t g, uint32_t i, char *t)
+static UI_SMALL UI_LATE void gv_text(uint32_t g, uint32_t i, char *t)
 {
-    static const char *const LAT[3] = {"LOW", "MED 14", "HIGH 16"};   /* (codes LAT_LOW..LAT_HIGH) */
+    static const char *const LAT[3] = {"LOW 14", "MED 16", "HIGH 16"};   /* (codes LAT_LOW..LAT_HIGH) */
     if (g == G_RVQ) { text_cat(t, i == 2u ? "AUTO" : i ? RVQ_HNAME : RVQ_FNAME); return; }
     if (g == G_SBASE || g == G_SBASEB) { if (i) note_text(i + SQ_BASE_LO - 1u, t); else text_cat(t, "OFF"); return; }
     if (g == G_SPCNT) { text_cat(t, i == 2u ? "2 BARS" : i ? "1 BAR" : "OFF"); return; }
+    if (g == G_ALGO) { ub_fix_name(i, t, "TEMPO"); return; }   /* (1.19.68 MOD WHEEL, 1.19.70 PLAY OVER, ARP ON/OFF) */
+    if (g == G_TEMPO) { put_sint(t, (int32_t)i + 63, 0); text_cat(t, " BPM"); return; }
 #ifdef HYB_MULTI
     if (g == G_LAT) {                    /* ("HIGH 14": the latency's voices under MAX VOICES) */
         static const char *const LN[3] = {"LOW ", "MED ", "HIGH "};
-        const uint32_t c = (i == 2u ? VOICES_HIGH : i == 1u ? VOICES_MED : VOICES_STD);
+        const uint32_t c = LAT_VOICES(i + LAT_LOW);
         text_cat(t, LN[i < 3u ? i : 0u]);
         put_sint(t + text_len(t), (int32_t)(set.mx_maxv && set.mx_maxv < c ? set.mx_maxv : c), 0);
         return;
@@ -7468,7 +8605,11 @@ static UI_LATE void gv_text(uint32_t g, uint32_t i, char *t)
     if (g == G_MAXV) { put_sint(t, (int32_t)i + 4, 0); return; }
     if (g == G_MVCA || g == G_MVCB) { if (i) put_sint(t, (int32_t)i - 1, 0); else text_cat(t, "OFF"); return; }
     if (g == G_MVOA || g == G_MVOB) { put_sint(t, (int32_t)i, 0); return; }
-    if (g == G_OSC || g == G_FLT) { text_cat(t, !i ? "ORIGINAL" : g == G_OSC ? "CLEAN" : "SMOOTH"); return; }
+    if (G_IS_OSC(g) || g == G_FLT) { text_cat(t, !i ? "ORIGINAL" : G_IS_OSC(g) ? "CLEAN" : "SMOOTH"); return; }
+    if (g == G_USBL) { text_cat(t, i ? "FIXED" : "KNOB"); return; }
+    if (g == G_PCHG) { text_cat(t, i ? "RX" : "OFF"); return; }
+    if (g == G_SCC) { text_cat(t, i == SCC_B ? "PART B" : i ? "PART A" : "BOTH"); return; }
+    if (g == G_MWP) { text_cat(t, i ? "A" : "A+B"); return; }
     if (g == G_VFIX) { put_sint(t, (int32_t)i + 1, 0); return; }
     if (g == G_VCRV) {
         static const char *const VC_NAME[VC_N] = {"SOFT2", "SOFT", "NORMAL", "HARD", "HARD2"};
@@ -7501,17 +8642,18 @@ static UI_LATE void gv_text(uint32_t g, uint32_t i, char *t)
 static UI_LATE int glo_value(uint32_t g)         /* a value with its list */
 {
 #ifdef HYB_MULTI
-    if ((g >= G_MMODE && g <= G_MVCB) || g == G_OSC || g == G_FLT || g == G_VFIX || g == G_VCRV || g == G_VSENS || g == G_DRCH
-        || g == G_BOUT || g == G_CLKO)
+    if ((g >= G_MMODE && g <= G_MVCB) || G_IS_OSC(g) || g == G_FLT || g == G_VFIX || g == G_VCRV || g == G_VSENS || g == G_DRCH
+        || g == G_BOUT || g == G_CLKO || g == G_USBL || g == G_PCHG || g == G_SCC || g == G_MWP)
         return 1;
 #elif FM1B_BLE
     if (g >= G_UNI && g <= G_STEAL) return 1;
 #endif
     return g == G_TR || g == G_CH || g == G_LAT || g == G_VOL || g == G_OCH || g == G_OTO || g == G_CLK || g == G_CSRC
-        || g == G_ENG || g == G_RVQ || g == G_SBASE || g == G_SBASEB || g == G_SPCNT;
+        || g == G_ENG || g == G_RVQ || g == G_SBASE || g == G_SBASEB || g == G_SPCNT || g == G_ALGO
+        || g == G_TEMPO;
 }
 
-static UI_LATE void glo_val(uint32_t g, char *v)   /* a line's value ("" none) */
+static UI_LATE UI_SMALL void glo_val(uint32_t g, char *v)   /* a line's value ("" none) */
 {
 #ifdef HYB_SHIMMER
     if (g == G_RVQ && shx_forced()) { text_cat(v, RVQ_HNAME " SHIMMER"); return; }   /* (part A's patch: HALF
@@ -7555,9 +8697,16 @@ static UI_LATE void glo_val(uint32_t g, char *v)   /* a line's value ("" none) *
     }
     if ((g >= G_VK0 && g <= G_VK6) || g == G_VNORM || g == G_VSKIP) { vg_line(g, v); return; }   /* (CALIBRATE) */
 #endif
+    if (g == G_TEMPO && TP_EXT()) {      /* (1.19.59) under an external clock its tempo, marked */
+        put_sint(v, (int32_t)tp_show(), 0);
+        text_cat(v, " BPM EXT");
+        return;
+    }
     if (glo_value(g)) gv_text(g, gv_get(g), v);
     else if (g == G_KEYL)
         text_cat(v, set.key_dark == KL_NIGHT ? "NIGHT" : set.key_dark ? "OFF" : "ON");
+    else if (g == G_BVIEW)
+        text_cat(v, bv_tabs() ? "TABS" : "STACK");
     else if (g == G_ASAVE)
         text_cat(v, set.md_pad & MD_AUTO ? "ON" : "OFF");
     else if ((g >= G_SPARP && g <= G_SRQ) || g == G_SDOUT) /* (GLO > SEQ's defaults, 1.14; DRUM OUT, 1.19.3) */
@@ -7569,10 +8718,18 @@ static UI_LATE void glo_val(uint32_t g, char *v)   /* a line's value ("" none) *
         text_cat(v, "RESTART");          /* (on at the next power-on: the reverb has its memory now) */
 #endif
 #ifdef HYB_MULTI
-    else if (g == G_CLKL) text_cat(v, set.ck_fl & CK_FL_UNLOCK ? "OFF" : "ON");
+    else if (g == G_CLKL || g == G_CCSH) text_cat(v, (g == G_CLKL ? set.ck_fl & CK_FL_UNLOCK : set.cs_off) ? "OFF" : "ON");
 #endif
     else if (g == G_THRU || g == G_AUTO || g == G_BLE)
         text_cat(v, (g == G_THRU ? set.thru : g == G_AUTO ? set.ble_auto : !set.ble_off) ? "ON" : "OFF");
+    else if (g == G_UHOST) {             /* (1.19.57: OFF; ON looking; ON MIDI a device playing; NO MIDI, LOW SPEED the
+                                          * device found cannot play; ON (PC) a computer kept the port at power-on) */
+        const int st = plat_usb_host_state();
+        const uint32_t f = plat_usb_host_info() & 15u;
+        text_cat(v, !(set.ck_fl & CK_FL_UHOST) ? "OFF" : st == USBH_CONNECTED ? "ON MIDI" : uhx.pc ? "ON (PC)"
+                    : st != USBH_OFF && f == USBH_S_TRIED ? "NO MIDI" : st != USBH_OFF && f == USBH_S_LOW ? "LOW SPEED"
+                    : "ON");
+    }
     else if (g >= G_IUSB && g <= G_IBT)  /* (an IN port: ON taken, OFF ignored) */
         text_cat(v, set.in_off >> (g == G_IUSB ? PORT_USB : g == G_ITRS ? PORT_TRS : PORT_BLE) & 1u ? "OFF" : "ON");
     else if (g == G_INP) {               /* (the pages' summaries: the ports in; the channel and ports out; the clock) */
@@ -7633,7 +8790,7 @@ static void gd_close(void)
     ui.gch = G_NONE;
     ui.gpos = 1u;                        /* (SEARCH) */
 }
-static void gd_rec(void)
+static UI_SMALL void gd_rec(void)
 {
     int ev;
     if (ui.gpos >= gd_n()) { gd_close(); return; }
@@ -7771,7 +8928,7 @@ static UI_LATE void cm_turn(int32_t e)           /* SELECT while a line's number
 #endif
 
 /* the list's lines (ui.c ls_*): a page's (the name, a tab, the value) and a value's choices */
-static void glo_item(uint32_t i, char *t, char *pre, uint32_t *fl)
+static UI_SMALL void glo_item(uint32_t i, char *t, char *pre, uint32_t *fl)
 {
     const uint32_t g = GLO_PAGE[ui.gpage][i];
     (void)pre;
@@ -7796,7 +8953,7 @@ static void gv_item(uint32_t i, char *t, char *pre, uint32_t *fl)
     else gv_text(ui.gch, i, t);
 }
 
-static void glo_open(void)               /* GLO's button: its first page (again: the same) */
+static UI_SMALL void glo_open(void)               /* GLO's button: its first page (again: the same) */
 {
     if (ui.view == V_GLO && ui.gch == G_SEARCH) gd_close();
     ui.view = V_GLO;
@@ -7830,7 +8987,7 @@ static UI_LATE void glo_up(void)                 /* HOME (BACK: REC): a value's 
 }
 static UI_LATE void kit_open(void);
 static UI_LATE void sq_def_sync(void);
-static UI_LATE void glo_rec(void)                /* REC on the cursor's line */
+static UI_LATE UI_SMALL void glo_rec(void)                /* REC on the cursor's line */
 {
     uint32_t g;
     if (ui.gch == G_SEARCH) { gd_rec(); return; }
@@ -7866,6 +9023,9 @@ static UI_LATE void glo_rec(void)                /* REC on the cursor's line */
     } else if (g == G_KIT) {             /* (the drum kit's page) */
         kit_open();
         return;
+    } else if (g == G_TEMPO && TP_EXT()) {   /* (1.19.59) under an external clock no list: the tempo is the clock's */
+        app_say("TEMPO", "EXT CLOCK");
+        return;
     } else if (glo_value(g)) {
         ui.gch = (uint8_t)g;
         ui.gold = (int8_t)gv_get(g);
@@ -7876,10 +9036,17 @@ static UI_LATE void glo_rec(void)                /* REC on the cursor's line */
     } else if (g == G_CLKL) {            /* (1.19.5) CLK LOCK: ck_lock takes it at its next block */
         set.ck_fl ^= CK_FL_UNLOCK;
         glo_touch();
+    } else if (g == G_CCSH) {            /* (1.19.48) CC SHOW: the audio interrupt reads it at the next controller */
+        set.cs_off ^= 1u;
+        glo_touch();
 #endif
     } else if (g == G_KEYL) {
         set.key_dark = (uint8_t)(set.key_dark == KL_ON ? KL_NIGHT : set.key_dark == KL_NIGHT ? KL_OFF : KL_ON);   /* (ON,
                                           * NIGHT, OFF: 1.18C43) */
+        glo_touch();
+    } else if (g == G_BVIEW) {           /* (1.19.32) BLOCK VIEW: STACK / TABS, as chosen (no longer the build's default);
+                                          * the lists show it as GLO is left */
+        set.bv = (uint8_t)(bv_tabs() ? BV_STACK : BV_TABS);
         glo_touch();
     } else if ((g >= G_SPARP && g <= G_SRQ) || g == G_SDOUT) {   /* (GLO > SEQ's defaults, 1.14: no pattern saved
                                           * changes; 1.19.3: DRUM OUT, no pattern's) */
@@ -7903,8 +9070,13 @@ static UI_LATE void glo_rec(void)                /* REC on the cursor's line */
         set.ble_auto = (uint8_t)!set.ble_auto;
         if (set.ble_auto) { ar.stop = 0; ar.fails = 0; ar.next = plat_ms(); }   /* (on: an attempt soon) */
         glo_touch();
+        glo_now();                       /* (1.19.69: the power-on's reconnection reads it) */
+    } else if (g == G_UHOST) {
+        uh_toggle();
+        glo_now();                       /* (1.19.69: on the flash before a power-off can lose it) */
     } else if (g == G_BLE) {
         ble_toggle();
+        glo_now();
     } else if (g == G_PANIC) {
         glo_panic();
     } else if (g == G_FORGET) {          /* the saved device: no more reconnecting to it, and the radio's pairing
@@ -7917,6 +9089,8 @@ static UI_LATE void glo_rec(void)                /* REC on the cursor's line */
             for (k = SET_LEN_V1; k < __builtin_offsetof(settings_t, qa_ok); k++)
                 ((uint8_t *)&set)[k] = 0;
             glo_touch();
+            glo_now();                   /* (1.19.69: as the radio's records, cleared at once; the device SEARCH
+                                          * found is written at once too, dev_remember) */
         }
     } else if (g == G_CC) {
         ui.gch = G_CC;
@@ -7935,10 +9109,69 @@ static UI_LATE void glo_rec(void)                /* REC on the cursor's line */
     view_reset();
 }
 static int glo_choosing(void) { return ui.view == V_GLO && ui.gch && ui.gch != G_SEARCH && ui.gch != G_CC; }
+/* (1.19.63, the owner's request) K4 on a GLO page's line (no list open): the line's value a step a detent, as its list
+ * or REC sets it, both ways kept. A value with a list (glo_value): one place up or down that list, its ends kept (no
+ * wrap; TEMPO with the knob's speed-up as in its list: knob_steps), set by the list's own gv_set. A value REC steps
+ * (ON / OFF, KEY LIGHTS' ON, NIGHT, OFF): a REC a detent through glo_rec (a turn back: the cycle backwards; ON / OFF
+ * flips either way). 1.19.64 (the owner's decision): the channels, the clock's mode and source, OUT's ports, ENGINE
+ * (a list: gv_set, all notes off on a change as REC's choice; the detents of one input pass taken as one jump) and
+ * IN PORTS' USB, TRS, BLUETOOTH (REC's flips) too. 1.19.70: USB HOST (right ON, left OFF: glo_k4). Not here (REC
+ * alone): Bluetooth, AUTO CONNECT, AUTO SAVE (written at once), the actions (PANIC, FORGET, SEARCH, CALIBRATE's), the pages, MIDI CC, DRUM KIT, ABOUT, BACK
+ * (glo_k4_kind 0) */
+static UI_LATE uint32_t glo_k4_kind(uint32_t g)   /* 1 a list's value, 2 a value REC steps (its cycle's length), 0 none */
+{
+    if (glo_value(g)) return 1;
+    if (g == G_KEYL) return 3;
+    if (g == G_THRU || g == G_BVIEW || g == G_VCC || (g >= G_SPARP && g <= G_SRQ) || g == G_SDOUT || (g >= G_IUSB && g <= G_IBT)
+#ifdef HYB_MULTI
+        || g == G_CLKL || g == G_CCSH
+#endif
+#ifdef HYB_VELO
+        || g == G_VON || g == G_VDRUM
+#endif
+        )
+        return 2;
+    return 0;
+}
+static UI_LATE void glo_k4(int32_t e)    /* K4 turned e detents on the cursor's line (GLO, no list open) */
+{
+    uint32_t g = GLO_PAGE[ui.gpage][ui.gpos], m = glo_k4_kind(g);
+#ifdef HYB_MULTI
+    if (g == G_MULTI) { g = G_MMODE; m = 1u; }   /* (1.19.65, the owner's request) a page's line with a summary: K4
+                                          * its first value, as on the page (MULTI: MODE; VELOCITY: ON / OFF, below);
+                                          * REC still opens the page */
+#endif
+#ifdef HYB_VELO
+    if (g == G_VELO) {                   /* (VELOCITY ON / OFF: REC's on its page's line, glo_rec, a detent each) */
+        if ((e > 0 ? e : -e) & 1) { set.ve_fl ^= VE_OFF; glo_touch(); }
+        ui.d_rows = ui.d_lcd = 1;
+        return;
+    }
+#endif
+    if (g == G_UHOST) {                  /* (1.19.70, the owner's request) USB HOST: right ON, left OFF, however many
+                                          * detents, through REC's own step (glo_rec: uh_toggle, written at once by
+                                          * glo_now; ON with Bluetooth ON refused, "BLUETOOTH" "OFF FIRST", nothing
+                                          * written). Already as asked: nothing (no write). BLUETOOTH stays REC only */
+        if (((set.ck_fl & CK_FL_UHOST) != 0u) != (e > 0)) glo_rec();
+        ui.d_rows = ui.d_lcd = 1;
+        return;
+    }
+    if (m == 1u) {
+        const int32_t i = clamp((int32_t)gv_get(g) + (g == G_TEMPO ? knob_steps(3u, e) : e), 0, (int32_t)gv_n(g) - 1);
+        if ((uint32_t)i != gv_get(g)) gv_set(g, (uint32_t)i);
+    } else if (m) {
+        uint32_t k = (uint32_t)(e > 0 ? e : -e) % m;
+        if (e < 0 && k) k = m - k;       /* (back: the rest of the cycle forwards) */
+        while (k--) glo_rec();
+    } else
+        return;
+    ui.d_rows = ui.d_lcd = 1;
+}
 static void glo_select(int32_t e)        /* SELECT (K1 in a value's list) */
 {
     if (glo_choosing()) {
-        int32_t i = clamp((int32_t)gv_get(ui.gch) + e, 0, (int32_t)gv_n(ui.gch) - 1);
+        int32_t i = clamp((int32_t)gv_get(ui.gch) + (ui.gch == G_TEMPO ? knob_steps(5u, e) : e), 0,
+                          (int32_t)gv_n(ui.gch) - 1);   /* (1.19.31: TEMPO's steps as ALGO's: knob_steps) */
         if ((uint32_t)i != gv_get(ui.gch)) gv_set(ui.gch, (uint32_t)i);
     } else if (ui.gch == G_CC) {
 #ifdef HYB_MULTI
@@ -7953,7 +9186,6 @@ static void glo_select(int32_t e)        /* SELECT (K1 in a value's list) */
         ui.gpos = (uint8_t)clamp((int32_t)ui.gpos + e, 0, (int32_t)GLO_PN[ui.gpage] - 1);
     ui.d_rows = ui.d_lcd = 1;
 }
-static UI_LATE void bi_about(char *v);   /* (splash.c: the boot image's check, GLO > ABOUT's last line) */
 static UI_LATE void flash_about(char *v) /* (1.12) the flash chip the boot found, by its JEDEC id: "FLASH 856014" (the
                                           * Puya P25Q80 of the first FM-1s), "FLASH B36014" (the UC25HQ80 of newer
                                           * ones; both save), " RAM ONLY" after one fm1-base does not know (nothing
@@ -7971,7 +9203,7 @@ static UI_LATE void flash_about(char *v) /* (1.12) the flash chip the boot found
     e[6] = 0;
     if (!plat_store_ok()) text_cat(v, after ? " RAM" : " RAM ONLY");
 }
-static UI_LATE void about_diag(uint32_t g, char *v)   /* GLO > ABOUT's lines without a text of their own: diagnoses,
+static UI_LATE UI_SMALL void about_diag(uint32_t g, char *v)   /* GLO > ABOUT's lines without a text of their own: diagnoses,
                                           * refreshed each second (app_frame). BACK (after 1.05): the USB audio input's
                                           * glitches since power-on (plat_usb_audio_stats), "USB U0 O0 M0 S0": U
                                           * underruns (a hold, a click in the recording), O overruns (a block dropped),
@@ -7981,10 +9213,11 @@ static UI_LATE void about_diag(uint32_t g, char *v)   /* GLO > ABOUT's lines wit
                                           * the latest single one, the level (4: a USB host). All of them: gui-spec.md
                                           * 8, ABOUT */
 {
-    if (g == G_TRSD) {                   /* (1.19.8) "TRS B12 M4 D0 E9": the TRS MIDI jack since power-on: the bytes
-                                          * received, the messages made of them, those dropped (the queue full or a
-                                          * lapped ring), the UART's receive events (plat_trs_stats); counts mod 1000,
-                                          * drops up to 99: a note on shows B+3 M+1 at once, its off the same */
+    if (g == G_TRSD) {                   /* (1.19.8) "TRS B12 M4 D0 C0": the TRS MIDI jack since power-on: the bytes
+                                          * received, the messages made of them, those dropped (the queue full), the
+                                          * UART's receive count off the ring's content at its events (1.19.13; before
+                                          * it E: the events; plat_trs_stats); counts mod 1000, drops up to 99: a note
+                                          * on shows B+3 M+1 at once, its off the same */
         uint32_t c[4];
         plat_trs_stats(c);
         text_cat(v, "TRS B");
@@ -7993,7 +9226,7 @@ static UI_LATE void about_diag(uint32_t g, char *v)   /* GLO > ABOUT's lines wit
         put_sint(v + text_len(v), (int32_t)(c[1] % 1000u), 0);
         text_cat(v, " D");
         put_sint(v + text_len(v), (int32_t)(c[2] > 99u ? 99u : c[2]), 0);
-        text_cat(v, " E");
+        text_cat(v, " C");
         put_sint(v + text_len(v), (int32_t)(c[3] % 1000u), 0);
         return;
     }
@@ -8076,6 +9309,16 @@ static UI_LATE void about_diag(uint32_t g, char *v)   /* GLO > ABOUT's lines wit
     put_sint(v + text_len(v), plat_battery_raw(1), 0);
     text_cat(v, " L");
     put_sint(v + text_len(v), plat_battery(), 0);
+    if (text_len(v) <= 17u) {            /* (1.19.62, a device test) " PW101": the supply's three raw bits from the chip's
+                                          * power registers (plat_battery_supply): 5 V detected, the chip's charger
+                                          * enabled, charge full; "PW---" not read yet */
+        const int p = plat_battery_supply();
+        char *e = v + text_len(v);
+        uint32_t k;
+        e[0] = ' '; e[1] = 'P'; e[2] = 'W';
+        for (k = 0; k < 3u; k++) e[3u + k] = p < 0 ? '-' : (char)('0' + ((uint32_t)p >> k & 1u));
+        e[6] = 0;
+    }
 }
 static void glo_lcd(char *a, char *v)    /* the LCD strip in GLO: the page and the line's value; a value's name and
                                           * the value chosen; the device */
@@ -8099,7 +9342,8 @@ static void glo_lcd(char *a, char *v)    /* the LCD strip in GLO: the page and t
         else if (!cm_ed) text_cat(v, ui.gpos > cc_n() ? "BACK" : "RESET ALL");
     } else if (ui.gch) {
         text_cat(a, G_NAME[ui.gch]);
-        gv_text(ui.gch, gv_get(ui.gch), v);
+        if (ui.gch == G_TEMPO) glo_val(G_TEMPO, v);   /* (1.19.59: an external clock's while one leads) */
+        else gv_text(ui.gch, gv_get(ui.gch), v);
     } else {
         const uint32_t g = GLO_PAGE[ui.gpage][ui.gpos];
         text_cat(a, GLO_TITLE[ui.gpage]);
@@ -8112,19 +9356,101 @@ static void glo_lcd(char *a, char *v)    /* the LCD strip in GLO: the page and t
                                           * shimmer and REVERB FULL (Bluetooth off at power-on) or the radio's */
 #endif
         if (g == G_VER) flash_about(v);  /* (1.12: the flash chip, after the version in the USB build) */
-        if (g == G_KOFI) bi_about(v);    /* (after 0.99, a diagnosis: the boot image as the power-on found it) */
 #ifdef HYB_VELO
         if (ui.gpage == GP_VCAL) { a[0] = v[0] = 0; ve_cal_lcd(a, v); }   /* (CALIBRATE: the key struck last) */
 #endif
-        if (ui.gpage == GP_ABOUT && !v[0]) about_diag(g, v);
+        if (ui.gpage == GP_ABOUT && !v[0] && g != G_KOFI) about_diag(g, v);   /* (1.19.63: KO-FI's line has no value
+                                          * since the stored boot image's check went, splash.c) */
+        if (g == G_UHOST && plat_usb_host_state() != USBH_OFF) {   /* (1.19.57: "USB ON MIDI" over "S13/13 R1", the
+                                          * host's status for a support photo) */
+            a[0] = 0;
+            text_cat(a, "USB ");
+            text_cat(a, v);
+            v[0] = 0;
+            uh_info(v);
+        }
         if (!v[0]) text_cat(v, G_NAME[g]);
     }
 }
 
-static int qa_rec(void)                  /* REC in the lists and on EDIT / BACK: 1 = taken (no Bluetooth then) */
+/* (1.19.29) the slots' list (EDIT on HOME's list, V_LIST): each slot's line, and under a slot holding a USER block a
+ * line "EDIT USER n" (REC: its knobs, ub_*). ul.cur a line. (1.19.35: no BACK line; SELECT left from the first line
+ * and HOME leave it) */
+static struct { uint8_t ue, pc, pch; uint16_t ps; } ubv PLAT_POOL;   /* the USER block's editor: ue its block + 1 (0
+                                          * none: the slots), pc the knob under the cursor (4 BACK), pch its
+                                          * parameters' list open, ps the cursor in it (ub_l*) */
+static UI_LATE void ub_rec(void);
+static UI_LATE void ub_select(int32_t e);
+static UI_LATE uint32_t ql_n(void)       /* the list's lines: the slots, the EDIT USER lines */
 {
+    uint32_t k, n = QA_SLOTS;
+    for (k = 0; k < QA_SLOTS; k++)
+        n += set.qa[k] - QA_USER < UB_NB;
+    return n;
+}
+static UI_LATE int32_t ql_slot(uint32_t i, int *ed)   /* line i's slot (ed: its EDIT USER line), -1 none */
+{
+    uint32_t k;
+    *ed = 0;
+    for (k = 0; k < QA_SLOTS; k++) {
+        if (!i--) return (int32_t)k;
+        if (set.qa[k] - QA_USER < UB_NB && !i--) { *ed = 1; return (int32_t)k; }
+    }
+    return -1;
+}
+static UI_LATE int32_t qa_ch(uint32_t q) { return q == QA_EMPTY ? -1 : q >= QA_USER ? (int32_t)(U_NBLK + q - QA_USER) : (int32_t)q; }
+static UI_LATE uint32_t ch_qa(int32_t c) { return c < 0 ? QA_EMPTY : c >= (int32_t)U_NBLK ? QA_USER + (uint32_t)c - U_NBLK : (uint32_t)c; }
+
+static UI_LATE void ql_enter(uint32_t cur)   /* (1.19.34) the slots' list, the cursor on line cur: SELECT past HOME's last page */
+{
+    ui.view = V_LIST;
+    ul.cur = (uint8_t)cur;
+    ul.choosing = 0;
+    ubv.ue = 0;
+    ui.d_rows = ui.d_lcd = 1;
+}
+static UI_LATE void ub_take(uint32_t u, uint32_t i)   /* (1.19.64: REC's and K4's) USER block u's knob under the cursor
+                                          * set to its parameters' line i, saved with GLO's settings (glo_idle) */
+{
+    set.ub[u][ubv.pc] = (uint8_t)ub_lcode(i);
+    set.ub_ok = UB_V1;
+    glo_touch();
+    ub_fill();
+}
+/* (1.19.64, the owner's decision) K4 on the slots' list (EDIT past HOME's pages): a slot's line its block a step a
+ * detent through REC's choices (EMPTY, the blocks, USER 1 .. 4; the ends kept, no wrap), set as REC's choice sets it
+ * (saved with GLO's settings by itself, glo_idle); a USER block's knob's line (EDIT USER n) its parameter a step
+ * through REC's choices (NONE, the parameters: ub_take). A choice open (REC's list), an EDIT USER line, BACK: nothing
+ * (K1 .. K3 do nothing on these lists, as before) */
+static UI_LATE void ql_k4(int32_t e)
+{
+    int ed;
+    const int32_t sl = ql_slot(ul.cur, &ed);
+    if (ubv.ue) {
+        const uint32_t u = ubv.ue - 1u;
+        int32_t i, j;
+        if (ubv.pch || ubv.pc >= 4u) return;
+        j = (int32_t)ub_lidx(set.ub[u][ubv.pc]);
+        if ((i = clamp(j + e, 0, (int32_t)ub_ln() - 1)) == j) return;
+        ub_take(u, (uint32_t)i);
+    } else {
+        int32_t c, o;
+        if (ul.choosing || sl < 0 || ed) return;
+        o = qa_ch(set.qa[sl]);
+        if ((c = clamp(o + e, -1, (int32_t)(U_NBLK + UB_NB) - 1)) == o) return;
+        set.qa[sl] = (uint8_t)ch_qa(c);
+        glo_touch();
+    }
+    ui.d_rows = ui.d_lcd = 1;
+}
+static UI_SMALL int qa_rec(void)                  /* REC in the lists and on EDIT / BACK: 1 = taken (no Bluetooth then) */
+{
+    int ed;
+    int32_t sl;
     if (ui.view == V_GLO) {
         glo_rec();
+        glo_now();                       /* (1.19.70, the owner's decision: a GLO setting REC set, or a list's value REC
+                                          * kept, written at once, whatever sounds; nothing if unchanged, store_same) */
         ui.d_rows = ui.d_lcd = 1;
         return 1;
     }
@@ -8132,33 +9458,30 @@ static int qa_rec(void)                  /* REC in the lists and on EDIT / BACK:
         played_rec();
         return 1;
     }
-    if (ui.view == V_MENU || ui.view == V_GROUP) {
-        int32_t it = rl_item(ui.pos);
-        if (it == RL_EDIT) glist_go(0);
-        else if (it == RL_BACK) menu_up();
-        else return 0;
-        return 1;
-    }
+    if (ui.view == V_MENU || ui.view == V_GROUP)
+        return 0;                        /* (1.19.35: a block or a row always: no EDIT or BACK place) */
     if (ui.view == V_GLIST) {
-        if (ui.gcur >= U_MENU[ui.menu].ng) menu_up();
-        else group_go(menu_g0(ui.menu) + ui.gcur, 0);
+        group_go(menu_g0(ui.menu) + ui.gcur, 0);
         return 1;
     }
-    if (ui.view == V_QUICK && ui.qpos == qa_count() + 1u) {   /* EDIT: the list's slots */
-        ui.view = V_LIST;
-        ul.cur = 0;
-        ul.choosing = 0;
-    } else if (ui.view == V_LIST && ul.cur >= QA_SLOTS) {     /* BACK */
-        qa_go(QA_SLOTS + 1u);
+    sl = ql_slot(ul.cur, &ed);
+    if (ui.view == V_LIST && ubv.ue) {                 /* (1.19.29) a USER block's knobs, a knob's parameters */
+        ub_rec();
+    } else if (ui.view == V_LIST && sl < 0) {                 /* (none: 1.19.35 has no BACK line) */
         return 1;
+    } else if (ui.view == V_LIST && ed) {                     /* (1.19.29) EDIT USER n: its knobs */
+        ubv.ue = (uint8_t)(set.qa[sl] - QA_USER + 1u);
+        ubv.pc = ubv.pch = 0;
     } else if (ui.view == V_LIST && !ul.choosing) {           /* a slot: the blocks to choose from */
         ul.choosing = 1;
-        ul.ch = set.qa[ul.cur] == QA_EMPTY ? -1 : (int8_t)set.qa[ul.cur];
-    } else if (ui.view == V_LIST) {                           /* the block chosen: kept, and saved */
-        set.qa[ul.cur] = ul.ch < 0 ? QA_EMPTY : (uint8_t)ul.ch;
+        ul.ch = (int8_t)qa_ch(set.qa[sl]);
+    } else if (ui.view == V_LIST) {                           /* the block chosen: kept, and saved (a USER block: its
+                                          * EDIT USER line under it; 1.19.46: written by itself at the first safe
+                                          * moment, glo_idle; until 1.19.45 at once, the transport running too) */
+        set.qa[sl] = (uint8_t)ch_qa(ul.ch);
         ul.choosing = 0;
-        if (qa_save() == 0) app_say("Quick list", "SAVED");
-        else app_say("Save", "FAILED");
+        glo_touch();
+        app_say("Quick list", "SET");
     } else
         return 0;
     ui.d_rows = ui.d_lcd = 1;
@@ -8166,13 +9489,16 @@ static int qa_rec(void)                  /* REC in the lists and on EDIT / BACK:
 }
 
 static UI_LATE void kit_up(void);
-static void qa_home(void)                /* HOME: back a step in the menus; anywhere else, the HOME screen */
+static UI_SMALL void qa_home(void)                /* HOME: back a step in the menus; anywhere else, the HOME screen */
 {
-    if (ui.view == V_LIST && ul.choosing) {   /* the slot as it was */
+    if (ui.view == V_LIST && ubv.ue) {   /* (1.19.29) a knob's parameters closed (its own kept), the knobs to the slots */
+        if (ubv.pch) ubv.pch = 0; else ubv.ue = 0;
+        ui.d_rows = ui.d_lcd = 1;
+    } else if (ui.view == V_LIST && ul.choosing) {   /* the slot as it was */
         ul.choosing = 0;
         ui.d_rows = ui.d_lcd = 1;
     } else if (ui.view == V_LIST)
-        qa_go(QA_SLOTS + 1u);            /* (EDIT) */
+        qa_go(0);                        /* (1.19.34: HOME; before, the EDIT place) */
     else if (ui.view == V_GROUP || ui.view == V_GLIST)
         menu_up();
     else if (ui.view == V_GLO)
@@ -8183,53 +9509,77 @@ static void qa_home(void)                /* HOME: back a step in the menus; anyw
         qa_go(0);
 }
 
-static void qa_select(int32_t e)         /* SELECT */
+static UI_SMALL void qa_select(int32_t e)         /* SELECT */
 {
     if (ui.view == V_GLO) {
         glo_select(e);
         return;
     }
-    if (ui.view == V_QUICK) {
-        int32_t p = clamp((int32_t)ui.qpos + e, 0, (int32_t)qa_count() + 1);
-        if (p != ui.qpos) qa_go((uint32_t)p);
+    if (ui.view == V_QUICK) {            /* (1.19.34: past the last page the slots' list, its lines one a detent:
+                                          * ql_enter; up to 1.19.33 an EDIT place there, REC opened the list) */
+        const int32_t n = (int32_t)qa_count(), p = clamp((int32_t)ui.qpos + e, 0, n + (int32_t)ql_n());
+        if (p > n) ql_enter((uint32_t)(p - n - 1));
+        else if (p != ui.qpos) qa_go((uint32_t)p);
         return;
     }
-    if (ui.view == V_MENU || ui.view == V_GROUP) {
-        int32_t p = clamp((int32_t)ui.pos + e, 0, (int32_t)rl_n() - 1);
-        if (p != ui.pos) rl_go((uint32_t)p);
+    if (ui.view == V_MENU || ui.view == V_GROUP) {   /* (1.19.35) past a menu's last block its groups' list, a
+                                          * line a detent (no wrap) */
+        const int32_t n = (int32_t)rl_n(), g = ui.view == V_MENU ? (int32_t)U_MENU[ui.menu].ng : 0,
+                      p = clamp((int32_t)ui.pos + e, 0, n - 1 + g);
+        if (p >= n) glist_go((uint32_t)(p - n));
+        else if (p != ui.pos) rl_go((uint32_t)p);
         return;
     }
-    if (ui.view == V_GLIST) ui.gcur = (uint8_t)clamp((int32_t)ui.gcur + e, 0, (int32_t)U_MENU[ui.menu].ng);
-    else if (ul.choosing) ul.ch = (int8_t)clamp(ul.ch + e, -1, (int32_t)U_NBLK - 1);   /* EMPTY, then the blocks */
-    else ul.cur = (uint8_t)clamp((int32_t)ul.cur + e, 0, (int32_t)QA_SLOTS);
+    if (ui.view == V_GLIST && (int32_t)ui.gcur + e < 0 && U_MENU[ui.menu].nb) {   /* (1.19.35) left from the first
+                                          * line: the menu's blocks, from its last */
+        ui.view = V_MENU;
+        rl_go((uint32_t)clamp((int32_t)rl_n() + (int32_t)ui.gcur + e, 0, (int32_t)rl_n() - 1));
+        return;
+    }
+    if (ui.view == V_GLIST) ui.gcur = (uint8_t)clamp((int32_t)ui.gcur + e, 0, (int32_t)U_MENU[ui.menu].ng - 1);
+    else if (ubv.ue) { ub_select(e); return; }   /* (1.19.29) */
+    else if (ul.choosing) ul.ch = (int8_t)clamp(ul.ch + e, -1, (int32_t)(U_NBLK + UB_NB) - 1);   /* EMPTY, the blocks,
+                                          * USER 1 .. 4 (1.19.29) */
+    else if (ui.view == V_LIST && (int32_t)ul.cur + e < 0) {   /* (1.19.34) above the first line: the pages */
+        qa_go((uint32_t)clamp((int32_t)qa_count() + 1 + (int32_t)ul.cur + e, 0, (int32_t)qa_count()));
+        return;
+    } else ul.cur = (uint8_t)clamp((int32_t)ul.cur + e, 0, (int32_t)ql_n() - 1);
     ui.d_rows = ui.d_lcd = 1;
 }
 
 /* the lists' lines (ui.c ls_*) */
-static void qa_item(uint32_t i, char *t, char *pre, uint32_t *fl)   /* the quick-access slots, BACK */
+static UI_SMALL void qa_item(uint32_t i, char *t, char *pre, uint32_t *fl)   /* the quick-access slots (under a USER block's:
+                                          * its EDIT USER line, the text where the blocks' names stand) */
 {
-    if (i >= QA_SLOTS) { text_cat(t, "BACK"); return; }
-    pre[0] = (char)('1' + i); pre[1] = 0;
-    if (set.qa[i] == QA_EMPTY) *fl |= LS_EMPTY;
-    else text_cat(t, U_ROW[set.qa[i]].tag);
+    int ed;
+    const int32_t k = ql_slot(i, &ed);
+    if (k < 0) return;
+    if (ed) {
+        pre[0] = ' '; pre[1] = 0;
+        text_cat(t, "EDIT ");
+        text_cat(t, UB_TAG[set.qa[k] - QA_USER]);
+        return;
+    }
+    pre[0] = (char)('1' + k); pre[1] = 0;
+    if (set.qa[k] == QA_EMPTY) *fl |= LS_EMPTY;
+    else text_cat(t, row_tag(qa_row(set.qa[k])));
 }
-static void ch_item(uint32_t i, char *t, char *pre, uint32_t *fl)   /* a slot's choice: EMPTY, the blocks */
+static UI_SMALL void ch_item(uint32_t i, char *t, char *pre, uint32_t *fl)   /* a slot's choice: EMPTY, the blocks, USER 1 .. 4 */
 {
     (void)pre; (void)fl;
     if (!i) { text_cat(t, "EMPTY"); return; }
-    text_cat(t, U_ROW[i - 1u].tag);
+    text_cat(t, row_tag(qa_row(ch_qa((int32_t)i - 1))));
 }
-static void gl_item(uint32_t i, char *t, char *pre, uint32_t *fl)   /* a menu's EDIT groups, BACK */
+static void gl_item(uint32_t i, char *t, char *pre, uint32_t *fl)   /* a menu's EDIT groups (1.19.35: no BACK line) */
 {
     (void)pre; (void)fl;
-    text_cat(t, i < U_MENU[ui.menu].ng ? U_GRP[menu_g0(ui.menu) + i].name : "BACK");
+    text_cat(t, U_GRP[menu_g0(ui.menu) + i].name);
 }
 static UI_LATE void mxl_item(uint32_t i, char *t, char *pre, uint32_t *fl)   /* (0.92) the matrix's slots: the
                                           * group's name, a light (lit: in use), the destination's short name */
 {
     char nm[12];
     gl_item(i, t, pre, fl);
-    if (i >= MX_N) return;
     *fl |= LS_LED;
     if (mx_slot(i, nm)) {
         *fl |= LS_LIT;
@@ -8241,6 +9591,9 @@ static void vl_item(uint32_t i, char *t, char *pre, uint32_t *fl)   /* a paramet
 {
     (void)pre; (void)fl;
     u_vraw = 1;                          /* (the list: the modes themselves) */
+#ifdef HYB_SHIMMER
+    if (P_RT(ui.vl_p)) i = rt_place(ui.vl_p, i, rt_idx(ui.vl_p, shadow[p_byte(ui.vl_p)]));   /* (1.19.37: line i's place) */
+#endif
     value_text(ui.vl_p, i, t);
     u_vraw = 0;
 }
@@ -8302,7 +9655,7 @@ static UI_LATE int32_t ls_acc(uint32_t k, int32_t i, int32_t e, int32_t lo, int3
     return clamp(i + n, lo, hi);
 }
 
-/* a parameter turned (K1..K4; ALGO: the tempo) by e detents: its byte to the engine, the edit memory and the undo (a
+/* a parameter turned (K1..K4; ALGO: the tempo) by e detents: its byte to the engine, the edited mark and the undo (a
  * new turn: a new step); its list of names up over the rows while it turns. k: the encoder (knob_steps), col: its
  * column in the lit row (framed), -1 none */
 /* a knob turned on the lit row draws its column again, nothing else, unless the turn changes more than its column:
@@ -8310,6 +9663,18 @@ static UI_LATE int32_t ls_acc(uint32_t k, int32_t i, int32_t e, int32_t lo, int3
  * block's count in the LCD strip), a byte the row below shows too, a matrix assign (the names below), a value's font
  * changing its neighbour's (draw: row_big) */
 static struct { int16_t it, dim; int8_t hl; uint8_t big; } lit = {-1, -1, -1, 0};   /* the rows as drawn */
+#ifdef APP_HOST_CMD
+static uint32_t host_drr, host_drc;      /* (1.19.55, the host: the rows drawn whole, the lit row's cells drawn alone
+                                          * (a knob's turn, a controller's); hostcmd.c "drawnis") */
+#endif
+static const u_param_t *lit_p2 PLAT_HIRAM;   /* (1.19.48) the lit row's second frame as drawn (u_hp2) */
+static UI_LATE int32_t lit_col(const u_param_t *p)   /* p's column in the lit row, -1 none */
+{
+    uint32_t k;
+    for (k = 0; p && lit.it >= 0 && k < 4u; k++)
+        if (row_par((uint32_t)lit.it, k) == p) return (int32_t)k;
+    return -1;
+}
 static int col_ok(uint32_t by)
 {
     uint32_t k;
@@ -8317,7 +9682,13 @@ static int col_ok(uint32_t by)
         return 0;
     if (lit.dim >= 0)
         for (k = 0; k < 4u; k++)
-            if (U_ROW[lit.dim].p[k].label[0] && P_BYTE0(&U_ROW[lit.dim].p[k]) == by) return 0;
+            if (row_par((uint32_t)lit.dim, k)->label && P_BYTE0(row_par((uint32_t)lit.dim, k)) == by) return 0;
+    if (lit.it >= (int32_t)ROW_USER) {   /* (1.19.29: a USER block may show a byte on two knobs) */
+        uint32_t n = 0;
+        for (k = 0; k < 4u; k++)
+            n += row_par((uint32_t)lit.it, k)->label && p_byte(row_par((uint32_t)lit.it, k)) == by;
+        if (n > 1u) return 0;
+    }
     return 1;
 }
 
@@ -8348,23 +9719,25 @@ static UI_LATE int vl_first(const u_param_t *p, int32_t col, uint32_t now)
     ui.lastp = p;
     ui.last = col;
     ui.edit_t = now | 1u;
+    tw_put(p, TW_KNOB, col, 0, 0, 0, now);   /* (1.19.48: two at once) */
     ui.d_lcd = ui.d_rows = 1;
     if (ui.view == V_QUICK && !ui.qpos) home_sig[0] = 0;
     return 1;
 }
 /* the edit buffer's byte by to v, as an edit (the panel's knobs, the remote editor's: remote.c): an undo step (the same
- * byte turned again within UNDO_GAP_MS: the same step), the edit memory (SAVE's light), the engine (its queue; the
+ * byte turned again within UNDO_GAP_MS: the same step), the edited mark (SAVE's light), the engine (its queue; the
  * extension and the shimmer's targets: shx_sync; the name, 240..249: the panel's alone) */
-static UI_LATE void edit_set(uint32_t by, uint32_t v, uint32_t now)
+static UI_LATE void edit_put(uint32_t by, uint32_t v, uint32_t now, uint32_t eng)   /* edit_set's; eng 0: the engine
+                                          * has it already (1.19.54: a controller's, cx_take) */
 {
 #ifdef HYB_MULTI
     if (by == TP_BYTE) {                 /* (1.18: the global tempo, either part's knob or the remote editor: both
                                           * parts' panel bytes, the engines, GLO's settings to save; no undo step, no
-                                          * edit memory: no patch holds it) */
+                                          * edited mark: no patch holds it) */
         shadow[by] = shadow_o[by] = (uint8_t)v;
         tp_run = (uint8_t)(v + 1u);
-        ev_put(EV_PARAM, by, v);
-        glo_touch();
+        if (eng) ev_put(EV_PARAM, by, v);
+        glo_touch_v(GA_TP);              /* (1.19.46: GLO > TEMPO's written by itself, ALGO's for SAVE) */
         return;
     }
 #endif
@@ -8378,15 +9751,105 @@ static UI_LATE void edit_set(uint32_t by, uint32_t v, uint32_t now)
     if (by >= 256u || shx_ri(by) >= 0) shx_sync();   /* (the extension, or a target: part A's to the engine) */
     if (by < 256u)
 #endif
-    if (by < 240u || by >= 250u)
+    if (eng && (by < 240u || by >= 250u))
         ev_put(EV_PARAM, by, SHX_EB(by, v));
     if (by == TP_BYTE) tp_run = (uint8_t)(v + 1u);   /* (shown at once; the audio interrupt sets it too) */
     if (by == 128u + 41u && v) o3_last = (uint8_t)v;
 }
-static void param_turn(const u_param_t *p, uint32_t k, int32_t e, int32_t col)
+#ifdef HYB_MULTI
+/* (1.19.55, the owner's decision) a controller's edit of the part edited draws again what shows its byte, no more: on a
+ * block page (a menu's blocks, an EDIT group's rows; not the matrix's, no list over the rows) the lit row's cells that
+ * show it, by the rule a knob's turn draws its column alone (param_turn: not a list's value, col_ok: not the shape or
+ * the delay / reverb mode, not shown by the block below or twice on a USER block; draw's row_big: not a value's font
+ * changing its neighbour's); a byte the page does not show at all draws nothing (as the remote editor's, re_set); else,
+ * and on every other page, the rows whole (as 1.19.54). The frames (the cell turned last, the second of two) follow
+ * CC SHOW's as before (cs_run: ui.last, d_col) */
+static UI_SMALL UI_LATE uint32_t cx_cols(uint32_t b)   /* main loop: the part edited's byte b changed: CS_FULL, the
+                                          * columns' bits << CS_COL0, or 0 (nothing on the page shows it) */
+{
+    uint32_t k, m = 0;
+    if ((ui.view != V_MENU && ui.view != V_GROUP) || lit.it < 0 || ui.vl_until || ui.plist_until || !col_ok(b)
+        || b - 18u < 2u || b - 23u < 2u || b == 94u || b == PB_(20))
+        return CS_FULL;                  /* (col_ok: lit.it, the matrix, the shapes, the mode, the block below, USER;
+                                          * the waves / PWs: one knob by the shape's side, the shapes' words; KEY MODE
+                                          * in UNISON's cap; the delay clock in TIME's idle look: value_text, p_idle) */
+    for (k = 0; k < 4u; k++) {
+        const u_param_t *p = row_par((uint32_t)lit.it, k);
+        if (p->label && P_BYTE0(p) == b) {
+            if (p_list(p)) return CS_FULL;
+            m |= 1u << k;
+        }
+    }
+    return m << CS_COL0;
+}
+static UI_LATE void cx_take(uint32_t k, uint32_t b, uint32_t v, uint32_t now)   /* (1.19.54) main loop: part k's byte b
+                                          * set to v by a controller (the engine has it): into that part's edit buffer as
+                                          * an edit of the panel's */
+{
+#ifdef CX_TEST_LOG
+    if (b == 40u) TL_PUT(0x40000000u | tl_blk << 8 | v);   /* (the edit buffer takes it: bit 30) */
+#endif
+    if (k && (b == 112u || (b >= 114u && b <= 119u))) return;   /* (part B's bytes of part A's delay / reverb: B has
+                                          * none of its own, its panel none: p_parta) */
+    if (k == ed_part || b == TP_BYTE) {
+        if (shadow[b] == v) return;
+        edit_put(b, v, now, 0u);         /* (the tempo: both parts' panel bytes, tp_set took it) */
+        cs.pend |= CS_ROWS | cx_cols(b); /* (the cell, at the strip's rate: cs_run) */
+        if (b == TP_BYTE) home_sig[0] = 0;   /* (HOME's BPM, as the panel's tempo turn) */
+    } else {                             /* (the other part's: its edited mark, kept for its SAVE; no undo step, the
+                                          * undo is the part edited's) */
+        if (shadow_o[b] == v) return;
+        shadow_o[b] = (uint8_t)v;
+        if (!sx_o) ed_dirty[k] = (uint8_t)(v != EM_STORED(patch_o, b) || (ed_dirty[k] && ed_diff_b(shadow_o, patch_o)));
+#ifdef HYB_SHIMMER
+        if (!k && shx_ri(b) >= 0) shx_sync();   /* (a target of part A's: to the engine's shimmer) */
+#endif
+    }                                    /* (HOME's part lines show the names: their signature, draw_home) */
+}
+static UI_LATE void cx_drain(uint32_t now)   /* (1.19.54) main loop: the controllers' bytes since the last look into the
+                                          * edit buffers (app_frame, and edit_set first: the last one wins); the newest
+                                          * one for CC SHOW (cs_run) */
+{
+    const uint32_t w = cx_w, e = cx_e & 1u;
+    uint32_t k, j, d, b;
+    if (w == cx_seen) return;
+    cx_seen = w;
+    cx_e = (uint8_t)(e ^ 1u);            /* (the audio interrupt marks the other bank from now on) */
+    RING_PUBLISH();
+    for (k = 0; k < 2u; k++)
+        for (j = 0; j < 8u; j++)
+            if ((d = cx_d[e][k][j]) != 0u) {
+                cx_d[e][k][j] = 0u;
+                for (b = j * 32u; d; b++, d >>= 1)
+                    if (d & 1u) cx_take(k, b, cx_v[k][b], now);
+            }
+    if (!set.cs_off) cs.pend = (cs.pend & CS_RALL) | (w & 0x1FFu) | CS_WAIT;   /* (CC SHOW: the newest) */
+}
+#endif
+static UI_LATE void edit_set(uint32_t by, uint32_t v, uint32_t now)
+{
+#ifdef HYB_MULTI
+    cx_drain(now);                       /* (1.19.54: a controller's value before it first: this edit is the last) */
+#endif
+    edit_put(by, v, now, 1u);
+}
+static UI_LATE void mw_turn(int32_t e);
+static UI_LATE void sw_turn(const u_param_t *p, int32_t e, int32_t col);
+static UI_SMALL void param_turn(const u_param_t *p, uint32_t k, int32_t e, int32_t col)
 {
     uint32_t by = p_byte(p), mx = p_max(p), now = plat_ms();
     int32_t v;
+    if (p == &P_MODW) {                  /* (1.19.68) a USER knob or ALGO KNOB on MOD WHEEL: the wheel (mw_turn), no
+                                          * patch byte, no edit, no undo; its column framed */
+        mw_turn(knob_steps(k, e));
+        ui.last = (int8_t)col;
+        ui.d_col = 1;
+        return;
+    }
+    if (p == &P_POV || p == &P_ARP) {    /* (1.19.70) a switch: PLAY OVER, ARP ON/OFF (sw_turn) */
+        sw_turn(p, e, col);
+        return;
+    }
 #ifdef HYB_MULTI
     if (p_parta(p)) { app_say("CHANGE IN", "PART A"); return; }   /* (after 0.98: part A's delay / reverb, ui.c) */
 #ifdef HYB_SHIM_LEND
@@ -8405,15 +9868,22 @@ static void param_turn(const u_param_t *p, uint32_t k, int32_t e, int32_t col)
         v = clamp((int32_t)tp_run - 1 + knob_steps(k, e), 0, (int32_t)mx);
 #ifdef HYB_SHIMMER
     else if (P_RT(p))                    /* (a destination: its list, then the shimmer's targets) */
-        v = (int32_t)rt_byte(p, (uint32_t)clamp((int32_t)rt_idx(p, shadow[by]) + knob_steps(k, e), 0, (int32_t)mx));
+        v = (int32_t)rt_byte(p, rt_step(p, rt_idx(p, shadow[by]), knob_steps(k, e)));   /* (1.19.37: past the
+                                          * hidden ones, rt_hid) */
 #endif
     else
         v = clamp((int32_t)(shadow[by] > mx ? mx : shadow[by]) + knob_steps(k, e), 0, (int32_t)mx);
-    if (v != shadow[by] || (by == TP_BYTE && tp_run && v != tp_run - 1)) {
+    if (by == TP_BYTE && TP_EXT())       /* (1.19.59, the owner's request; turning changes nothing then, an open
+                                          * decision: v1.19.59.md) under an external clock the tempo is the clock's:
+                                          * nothing set (no edit, no GLO setting), the value shows the clock's
+                                          * (value_text) */
+        ;
+    else if (v != shadow[by] || (by == TP_BYTE && tp_run && v != tp_run - 1)) {
         edit_set(by, (uint32_t)v, now);
     } else if (p_list(p)) {              /* (the list up, the value at its end: its time again, nothing to draw) */
         ui.vl_until = now + PLIST_MS;
         ui.edit_t = now | 1u;
+        tw_put(p, TW_KNOB, col, 0, 0, 0, now);
         return;
     }
     if (ui.plist_until) overlay_off();   /* (the patch list away) */
@@ -8425,6 +9895,7 @@ static void param_turn(const u_param_t *p, uint32_t k, int32_t e, int32_t col)
     ui.lastp = p;
     ui.last = col;
     ui.edit_t = now | 1u;                /* (never 0) */
+    tw_put(p, TW_KNOB, col, 0, 0, 0, now);   /* (1.19.48: two at once) */
     ui.d_lcd = 1;
     if (ui.view == V_PLAY) {             /* PLAY mode: its control's box alone (pv_col_ok) */
         if (!p_list(p) && pv_col_ok(by)) ui.d_col = 1;
@@ -8439,24 +9910,233 @@ static void param_turn(const u_param_t *p, uint32_t k, int32_t e, int32_t col)
  * other pages (the menus, GLO, the sequencers, the launcher, SAVE, the lists) as before. SHIFT + PLAY on its page
  * opens its assignment editor (V_PLAYED), again back (until 1.18C42 SHIFT + PLAY turned it on, the editor, off). On
  * its page the seven encoders K1..K4, SELECT, PRESET and ALGO each turn one parameter, as the menus' knobs do
- * (param_turn: the edit memory, undo, the value list), PRESET with SHIFT (1.18C43: PRESET alone the patch, as on
- * HOME: the patch list over HOME's screen, then the page again); ALGO no tempo unless assigned it; the keys play,
+ * (param_turn: the edited mark, undo, the value list); 1.19.11: or PRESET (the patch, as on HOME: the patch list over
+ * HOME's screen, then the page again: PRESET's own as shipped, SHIFT or not; 1.18C43 .. 1.19.10 PRESET alone the
+ * patch and SHIFT + PRESET its control), TEMPO or VOLUME (play_turn); ALGO no tempo unless assigned it; the keys play,
  * PLAY starts and stops the transport as everywhere. Not kept over a power-off. The
  * assignments are global, saved with GLO's settings (glo_touch); a control not assigned takes its default:
- * K1 cutoff, K2 resonance, K3 amp attack, K4 amp release, SELECT the smart choice, PRESET LFO 1's rate, ALGO LFO 2's.
+ * K1 cutoff, K2 resonance, K3 amp attack, K4 amp release, SELECT the smart choice, PRESET the patch (1.19.11; before
+ * it LFO 1's rate), ALGO LFO 2's.
  * The smart choice (play_smart, taken when PLAY mode starts and at a patch change in it): the first the patch uses of
  * osc 1's PW (its shape on the square side), the FM amount (above 0), sync (on); else the PW */
-#define pl_tab sq_ush.pl                 /* the parameters to choose from (the editor's list), in the menus' order:
-                                          * U_ROW's row x 4 + knob, each byte once */
+/* (1.19.37) PLAY mode's list (ASSIGN: pl_tab) and the USER knobs' and ALGO KNOB's (ub_*: with the shimmer's values,
+ * codes UB_XC + n) in alphabetical order of the names they show (p_name, the init patch's: FX's TIME the delay's
+ * "Delay Time"): case ignored, a run of digits as its number (Osc1 .. Osc3, LFO1 .. LFO3, Mx2A .. Mx6), a space before
+ * the other signs (">", "-") and they before the digits and letters ("LFO1 Rate" .. then "LFO1>Osc1"), a sign at the
+ * start skipped (none now). The codes as stored (set.pm, set.ub, set.ak, set.mk: patch bytes, UB_XC + n): the order
+ * is shown alone, a choice still stores its parameter's code. Generated by tools/perf/host/plsort/gen_pl_sort.py from
+ * the host simulator's names (host check plsort: every entry of the lists once, sorted, nothing left over); do not
+ * edit by hand between the markers */
+/* PL_ORD BEGIN */
+static const uint8_t PL_ORD[] = {   /* 192: 183 parameters, 9 of the shimmer */
+    62u,           /* AEnv Slope */
+    59u,           /* Amp Attack */
+    60u,           /* Amp Decay */
+    63u,           /* Amp Release */
+    61u,           /* Amp Sustain */
+    145u,          /* Arp Clock */
+    132u,          /* Arp Hold */
+    129u,          /* Arp Mode */
+    131u,          /* Arp Octaves */
+    130u,          /* Arp Pattern */
+    155u,          /* Bend Down */
+    154u,          /* Bend Up */
+    225u,          /* Boost */
+    226u,          /* Boost Tune */
+    108u,          /* Chorus Delay */
+    107u,          /* Chorus Depth */
+    109u,          /* Chorus Feedbk */
+    105u,          /* Chorus Mix */
+    106u,          /* Chorus Rate */
+    110u,          /* Chorus Shape */
+    40u,           /* Cutoff */
+    41u,           /* Cutoff 2 */
+    160u,          /* Cutoff Link */
+    148u,          /* Delay Clock */
+    115u,          /* Delay Feedbk */
+    118u,          /* Delay Shape */
+    114u,          /* Delay Time */
+    229u,          /* Dist Intens */
+    228u,          /* Dist Type */
+    186u,          /* Dry Level */
+    158u,          /* Env Pol 1 */
+    159u,          /* Env Pol 2 */
+    174u,          /* EQ High Freq */
+    224u,          /* EQ High Gain */
+    173u,          /* EQ Low Freq */
+    223u,          /* EQ Low Gain */
+    221u,          /* EQ Mid Freq */
+    220u,          /* EQ Mid Gain */
+    222u,          /* EQ Mid Q */
+    57u,           /* FEnv Slope */
+    30u,           /* FEnv>FM */
+    29u,           /* FEnv>O2 Pitch */
+    54u,           /* Filt Attack */
+    48u,           /* Filt Balance */
+    55u,           /* Filt Decay */
+    44u,           /* Filt Env Amt */
+    46u,           /* Filt Keyflw */
+    58u,           /* Filt Release */
+    56u,           /* Filt Sustain */
+    51u,           /* Filt1 Mode */
+    45u,           /* Filt2 Env Amt */
+    47u,           /* Filt2 Keyflw */
+    52u,           /* Filt2 Mode */
+    27u,           /* FM Amount */
+    162u,          /* FM Mode */
+    119u,          /* FX Colour */
+    112u,          /* FX Mode */
+    113u,          /* FX Send */
+    101u,          /* Input Mode */
+    227u,          /* Input Ring */
+    102u,          /* Input Select */
+    161u,          /* Key Base */
+    94u,           /* Key Mode */
+    208u,          /* LFO1 Amount */
+    146u,          /* LFO1 Clock */
+    207u,          /* LFO1 Dest */
+    69u,           /* LFO1 Env Mode */
+    72u,           /* LFO1 Keyflw */
+    70u,           /* LFO1 Mode */
+    67u,           /* LFO1 Rate */
+    68u,           /* LFO1 Shape */
+    71u,           /* LFO1 Symm */
+    73u,           /* LFO1 Trigger */
+    78u,           /* LFO1>Filt Gain */
+    74u,           /* LFO1>Osc1 */
+    75u,           /* LFO1>Osc2 */
+    76u,           /* LFO1>PW */
+    77u,           /* LFO1>Reso */
+    210u,          /* LFO2 Amount */
+    147u,          /* LFO2 Clock */
+    209u,          /* LFO2 Dest */
+    81u,           /* LFO2 Env Mode */
+    84u,           /* LFO2 Keyflw */
+    82u,           /* LFO2 Mode */
+    79u,           /* LFO2 Rate */
+    80u,           /* LFO2 Shape */
+    83u,           /* LFO2 Symm */
+    85u,           /* LFO2 Trigger */
+    88u,           /* LFO2>Cutoff 1 */
+    89u,           /* LFO2>Cutoff 2 */
+    87u,           /* LFO2>FM */
+    90u,           /* LFO2>Pan */
+    86u,           /* LFO2>Shape */
+    140u,          /* LFO3 Amount */
+    149u,          /* LFO3 Clock */
+    139u,          /* LFO3 Dest */
+    141u,          /* LFO3 Fade-In */
+    138u,          /* LFO3 Keyflw */
+    137u,          /* LFO3 Mode */
+    135u,          /* LFO3 Rate */
+    136u,          /* LFO3 Shape */
+    194u,          /* Mx1 Amount */
+    193u,          /* Mx1 Dest */
+    192u,          /* Mx1 Source */
+    197u,          /* Mx2A Amount */
+    196u,          /* Mx2A Dest */
+    195u,          /* Mx2A Source */
+    199u,          /* Mx2B Amount */
+    198u,          /* Mx2B Dest */
+    202u,          /* Mx3A Amount */
+    201u,          /* Mx3A Dest */
+    200u,          /* Mx3A Source */
+    204u,          /* Mx3B Amount */
+    203u,          /* Mx3B Dest */
+    206u,          /* Mx3C Amount */
+    205u,          /* Mx3C Dest */
+    233u,          /* Mx4 Amount */
+    232u,          /* Mx4 Dest */
+    231u,          /* Mx4 Source */
+    236u,          /* Mx5 Amount */
+    235u,          /* Mx5 Dest */
+    234u,          /* Mx5 Source */
+    239u,          /* Mx6 Amount */
+    238u,          /* Mx6 Dest */
+    237u,          /* Mx6 Source */
+    39u,           /* Noise Colour */
+    37u,           /* Noise Volume */
+    133u,          /* Note Length */
+    33u,           /* Osc Balance */
+    163u,          /* Osc Phase */
+    28u,           /* Osc Sync */
+    36u,           /* Osc Volume */
+    21u,           /* Osc1 Keyflw */
+    19u,           /* Osc1 PW */
+    20u,           /* Osc1 Semi */
+    17u,           /* Osc1 Shape */
+    26u,           /* Osc2 Detune */
+    31u,           /* Osc2 Keyflw */
+    24u,           /* Osc2 PW */
+    25u,           /* Osc2 Semi */
+    22u,           /* Osc2 Shape */
+    172u,          /* Osc3 Detune */
+    169u,          /* Osc3 Mode */
+    171u,          /* Osc3 Semi */
+    170u,          /* Osc3 Volume */
+    10u,           /* Pan */
+    91u,           /* Patch Volume */
+    215u,          /* Phaser Depth */
+    217u,          /* Phaser Feedbk */
+    216u,          /* Phaser Freq */
+    213u,          /* Phaser Mix */
+    214u,          /* Phaser Rate */
+    218u,          /* Phaser Spread */
+    212u,          /* Phaser Stages */
+    5u,            /* Portamento */
+    164u,          /* Punch */
+    42u,           /* Resonance */
+    43u,           /* Resonance 2 */
+    116u,          /* Reverb Decay */
+    117u,          /* Reverb Room */
+    38u,           /* Ring Mod */
+    53u,           /* Routing */
+    49u,           /* Satur Type */
+#ifdef HYB_SHIMMER
+    UB_XC + 0u,    /* Shim Amount */
+    UB_XC + 2u,    /* Shim Grain */
+    UB_XC + 1u,    /* Shim Layers */
+    UB_XC + 4u,    /* Shim Mod */
+    UB_XC + 7u,    /* Shim Swell */
+    UB_XC + 6u,    /* Shim Tail */
+    UB_XC + 3u,    /* Shim Tone */
+    UB_XC + 8u,    /* Shim W Glide */
+    UB_XC + 5u,    /* Shim Width */
+#endif
+    153u,          /* Smooth Mode */
+    35u,           /* Sub Shape */
+    34u,           /* Sub Volume */
+    134u,          /* Swing */
+    144u,          /* Tempo */
+    93u,           /* Transpose */
+    98u,           /* Uni Detune */
+    100u,          /* Uni LFO Phase */
+    99u,           /* Uni Spread */
+    97u,           /* Unison */
+    188u,          /* Vel>Amp */
+    182u,          /* Vel>FEnv 1 */
+    183u,          /* Vel>FEnv 2 */
+    178u,          /* Vel>FM */
+    189u,          /* Vel>Pan */
+    177u,          /* Vel>PW */
+    184u,          /* Vel>Reso 1 */
+    185u,          /* Vel>Reso 2 */
+    175u,          /* Vel>Shape 1 */
+    176u,          /* Vel>Shape 2 */
+};
+/* PL_ORD END */
+_Static_assert(UB_XC == 0xF0u && sizeof PL_ORD <= 255u, "PL_ORD: the shimmer's codes 0xF0 + n, a line in 8 bits");
+#define pl_tab sq_ush.pl                 /* the parameters to choose from (the editor's list), U_ROW's row x 4 + knob,
+                                          * each byte once; 1.19.37: in alphabetical order of their names (PL_ORD), up
+                                          * to 1.19.36 in the menus' order */
 static uint32_t pl_n;
 static const u_param_t *pl_p(uint32_t i) { return &U_ROW[pl_row(pl_tab[i])].p[pl_tab[i] & 3u]; }
 static UI_LATE void pl_add_row(uint32_t r)
 {
     uint32_t k, i;
-    if (r == ROW_OUT) return;            /* (1.18C48: LEVEL's bytes again, not counted by PL_ENC: ui.c) */
     for (k = 0; k < 4u; k++) {
         const u_param_t *p = &U_ROW[r].p[k];
-        if (!p->label[0])
+        if (!p->label)
             continue;
 #ifdef HYB_SHIMMER
         if (P_EXT(p)) continue;          /* (EDIT > SHIMMER's, 0.91: the extension's, not a patch byte; as the
@@ -8475,12 +10155,23 @@ static UI_LATE void pl_build(void)               /* (once) each menu's blocks as
     if (pl_n)
         return;
     for (m = 0; m < U_NMENU; m++) {
-        for (i = 0; i < (m == M_FX ? sizeof FX_ALL : U_MENU[m].nb); i++)
-            pl_add_row(m == M_FX ? FX_ALL[i] : m == M_SEL2 ? SEL2_BLK[i] : menu_b0(m) + i);
+        for (i = 0; i < (m == M_FX ? sizeof FX_ALL : menu_nb(m, shadow)); i++)   /* (1.19.36: ENV's SLOPES) */
+            pl_add_row(m == M_FX ? FX_ALL[i] : menu_blk(m, i, shadow));
         for (g = menu_g0(m); g < menu_g0(m) + U_MENU[m].ng; g++)
             for (i = 0; i < U_GRP[g].nr; i++)
                 pl_add_row(group_r0(g) + i);
     }
+    for (i = m = 0; i < sizeof PL_ORD; i++)   /* (1.19.37) then in PL_ORD's order (ui.c: alphabetical by the names):
+                                          * each byte's entry (its row the first the menus show it on, as before)
+                                          * moved to the next place; one the table does not hold (none: host plsort)
+                                          * stays after them in the menus' order. Once a build, as the walk above */
+        for (g = m; PL_ORD[i] < UB_XC && g < pl_n; g++)
+            if (pl_p(g)->byte == PL_ORD[i]) {
+                const PL_T t = pl_tab[g];
+                pl_tab[g] = pl_tab[m];
+                pl_tab[m++] = t;
+                break;
+            }
 }
 static UI_LATE int32_t pl_find(uint32_t byte)    /* the list's entry on this byte, -1 none */
 {
@@ -8491,9 +10182,207 @@ static UI_LATE int32_t pl_find(uint32_t byte)    /* the list's entry on this byt
             return (int32_t)i;
     return -1;
 }
+/* (1.19.29) the USER blocks (ui.c ROW_USER): four blocks of four knobs, each knob any parameter of PLAY mode's list
+ * (pl_*: every knob of the menus' blocks and EDIT groups, each byte once) or the shimmer's values (FX > SHIMMER, EDIT >
+ * SHIMMER: the patch's extension, not in PLAY mode's list), or none. Global, in the settings (set.ub, codes: ub_par),
+ * saved with GLO's (glo_touch: SAVE). Set in the slots' list: a slot holding USER n has a line EDIT USER n under it;
+ * REC there lists its knobs (POT 1 .. 4, BACK), REC on one its parameters (NONE, PLAY mode's list, the shimmer's),
+ * REC takes the one under the cursor, HOME goes back a level, the parameter kept */
+/* (1.19.30) GLO > ALGO KNOB (set.ak): TEMPO (as before), or any parameter of the USER knobs' list. ALGO then turns
+ * that parameter of the part edited (param_turn: the strip, a list's first detent, undo, the edited mark) wherever it
+ * turned the tempo, except on the pages whose function the tempo is: the sequencers' pages, the drum kit's, the
+ * launcher (there ALGO stays the tempo). ak_p: its parameter, 0 the tempo (ub_fill) */
+static const u_param_t *ak_p PLAT_POOL;
+static UI_LATE int ak_here(void)         /* ALGO takes ALGO KNOB's parameter on this page (else the tempo) */
+{
+    return ui.view != V_SEQ && ui.view != V_DRUM && ui.view != V_KIT && ui.view != V_LNCH;
+}
+static UI_LATE int32_t ak_col(void)      /* its column in the lit row (framed, drawn alone: param_turn), -1 none */
+{
+    const int32_t r = row_on();
+    uint32_t k;
+    for (k = 0; r >= 0 && k < 4u; k++)
+        if (row_par((uint32_t)r, k) == ak_p
+            || (ak_p != &P_MODW && ak_p != &P_POV && row_par((uint32_t)r, k)->label
+                && p_byte(row_par((uint32_t)r, k)) == p_byte(ak_p)))
+            return (int32_t)k;           /* (1.19.68: MOD WHEEL by itself, no byte; 1.19.70 PLAY OVER too; ARP ON/OFF
+                                          * frames the ARP block's MODE, its byte) */
+    return -1;
+}
+#ifdef HYB_SHIMMER
+static UI_LATE const u_param_t *ub_xb(uint32_t b)   /* the shimmer's value b (the first knob of U_ROW on it), 0 none */
+{
+    uint32_t r, k;
+    for (r = 0; r < U_NROW; r++)
+        for (k = 0; k < 4u; k++) {
+            const u_param_t *p = &U_ROW[r].p[k];
+            if (p->label && P_EXT(p) && p->byte == b) return p;
+        }
+    return 0;
+}
+static UI_LATE uint32_t ub_xn(void)      /* the shimmer's values in the list (PL_ORD's; host plsort: all of them) */
+{
+    uint32_t i, n = 0;
+    for (i = 0; i < sizeof PL_ORD; i++) n += PL_ORD[i] >= UB_XC && ub_xb(PL_ORD[i] - UB_XC);
+    return n;
+}
+#else
+#define ub_xb(b) ((const u_param_t *)0)
+#define ub_xn() 0u
+#endif
+#define UB_NL 4u                         /* (1.19.70) the USER knobs' and ALGO KNOB's fixed lines: NONE / TEMPO, MOD WHEEL
+                                          * (1.19.68), PLAY OVER, ARP ON/OFF (1.19.70) */
+static const uint8_t UB_FIXC[UB_NL] = {UB_NONE, UB_MODW, UB_POV, UB_ARP};   /* (their codes; line 0's AK_TEMPO in
+                                          * set.ak: gv_set) */
+static UI_LATE uint32_t ub_ln(void) { pl_build(); return UB_NL + pl_n + ub_xn(); }   /* the parameters' list: NONE,
+                                          * MOD WHEEL (1.19.68), PLAY OVER, ARP ON/OFF (1.19.70), PLAY mode's and the
+                                          * shimmer's values (1.19.37: merged in PL_ORD's order; up to 1.19.36 the
+                                          * shimmer's after PLAY mode's) */
+static UI_LATE uint32_t ub_walk(uint32_t i, uint32_t c)   /* (1.19.37) the list walked in PL_ORD's order (pl_tab
+                                          * is in it): line i's code (i > 0; UB_NONE past the end), or (i 0) code c's
+                                          * line (0: NONE, a code not in the list). An entry of pl_tab the table does
+                                          * not hold comes after the table's (none: host plsort) */
+{
+    uint32_t k, j = 0, n = 0, q;
+    pl_build();
+    for (k = 0; k < sizeof PL_ORD + pl_n; k++) {
+        if (k < sizeof PL_ORD) {
+            q = PL_ORD[k];
+            if (q >= UB_XC ? !ub_xb(q - UB_XC) : j >= pl_n || pl_p(j)->byte != q) continue;
+            if (q < UB_XC) j++;
+        } else if (j < pl_n)
+            q = pl_p(j++)->byte;
+        else
+            break;
+        if (++n == i || (!i && q == c)) return i ? q : n;
+    }
+    return i ? UB_NONE : 0u;
+}
+static UI_LATE uint32_t ub_lcode(uint32_t i)   /* its line i's code (1.19.68: line 1 MOD WHEEL; 1.19.70: 2 PLAY
+                                          * OVER, 3 ARP ON/OFF; the parameters from line UB_NL) */
+{
+    return i >= UB_NL ? ub_walk(i - (UB_NL - 1u), 0) : UB_FIXC[i];
+}
+static UI_LATE uint32_t ub_lidx(uint32_t c)   /* code c's line (0: NONE, a code not in the list) */
+{
+    uint32_t j;
+    for (j = 0; j < UB_NL; j++)
+        if (c == UB_FIXC[j]) return j;
+    j = ub_walk(0, c);
+    return j ? j + (UB_NL - 1u) : 0u;
+}
+static UI_LATE const u_param_t *ub_par(uint32_t c)   /* code c's parameter (P_NONE: none) */
+{
+    const u_param_t *p = 0;
+    int32_t i;
+    if (c == UB_NONE) return &P_NONE;
+    if (c == UB_MODW) return &P_MODW;    /* (1.19.68) */
+    if (c == UB_POV) return &P_POV;      /* (1.19.70) */
+    if (c == UB_ARP) return &P_ARP;
+    if (c >= UB_XC) p = ub_xb(c - UB_XC);
+    else if ((i = pl_find(c)) >= 0) p = pl_p((uint32_t)i);
+    return p ? p : &P_NONE;
+}
+static const char *const UB_FIXN[UB_NL] = {0, "MOD WHEEL", "PLAY OVER", "ARP ON/OFF"};   /* (1.19.70) the fixed lines'
+                                          * names (capitals, as PLAY mode's PM_FIX); line 0's the caller's */
+static const char *const UB_FIXP[UB_NL] = {"NONE", "CC 1", "ARP SEQ", "ARP"};   /* (the strip: where each acts) */
+static UI_LATE void ub_fix_name(uint32_t i, char *t, const char *none)   /* line i's name after t: a fixed line's (none:
+                                          * line 0's, NONE or TEMPO), else the parameter's */
+{
+    if (i >= UB_NL) p_name(ub_par(ub_lcode(i)), t);
+    else text_cat(t, i ? UB_FIXN[i] : none);
+}
+static UI_LATE const u_param_t *ub_lp(uint32_t i)   /* its line i's parameter */
+{
+    return ub_par(ub_lcode(i));
+}
+static UI_LATE void ub_fill(void)        /* set.ub to the rows' knobs (ui.c ub_p): at power-on and after a change.
+                                          * pl_build takes the room PLAY mode's list shares: never while a sequencer's
+                                          * page or the launcher shows. 1.19.30: ALGO KNOB's parameter too (ak_p) */
+{
+    uint32_t u, k;
+    for (u = 0; u < UB_NB; u++)
+        for (k = 0; k < 4u; k++)
+            ub_p[u][k] = ub_par(set.ub[u][k]);
+    ak_p = set.ak == AK_TEMPO ? 0 : ub_par(set.ak);
+    if (ak_p && !ak_p->label) ak_p = 0;  /* (a code no parameter has: TEMPO) */
+}
+static UI_LATE const char *par_tag(const u_param_t *p)   /* the block a parameter is on ("" none) */
+{
+    uint32_t r;
+    for (r = 0; r < U_NROW; r++)
+        if (p >= U_ROW[r].p && p < U_ROW[r].p + 4) return U_ROW[r].tag;
+    return "";
+}
+static UI_LATE void ub_rec(void)         /* REC: a knob's parameters open; the one chosen taken; BACK to the slots */
+{
+    const uint32_t u = ubv.ue - 1u;
+    if (!ubv.pch && ubv.pc >= 4u) {      /* BACK: the slots, the cursor on the EDIT USER line */
+        ubv.ue = 0;
+    } else if (!ubv.pch) {
+        ubv.pch = 1;
+        ubv.ps = (uint16_t)ub_lidx(set.ub[u][ubv.pc]);
+    } else {
+        char a[24], t[24];
+        ub_take(u, ubv.ps);              /* (saved with GLO's settings; 1.19.46: by itself, glo_idle) */
+        ubv.pch = 0;
+        a[0] = t[0] = 0;
+        text_cat(a, UB_TAG[u]);
+        text_cat(a, " POT ");
+        put_sint(a + text_len(a), (int32_t)ubv.pc + 1, 0);
+        if (ub_p[u][ubv.pc]->label) p_name(ub_p[u][ubv.pc], t);
+        else text_cat(t, "NONE");
+        app_say(a, t);
+    }
+    ui.d_rows = ui.d_lcd = 1;
+}
+static UI_LATE void ub_select(int32_t e) /* SELECT: the knobs' cursor, or the parameters' */
+{
+    if (ubv.pch) ubv.ps = (uint16_t)clamp((int32_t)ubv.ps + e, 0, (int32_t)ub_ln() - 1);
+    else ubv.pc = (uint8_t)clamp((int32_t)ubv.pc + e, 0, 4);
+    ui.d_rows = ui.d_lcd = 1;
+}
+static UI_LATE void ub_pot_item(uint32_t i, char *t, char *pre, uint32_t *fl)   /* the knobs: "POT 1  Cutoff", BACK */
+{
+    const u_param_t *p;
+    (void)pre; (void)fl;
+    if (i >= 4u) { text_cat(t, "BACK"); return; }
+    p = ub_p[ubv.ue - 1u][i];
+    text_cat(t, "POT ");
+    put_sint(t + 4, (int32_t)i + 1, 0);
+    text_cat(t, "  ");
+    if (p->label) p_name(p, t);
+    else text_cat(t, "NONE");
+}
+static UI_LATE void ub_pick_item(uint32_t i, char *t, char *pre, uint32_t *fl)   /* a knob's choices: NONE, the
+                                          * parameters */
+{
+    (void)pre; (void)fl;
+    ub_fix_name(i, t, "NONE");
+}
+static UI_LATE void ub_lcd(char *a, char *v)   /* the strip: the block, the knob under the cursor; choosing: the knob,
+                                          * the block the parameter is on */
+{
+    text_cat(a, UB_TAG[ubv.ue - 1u]);
+    if (!ubv.pch) {
+        if (ubv.pc >= 4u) { text_cat(v, "BACK"); return; }
+        text_cat(v, "POT ");
+        put_sint(v + 4, (int32_t)ubv.pc + 1, 0);
+        return;
+    }
+    text_cat(a, " POT ");
+    put_sint(a + text_len(a), (int32_t)ubv.pc + 1, 0);
+    text_cat(v, ubv.ps >= UB_NL ? par_tag(ub_lp(ubv.ps)) : UB_FIXP[ubv.ps]);   /* (1.19.68: MOD WHEEL's place:
+                                          * the controller it is; 1.19.70: PLAY OVER's the arp sequencer, ARP ON/OFF's
+                                          * the ARP block) */
+}
+static const uint16_t PM_DEFAULT[PC_N] = {40u, 42u, 59u, 63u, PM_MODW, PM_PRESET, 79u};   /* (1.19.11: PRESET the
+                                                     * patch; before it LFO 1's rate, 67: cm_mig. 1.19.67, the owner:
+                                                     * SELECT MOD WHEEL, PM_SMART up to 1.19.66) */
 static const u_param_t P_PW1 = {18, V_NUM, 0, 0, "PW", "Osc1 PW"};   /* (the smart choice: osc 1's PW on either side
                                                      * of its shape; the menus reach it through WAVE / PW) */
-static const uint16_t PM_DEFAULT[PC_N] = {40u, 42u, 59u, 63u, PM_SMART, 67u, 79u};
+static const u_param_t P_PRE = {0, V_PATCH, 0, 127, "PRESET", "Preset"};   /* (1.19.11) PLAY mode's PRESET choice:
+                                                     * the patch (its value the patch's tag, value_text; ui.c pv_v) */
 static UI_LATE void play_smart(void)
 {
     ui.smart = (uint8_t)(shadow[17] >= 64u ? 18u : shadow[27] ? 27u : shadow[28] ? 28u : 18u);
@@ -8503,6 +10392,12 @@ static UI_LATE const u_param_t *pm_code(uint32_t code)   /* an assignment's para
 {
     int32_t i;
     if (code == PM_SMART && ui.smart == 18u) return &P_PW1;
+    if (code == PM_PRESET) return &P_PRE;   /* (1.19.11: the fixed choices' own) */
+    if (code == PM_TEMPO) return &U_ROW[ROW_GROOVE].p[3];
+    if (code == PM_VOL) return &P_VOL;
+    if (code == PM_MODW) return &P_MODW;   /* (1.19.67) */
+    if (code == UB_POV) return &P_POV;   /* (1.19.70: codes below PM_DEF, as the USER knobs') */
+    if (code == UB_ARP) return &P_ARP;
     i = pl_find(code == PM_SMART ? ui.smart : code);
     return i < 0 ? 0 : pl_p((uint32_t)i);
 }
@@ -8517,28 +10412,83 @@ static UI_LATE const u_param_t *pm_param(uint32_t c, int *smart)   /* control c'
     *smart = code == PM_SMART;
     return p;
 }
+/* (1.19.30) PLAY mode's MASTER: an eighth control, in the assignment editor alone (no box on the page: its layout
+ * as before). Its choices: DEFAULT (the master volume, as before), SMART, TEMPO, VOLUME (the part edited's), every
+ * parameter of PLAY mode's list (PRESET left out: an absolute pot has no next patch). set.mk (MK_DEF, MK_FIX + the
+ * fixed choice, a patch byte). Assigned to a parameter, MASTER turns it while PLAY mode is on, with pick-up (mst_poll) */
+#define PC_MST PC_N                      /* the editor's line of MASTER (after ALGO) */
+#define PE_N (PC_N + 1u)                 /* the editor's controls (BACK after them) */
+static const uint8_t MK_FIXC[4] = {0, 1, 3, 4};   /* MASTER's fixed choices: PM_DEF + DEFAULT, SMART, TEMPO, VOLUME */
+static UI_LATE uint32_t pc_nf(void) { return ui.pcur == PC_MST ? 4u : PM_NL; }   /* the fixed choices before the list
+                                          * (1.19.70: PLAY OVER and ARP ON/OFF after MOD WHEEL; not MASTER's) */
+static UI_LATE uint32_t pc_fix(uint32_t i) { return ui.pcur == PC_MST ? MK_FIXC[i] : i; }   /* line i's (PM_FIX) */
+static UI_LATE uint32_t pc_code(uint32_t f)   /* (1.19.70) fixed choice f's (PM_FIX) code: PM_DEF + f, the last two
+                                          * UB_POV, UB_ARP */
+{
+    return f < PM_NF ? PM_DEF + f : f == PM_NF ? UB_POV : UB_ARP;
+}
+static UI_LATE uint32_t mk_code(void)    /* set.mk as an assignment's code (PM_DEF + i, a patch byte) */
+{
+    return set.mk == MK_DEF ? PM_DEF : set.mk >= MK_FIX ? PM_DEF + set.mk - MK_FIX : set.mk;
+}
+static struct {
+    const u_param_t *p;                  /* MASTER's parameter (pv_fill), 0 the master volume */
+    uint8_t sm;                          /* it is the smart choice */
+    uint8_t on;                          /* PLAY mode's MASTER on a parameter now (the volume held: app_mfz) */
+    uint8_t pk;                          /* the parameter picked up (the pot follows) */
+    uint8_t part;                        /* the part edited, the patch, the value as last seen (another: pick up again) */
+    uint16_t patch, v;
+    uint16_t last;                       /* the pot's position at the last look (a crossing: the pick-up) */
+} mst PLAT_POOL;
+static struct {                          /* (1.19.34) PLAY mode's page as drawn (py_frame) */
+    int8_t hl;                           /* the cell framed (0..6 the controls, PC_N MASTER), -1 none */
+    int8_t h2;                           /* (1.19.48) the second one framed (two controls held, tw_two), -1 none */
+    uint8_t mm;                          /* MASTER moved (or turned its parameter) after the last control's turn */
+    uint8_t cpu;                         /* the load shown (taken once a second, as HOME's tile) */
+    uint8_t what;                        /* the part drawn alone (py_part) */
+    uint16_t pot;                        /* the pot where MASTER's cell was framed last */
+    uint16_t voi;                        /* the voices shown (taken with the load): n | the limit << 8 */
+    int16_t ox, oy;                      /* the canvas's top left in the body (a part drawn alone) */
+    uint16_t k[4];                       /* the status lines' figures as drawn */
+    uint32_t tf, msig;                   /* the load taken at; MASTER's cell as drawn (its signature) */
+} py PLAT_POOL;
 static UI_LATE void pv_fill(void)                /* the controls' parameters for the screen and the knobs (ui.c pv) */
 {
-    uint32_t c;
+    uint32_t c, code;
     int sm;
     for (c = 0; c < PC_N; c++) {
         pv.p[c] = pm_param(c, &sm);
         pv.smart[c] = (uint8_t)sm;
     }
+    code = mk_code();                    /* (1.19.30: MASTER's, kept for the main loop: pl_build's room is the
+                                          * sequencers' while their pages show) */
+    mst.p = code == PM_DEF || code == PM_PRESET ? 0 : pm_code(code);
+    mst.sm = (uint8_t)(code == PM_SMART);
 }
 static UI_LATE int play_on(void) { return ui.view == V_PLAY || ui.view == V_PLAYED; }   /* (its pages) */
 #define PM_HOLD_MS 500u                  /* PLAY held this long: PLAY mode on / off (as SHIFT's OCT- hold) */
 static uint8_t pm_on PLAT_POOL;          /* PLAY mode on (1.18C43: the HOME screen while on) */
 static uint32_t pm_t PLAT_POOL;          /* PLAY down since (odd), 2 its hold taken, 0 up */
-static uint8_t pm_rel PLAT_POOL;         /* (1.19.7) PLAY's press: 1 found the transport running (its stop waits for
-                                          * the release of a short press), 2 the launcher's PLAY then (ln_play on the
-                                          * release), 4 it started the transport (taken back if the hold fires) */
+static uint8_t pm_rel PLAT_POOL;         /* (1.19.7) PLAY's press: what its release does (1.19.12: a short press
+                                          * acts on its release alone): 1 the transport started or stopped
+                                          * (seq_play), 2 the launcher's PLAY (ln_play), 3 a sequencer's page's PLAY
+                                          * from a stop with the launcher (ln_seq_play); 0 nothing (1.19.7 .. 1.19.11:
+                                          * 4, the press had started the transport, taken back at the hold) */
+static uint8_t ps_ret PLAT_POOL;         /* (1.19.9) PRESET turned on a sequencer's page: the page its patch list comes
+                                          * back to once it closes (1 SEQ A, 2 SEQ B, 3 the drums'; 0 none; pm_home).
+                                          * 1.19.47: 4 any other page, ps_v */
+static uint8_t ps_v PLAT_POOL, ps_m PLAT_POOL;   /* (1.19.47) that page: its view; HOME's block (qpos) or the
+                                          * sequencer's EDIT list's line (sqv.menu, 0 none) */
+static UI_LATE void sq_page(uint32_t i);
+static UI_LATE void dr_page(void);
 static UI_LATE void play_go(int fresh)           /* PLAY mode's screen (fresh: it starts, the smart choice taken) */
 {
     if (fresh) play_smart();
     ui.view = V_PLAY;
     ui.pch = 0;
     pv_fill();
+    py.pot = (uint16_t)plat_master();    /* (1.19.34: MASTER's frame from a move on this page) */
+    py.mm = 0;
     view_reset();
 }
 static UI_LATE void pm_toggle(void)              /* (1.18C43) PLAY held: PLAY mode on (its page) or off (HOME) */
@@ -8550,17 +10500,225 @@ static UI_LATE void pm_toggle(void)              /* (1.18C43) PLAY held: PLAY mo
     app_say("Play mode", pm_on ? "ON" : "OFF");
 }
 static UI_LATE void pm_home(uint32_t now)        /* (1.18C43) PLAY mode on: HOME's screen is its page (once the patch
-                                          * list, a value list, the favorites' editor are away) */
+                                          * list, a value list, the favorites' editor are away). 1.19.9: the patch
+                                          * list opened from a sequencer's page (ps_ret): that page again, PLAY mode
+                                          * or not; HOME left another way (a menu, SELECT): no way back */
 {
-    if (pm_on && ui.view == V_QUICK && !ui.qpos && !fv.ed && (!ui.plist_until || now >= ui.plist_until)
-        && (!ui.vl_until || now >= ui.vl_until))
-        play_go(0);
+    if (ps_ret && (ui.view != V_QUICK || ui.qpos)) ps_ret = 0;
+    if ((pm_on || ps_ret) && ui.view == V_QUICK && !ui.qpos && !fv.ed && (!ui.plist_until || now >= ui.plist_until)
+        && (!ui.vl_until || now >= ui.vl_until)) {
+        const uint32_t r = ps_ret;
+        ps_ret = 0;
+        if (r == 4u) {                   /* (1.19.47) the page PRESET was turned on, as left (a menu's place within
+                                          * its blocks now: the new patch's FX may have fewer) */
+            ui.view = ps_v;
+            ui.qpos = ps_m;              /* (HOME's slots' list keeps it too) */
+            if (ps_v == V_QUICK) qa_go(ps_m);
+            else if (ps_v == V_MENU || ps_v == V_GROUP) rl_go(ui.pos < rl_n() || !rl_n() ? ui.pos : rl_n() - 1u);
+#ifdef HYB_MULTI
+            else if (ps_v == V_LNCH) ln_open();   /* (1.19.48: the launcher, its rows) */
+#endif
+            else view_reset();
+        } else if (r == 3u) dr_page();
+        else if (r) sq_page(r - 1u);
+        else play_go(0);
+        if (r && r < 4u && ps_m) {       /* (1.19.47: its EDIT list again, on its line) */
+            sqv.menu = ps_m;
+            sqv.menu_v = ui.view;
+        }
+    }
 }
-static UI_LATE void play_turn(uint32_t c, int32_t e)   /* control c turned by e detents */
+#ifdef HYB_MULTI
+static UI_LATE void pv_turn(int32_t e);
+#endif
+static UI_LATE void ps_turn(int32_t e);
+/* (1.19.11) PLAY mode's controls act on its page, and while the patch list its PRESET choice opened is up over HOME
+ * (pm_on, not a sequencer page's list: ps_ret) */
+static UI_LATE int pm_k(void)
+{
+    return ui.view == V_PLAY || (!fv.ed && pm_on && !ps_ret && ui.view == V_QUICK && !ui.qpos && ui.plist_until);
+}
+/* (1.19.67, the owner's request: "a knob assignable to the MOD WHEEL"; "in PLAY mode the mod wheel can lie on SELECT
+ * by default") PLAY mode's choice MOD WHEEL: the control (an endless encoder) moves a wheel 0 .. 127, its steps a detent
+ * as the knob's own speed-up (knob_steps), held at 0 and 127 (no wrap). Each step goes to the engine as a controller 1
+ * on channel 1 (ev_put), the way a received CC 1 on channel 1 goes (the engine's multi_route: SINGLE part A, LAYER and
+ * SPLIT both parts; with the patch's SMOOTH it glides as a received one). 1.19.68: CHANNELS the part edited (mw_send:
+ * part B's CC 1 to B alone), the value the addressed part's (mw_get). A performance control: no
+ * patch byte, no edited mark, no undo, nothing written (only its assignment, PLAY mode's as ever), not sent out over
+ * MIDI (the panel's turns send no controllers out). The wheel starts from the engine's last CC 1 (the addressed part's),
+ * so a CC 1 received in between wins; the engine keeps it over a patch change (no reset there) and from 0 at power-on */
+static UI_LATE void mw_turn(int32_t e)
+{
+    char v[8];
+    st_busy_t = plat_ms();               /* (1.19.68: a knob, busy: store_wait, as param_turn's) */
+    mw_send((uint32_t)clamp((int32_t)mw_get() + e, 0, 127));   /* (from the addressed part's, mw_get) */
+    v[0] = 0;
+    put_sint(v, mw_v, 0);
+    app_say("MOD WHEEL", v);
+}
+static UI_LATE void play_turn(uint32_t c, int32_t e)   /* control c turned by e detents. 1.19.11: any control takes
+                                          * any choice: PRESET the patch (its first detent the list over HOME's
+                                          * screen, the next load, OCT- / OCT+ its banks, then the page again,
+                                          * pm_home; while the list is up the same control browses on), VOLUME the
+                                          * part edited's (pv_turn), TEMPO and the parameters as the menus' knobs; a
+                                          * control turned while the list is up closes it, the page again */
 {
     static const uint8_t ENC[PC_N] = {0, 1, 2, 3, 5, 6, 4};   /* (knob_steps' own speed each; ALGO's as before) */
+    const u_param_t *p;
     pv_fill();
-    if (pv.p[c]) param_turn(pv.p[c], ENC[c], e, (int32_t)c);
+    p = pv.p[c];
+    if (p == &P_PRE) {
+        if (ui.view == V_PLAY) qa_go(0);
+        ps_turn(e);
+        return;
+    }
+    if (ui.view != V_PLAY) {             /* (the list up: away, the page again) */
+        overlay_off();
+        play_go(0);
+    }
+#ifdef HYB_MULTI
+    if (p == &P_VOL) {
+        pv_turn(e);
+        ui.last = (int8_t)c;             /* (its box framed) */
+        ui.d_col = 1;
+        return;
+    }
+#endif
+    if (p == &P_MODW) {                  /* (1.19.67) MOD WHEEL: CC 1 to the engine, as one received on channel 1 */
+        mw_turn(knob_steps(ENC[c], e));
+        ui.last = (int8_t)c;
+        ui.d_col = 1;
+        return;
+    }
+    if (p) param_turn(p, ENC[c], e, (int32_t)c);
+}
+/* (1.19.30) PLAY mode's MASTER on a parameter (mst.p): the pot is absolute, so it never jumps a value. PLAY mode on
+ * (pm_on, whatever page shows): the master volume is held where it is (app_mfz: the render's gain, app.h app_gain); the
+ * pot turns the parameter only once it has picked it up: its position crossed the value's place on the pot's range
+ * (or came within MST_WIN of it); from then on the value follows the pot, each step through the parameter's path
+ * (edit_set: the engine's queue, the edited mark, one undo step a gesture as a knob's turn; VOLUME: the part edited's
+ * volume, as SHIFT + ALGO). Another patch, the other part edited, the value changed elsewhere (a knob, MIDI, undo): picked
+ * up again. PLAY mode off (or MASTER back on the volume): the volume stays held until the pot picks it up the same way
+ * (crossing its place), then follows the pot as before. At power-on nothing is held: the pot's as ever */
+volatile uint32_t app_mfz;               /* (app.h: the held position + 1, 0 none) */
+#define MST_LO 32u                       /* the pot's range for a parameter: below MST_LO its first value, from MST_HI its
+                                          * last (the device's pot reads 0 .. 4092: both ends in reach) */
+#define MST_HI 4064u
+#define MST_WIN 40u                      /* pick-up: within this of the place (of 4096) */
+#ifdef HYB_MULTI
+#define MST_PART ed_part
+#else
+#define MST_PART 0u
+#endif
+#define MST_HYS 12u                      /* a value steps once the pot is this far past the edge between two values
+                                          * (the pot's noise: about 3 of the converter's steps after main_fm1.c's
+                                          * smoothing; a step of a 0..127 value is 32) */
+static UI_LATE uint32_t mst_pos(uint32_t v, uint32_t mx)   /* value v's place on the pot */
+{
+    return mx ? MST_LO + v * (MST_HI - MST_LO) / mx : MST_LO;
+}
+static UI_LATE uint32_t mst_val(uint32_t m, uint32_t mx, uint32_t v)   /* the pot at m: the value (v now, kept within the
+                                          * hysteresis) */
+{
+    const uint32_t w = MST_HI - MST_LO;
+    uint32_t n, edge;
+    if (!mx) return 0;
+    n = m <= MST_LO ? 0u : m >= MST_HI ? mx : ((m - MST_LO) * mx + w / 2u) / w;
+    if (n == v) return v;
+    edge = MST_LO + (n > v ? (2u * v + 1u) : (2u * v - 1u)) * w / (2u * mx);   /* (v's band's edge on n's side) */
+    if (n > v ? m < edge + MST_HYS : m + MST_HYS > edge) return v;
+    return n;
+}
+static UI_LATE int mst_cross(uint32_t a, uint32_t b, uint32_t t)   /* the pot from a to b reached t (or near it) */
+{
+    return (a < t && b >= t) || (a > t && b <= t) || (b > t ? b - t : t - b) <= MST_WIN;
+}
+static UI_LATE uint32_t mst_get(const u_param_t *p)   /* the parameter's value now (an index for a list's) */
+{
+    const uint32_t by = p_byte(p), mx = p_max(p);
+#ifdef HYB_MULTI
+    if (p == &P_VOL) return pv_vol[ed_part];
+#endif
+    if (by == TP_BYTE && tp_run) return tp_run - 1u;
+#ifdef HYB_SHIMMER
+    if (P_RT(p)) return rt_idx(p, shadow[by]);
+#endif
+    return shadow[by] > mx ? mx : shadow[by];
+}
+static UI_LATE void mst_set(const u_param_t *p, uint32_t v, uint32_t now)   /* the parameter to v, as a knob's turn */
+{
+    const uint32_t by = p_byte(p);
+#ifdef HYB_MULTI
+    if (p == &P_VOL) {                   /* (the part edited's volume, as SHIFT + ALGO: up in the strip) */
+        char t[8], w[8];
+        pv_vol[ed_part] = (uint8_t)v;
+        set_touch();
+        t[0] = w[0] = 0;
+        text_cat(t, ed_part ? "VOL B" : "VOL A");
+        put_sint(w, (int32_t)v, 0);
+        app_say(t, w);
+        return;
+    }
+#endif
+#ifdef HYB_SHIMMER
+    if (P_RT(p) && rt_hid(p, v)) v = rt_step(p, v, -1);   /* (1.19.37: a hidden one's place: the one before) */
+    if (P_RT(p)) v = rt_byte(p, v);
+#endif
+    if (!(by == TP_BYTE && TP_EXT())) edit_set(by, v, now);   /* (1.19.59: under an external clock nothing, as
+                                          * param_turn) */
+    if (ui.plist_until) overlay_off();   /* (as param_turn: the patch list away; a list's values up while it moves) */
+    if (p_list(p)) {
+        ui.vl_p = p;
+        ui.vl_until = now + PLIST_MS;
+    } else if (ui.vl_until)
+        overlay_off();
+    ui.lastp = p;
+    ui.last = -1;                        /* (not a control's: 1.19.34, MASTER's cell framed, py.mm) */
+    py.mm = 1;
+    ui.edit_t = now | 1u;
+    tw_put(p, TW_KNOB, PC_N, 0, 0, 0, now);   /* (1.19.48: MASTER's cell) */
+    ui.d_lcd = ui.d_rows = 1;
+    if (ui.view == V_QUICK && !ui.qpos) home_sig[0] = 0;
+}
+static UI_LATE void mst_reset(void)      /* power-on (cleared by the boot; the host simulator's reboot keeps RAM) */
+{
+    app_mfz = 0;
+    mst.on = mst.pk = 0;
+}
+static UI_LATE void mst_poll(void)       /* main loop, each pass (input) */
+{
+    const uint32_t m = plat_master(), now = plat_ms();
+    const u_param_t *p = mst.p;
+    if (pm_on && p) {
+        uint32_t v;
+        if (!mst.on) {                   /* PLAY mode's MASTER takes over: the volume held where it is */
+            if (!app_mfz) app_mfz = m + 1u;
+            mst.on = 1;
+            mst.pk = 0;
+            mst.last = (uint16_t)m;
+        }
+        if (p_parta(p) || P_BTOFF(p)) { mst.last = (uint16_t)m; return; }   /* (as its knob: nothing) */
+        v = mst_get(p);
+        if (set.patch != mst.patch || MST_PART != mst.part || v != mst.v) mst.pk = 0;   /* (a jump elsewhere: pick up
+                                          * again) */
+        mst.patch = set.patch;
+        mst.part = (uint8_t)MST_PART;
+        if (!mst.pk && mst_cross(mst.last, m, mst_pos(v, p_max(p)))) mst.pk = 1;
+        if (mst.pk) {
+            const uint32_t n = mst_val(m, p_max(p), v);
+            if (n != v) {
+                mst_set(p, n, now);
+                v = mst_get(p);
+            }
+        }
+        mst.v = (uint16_t)v;
+        mst.last = (uint16_t)m;
+        return;
+    }
+    mst.on = 0;
+    if (app_mfz && mst_cross(mst.last, m, app_mfz - 1u))
+        app_mfz = 0;                     /* (picked up: the pot's own again) */
+    mst.last = (uint16_t)m;
 }
 static UI_LATE void played_go(void)              /* the assignment editor: the controls, BACK */
 {
@@ -8570,33 +10728,62 @@ static UI_LATE void played_go(void)              /* the assignment editor: the c
     pv_fill();
     view_reset();
 }
-static UI_LATE uint32_t pm_sel(uint32_t code)    /* an assignment's place in the list of choices */
+static UI_LATE uint32_t pm_sel(uint32_t code)    /* an assignment's place in the list of choices (the control
+                                          * under the cursor's: MASTER's fixed choices are four) */
 {
     int32_t i;
-    if (code == PM_DEF) return 0u;
-    if (code == PM_SMART) return 1u;
+    uint32_t k;
+    if (code >= PM_DEF || code == UB_POV || code == UB_ARP) {   /* (DEFAULT, SMART, PRESET, TEMPO, VOLUME, MOD WHEEL;
+                                          * 1.19.70 PLAY OVER, ARP ON/OFF) */
+        for (k = 0; k < pc_nf() && pc_code(pc_fix(k)) != code; k++)
+            ;
+        return k < pc_nf() ? k : 0u;
+    }
     i = pl_find(code);
-    return i < 0 ? 0u : 2u + (uint32_t)i;
+    return i < 0 ? 0u : pc_nf() + (uint32_t)i;
+}
+static UI_LATE const char *pc_name(uint32_t c) { return c == PC_MST ? "MASTER" : PC_NAME[c]; }
+static UI_LATE void pe_take(uint32_t sel)        /* (1.19.64: REC's and K4's) the control under the cursor's assignment
+                                          * set to its choices' line sel, saved with GLO's settings (glo_idle) */
+{
+    const uint32_t code = sel < pc_nf() ? pc_code(pc_fix(sel)) : pl_p(sel - pc_nf())->byte;
+    if (ui.pcur == PC_MST) set.mk = (uint8_t)(code == PM_DEF ? MK_DEF : code > PM_DEF ? MK_FIX + code - PM_DEF : code);
+    else set.pm[ui.pcur] = (uint16_t)code;
+    glo_touch();
+    pv_fill();
+}
+static UI_LATE void pe_k4(int32_t e)             /* (1.19.64, the owner's decision) K4 on the PLAY mode editor's line: the
+                                          * control's assignment a step a detent through REC's choices (pm_sel's order,
+                                          * the ends kept), set as REC's choice sets it (pe_take); the choices open
+                                          * (REC's list), BACK: nothing */
+{
+    int32_t i, j;
+    if (ui.pch || ui.pcur >= PE_N) return;
+    pl_build();
+    j = (int32_t)pm_sel(ui.pcur == PC_MST ? mk_code() : set.pm[ui.pcur]);
+    if ((i = clamp(j + e, 0, (int32_t)(pl_n + pc_nf()) - 1)) == j) return;
+    pe_take((uint32_t)i);
+    ui.d_rows = ui.d_lcd = 1;
 }
 static UI_LATE void played_rec(void)             /* REC: a control's choices open; the one chosen taken; BACK */
 {
-    if (!ui.pch && ui.pcur >= PC_N) {    /* BACK: PLAY mode */
+    if (!ui.pch && ui.pcur >= PE_N) {    /* BACK: PLAY mode */
         play_go(0);
         return;
     }
     if (!ui.pch) {
         ui.pch = 1;
-        ui.psel = (uint16_t)pm_sel(set.pm[ui.pcur]);
+        ui.psel = (uint16_t)pm_sel(ui.pcur == PC_MST ? mk_code() : set.pm[ui.pcur]);
     } else {
         char t[24];
-        set.pm[ui.pcur] = (uint16_t)(ui.psel == 0u ? PM_DEF : ui.psel == 1u ? PM_SMART : pl_p(ui.psel - 2u)->byte);
-        glo_touch();                     /* (saved with GLO's settings) */
+        const u_param_t *p;
+        pe_take(ui.psel);                /* (saved with GLO's settings; 1.19.46: by itself, glo_idle) */
         ui.pch = 0;
-        pv_fill();
         t[0] = 0;
-        if (ui.psel < 2u) text_cat(t, ui.psel ? "SMART" : "DEFAULT");
-        else p_name(pv.p[ui.pcur], t);
-        app_say(PC_NAME[ui.pcur], t);
+        p = ui.pcur == PC_MST ? mst.p : pv.p[ui.pcur];
+        if (ui.psel < 2u) text_cat(t, PM_FIX[ui.psel]);
+        else if (p) p_name(p, t);
+        app_say(pc_name(ui.pcur), t);
     }
     ui.d_rows = ui.d_lcd = 1;
 }
@@ -8611,16 +10798,21 @@ static UI_LATE void played_home(void)            /* HOME: the choices closed (th
 static UI_LATE void played_select(int32_t e)     /* SELECT (K1 too) */
 {
     pl_build();
-    if (ui.pch) ui.psel = (uint16_t)clamp((int32_t)ui.psel + e, 0, (int32_t)pl_n + 1);
-    else ui.pcur = (uint8_t)clamp((int32_t)ui.pcur + e, 0, (int32_t)PC_N);
+    if (ui.pch) ui.psel = (uint16_t)clamp((int32_t)ui.psel + e, 0, (int32_t)(pl_n + pc_nf() - 1u));
+    else ui.pcur = (uint8_t)clamp((int32_t)ui.pcur + e, 0, (int32_t)PE_N);
     ui.d_rows = ui.d_lcd = 1;
 }
 static UI_LATE void pe_item(uint32_t i, char *t, char *pre, uint32_t *fl)   /* the editor's lines: "K1  Cutoff", BACK */
 {
     (void)pre; (void)fl;
-    if (i >= PC_N) { text_cat(t, "BACK"); return; }
-    text_cat(t, PC_NAME[i]);
+    if (i >= PE_N) { text_cat(t, "BACK"); return; }
+    text_cat(t, pc_name(i));
     text_cat(t, "  ");
+    if (i == PC_MST) {                   /* (1.19.30) MASTER: "MASTER  MASTER VOL" as shipped */
+        if (mst.sm) text_cat(t, "SMART ");
+        if (mst.p) p_name(mst.p, t); else text_cat(t, "MASTER VOL");
+        return;
+    }
     if (pv.smart[i]) text_cat(t, "SMART ");
     if (pv.p[i]) p_name(pv.p[i], t);
 }
@@ -8629,40 +10821,30 @@ static UI_LATE uint32_t cm_mig(uint32_t code, uint32_t k)   /* (1.19.6) a 1.19.2
                                           * parameter (as pm_param, from the object's code): its line, 255 none */
 {
     const u_param_t *p = code == PM_DEF ? 0 : pm_code(code);
-    if (!p) p = pm_code(PM_DEFAULT[k]);
+    if (!p) p = pm_code(k == 5u ? 67u : PM_DEFAULT[k]);   /* (PRESET's default before 1.19.11: LFO 1's rate) */
     return p && cm_line(p_byte(p)) ? p_byte(p) : 255u;
 }
-static UI_LATE void cm_run(uint32_t now)         /* (1.19.6) main loop: learn's number taken; the moved lines' CCs in,
-                                          * each as turning its parameter would set it */
+static UI_LATE void cm_run(void)         /* (1.19.6) main loop: learn's number taken (1.19.54: the moved lines' CCs
+                                          * no longer queued here: cm_in, cx_drain) */
 {
-    uint32_t q = cm_lrn, v;
-    const u_param_t *p;
+    const uint32_t q = cm_lrn;
     cm_lrn = 0;
     if (cm_ed && !(ui.view == V_GLO && ui.gch == G_CC)) cm_ed = 0;   /* (the list left: off) */
     if (cm_ed == 1u && (q & 0x80u)) cm_set(q & 0x7Fu);
     cm_arm = cm_ed == 1u;
-    while (cm_t != cm_h) {
-        q = cm_q[cm_t];
-        cm_t = (uint8_t)((cm_t + 1u) & 7u);
-        if ((p = cm_line(q >> 7)) == 0 || p_parta(p)) continue;   /* (part A's effects while B is edited: as its
-                                          * knob, nothing) */
-#ifdef HYB_SHIM_LEND
-        if (P_BTOFF(p)) continue;
-#endif
-        v = ((q & 0x7Fu) * p_max(p) + 63u) / 127u;
-        if (v == shadow[p_byte(p)]) continue;
-        edit_set(p_byte(p), v, now);
-        ui.d_rows = ui.d_lcd = 1;
-    }
 }
 #endif
 static UI_LATE void pc_item(uint32_t i, char *t, char *pre, uint32_t *fl)   /* a control's choices: DEFAULT, SMART (each with
-                                                     * what it is now), every parameter */
+                                                     * what it is now), PRESET, TEMPO, VOLUME (1.19.11), every parameter */
 {
     (void)pre; (void)fl;
-    if (i >= 2u) { p_name(pl_p(i - 2u), t); return; }
-    text_cat(t, i ? "SMART\t" : "DEFAULT\t");
-    if (!i && PM_DEFAULT[ui.pcur] == PM_SMART) text_cat(t, "SMART");
+    if (i >= pc_nf()) { p_name(pl_p(i - pc_nf()), t); return; }
+    i = pc_fix(i);                       /* (1.19.30: MASTER's four) */
+    text_cat(t, PM_FIX[i]);
+    if (i > 1u) return;
+    text_cat(t, "\t");
+    if (!i && ui.pcur == PC_MST) text_cat(t, "MASTER VOL");
+    else if (!i && PM_DEFAULT[ui.pcur] == PM_SMART) text_cat(t, "SMART");
     else {
         const u_param_t *p = pm_code(i ? PM_SMART : PM_DEFAULT[ui.pcur]);
         if (p) p_name(p, t);
@@ -8675,10 +10857,10 @@ static UI_LATE void play_lcd(char *a, char *v)   /* the LCD strip: PLAY mode (HO
         patch_line(v);
     } else if (!ui.pch) {
         text_cat(a, "ASSIGN");
-        text_cat(v, ui.pcur < PC_N ? PC_NAME[ui.pcur] : "BACK");
+        text_cat(v, ui.pcur < PE_N ? pc_name(ui.pcur) : "BACK");
     } else {                             /* choosing: the control, the block the parameter is in */
-        text_cat(a, PC_NAME[ui.pcur]);
-        text_cat(v, ui.psel == 0u ? "DEFAULT" : ui.psel == 1u ? "SMART" : U_ROW[pl_row(pl_tab[ui.psel - 2u])].tag);
+        text_cat(a, pc_name(ui.pcur));
+        text_cat(v, ui.psel < pc_nf() ? PM_FIX[pc_fix(ui.psel)] : U_ROW[pl_row(pl_tab[ui.psel - pc_nf()])].tag);
     }
 }
 
@@ -8688,7 +10870,7 @@ static UI_LATE void play_lcd(char *a, char *v)   /* the LCD strip: PLAY mode (HO
  * there are before / after); REC opens the name editor with the patch's
  * name: SELECT turns the letter under the cursor (NM_SET), K1 (and OCT- / OCT+) moves the cursor, K2 the letter's
  * case; REC writes the patch (shadow, the new name in it) into the slot (a filled slot: asked once, REC again
- * overwrites it), it becomes the patch up, the edit memory of the patch it was saved from and of the slot are cleared
+ * overwrites it), it becomes the patch up, its edited mark is cleared
  * (they are in the user patch now), the undo steps too, the settings saved (the patch, the octave, the rest: what SAVE
  * kept before the user banks). HOME: the editor to the list, the list back to where SAVE was pressed (SAVE again:
  * the same) */
@@ -8761,9 +10943,12 @@ static UI_LATE int sp_runs(void);
 static UI_LATE void sv_write(void)               /* REC in the editor: the patch into the slot (the beat running: at
                                           * its stop, "SAVE PENDING", 1.02: no flash write under the beat) */
 {
-    const uint32_t u = ui.scur, p = PU_0 + u, from = set.patch;
+    const uint32_t u = ui.scur, p = PU_0 + u;
     uint32_t k;
     char t[8];
+#ifdef HYB_MULTI
+    cx_drain(plat_ms());                 /* (1.19.54: a controller's edit up to now stored too) */
+#endif
     if (ub_filled(u) && !ui.nask) {      /* (a filled slot: asked once) */
         ui.nask = 1;
         app_say("REC again", "OVERWRITE");
@@ -8787,21 +10972,24 @@ static UI_LATE void sv_write(void)               /* REC in the editor: the patch
         app_say("Save", "FAILED");
         return;
     }
-    for (k = em_n; k-- > 0;)             /* the edits are in the user patch now */
-        if (EM_PM(em[k].patch) == EM_P(from) || EM_PM(em[k].patch) == EM_P(p)) em_drop(k);
+    ED_D = 0;                            /* the edits are in the user patch now */
     undo_n = 0;                          /* (steps of patches whose edits are gone) */
     sx_edit = 0;                         /* (a SysEx single in the edit buffer: it is the slot's now) */
-    set.patch = (uint16_t)p;
-    set.patch8 = (uint8_t)old_of_patch(p);
-    set.pt_ok = PT_V2;
+    set.pt_ok = PT_V2;                   /* (1.19.47: the stored patch, patch8 and mx_patch kept as stored, pw_st;
+                                          * power-on: pw_pick) */
     if (sv_on()) sv_back();              /* (at the stop, 1.02: the view as it is) */
 #ifdef HYB_MULTI
+    set.patch = (uint16_t)p;
     if (patch_o == p) mx_slot_other();   /* (the other part's slot written over: it takes what the slot holds now) */
-    if (mx_save_set() == 0) {            /* (each part's patch in its field) */
+    if (mx_save_set() == 0) {            /* (the settings; the patches' fields as stored) */
 #else
-    if (store_save(OBJ_SETTINGS, &set, sizeof set) == 0) {
+    set.patch = (uint16_t)pw_st;
+    k = (uint32_t)store_save(OBJ_SETTINGS, &set, sizeof set);
+    set.patch = (uint16_t)p;
+    if (k == 0) {
 #endif
         ui.glo_t = 0;                    /* (GLO's settings saved with the rest) */
+        ui.gauto = 0;
         app_say("Saved", t);
     } else
         app_say(t, "SETTINGS FAILED");
@@ -8876,8 +11064,8 @@ static UI_LATE void sv_draw(void)                /* the name editor (ui.c nm_bod
 /* ------------------------------------------------- the sequencer's panel --- */
 /* SEQ: its page (it does not start it); SEQ on the page: the drums' page, again back to where it was pressed. On the
  * page K1..K4 act on the step held (EVENT, LENGTH, ALIGN, VEL; SELECT its offset) or, no step key held, on the
- * sequencer: LENGTH (16, 32, 64 steps), TIME DIV (0.25x .. 4x), PATTERN (NONE, 1 .. 32), CLEAR (turned: "CLEAR? REC";
- * REC clears the pattern); SELECT the BASE NOTE (what it plays while no input note is held: OFF, C1 .. C7; the
+ * sequencer: LENGTH (16, 32, 64 steps), TIME DIV (0.25x .. 4x), PATTERN (NONE, 1 .. 32), CLEAR (turned right: "CLEAR? REC";
+ * REC clears the pattern; 1.19.62: turned left "UNDO? REC", REC undoes as SHIFT + HOME); SELECT the BASE NOTE (what it plays while no input note is held: OFF, C1 .. C7; the
  * settings keep it). The 16 white keys are a block of 16 steps (OCT- / OCT+: the block shown, sqv.blk; RECORD: the octave, 1.19.7): a tap turns
  * one on or off, one held shows its values (changed and let go: still SQ_TT_MS, 1.18C31); the black keys do nothing there. The parameter turned last is up large
  * in the strip for SQ_TT_MS. SHIFT + SEQ (one part): off, anywhere. Once on it runs in every view (the input notes from the keys
@@ -8916,9 +11104,12 @@ static UI_LATE void sq_keys_put(uint32_t keys)   /* the input notes (the keys he
         }
     for (k = 0; k < 4u; k++)
         w[!ed_part][k] |= hold_bo[k];    /* (1.15: CHANNELS, the other part's HOLD's notes its input) */
+    m = sq_povm();                       /* (1.19.39: PLAY OVER ON: no input) */
     for (i = 0; i < SQ_NI; i++)
-        for (k = 0; k < 4u; k++)
-            if (sqr[i].keys[k] != w[i][k]) sqr[i].keys[k] = w[i][k];
+        for (k = 0; k < 4u; k++) {
+            const uint32_t x = m >> i & 1u ? 0u : w[i][k];
+            if (sqr[i].keys[k] != x) sqr[i].keys[k] = x;
+        }
 #else
 static UI_LATE void sq_keys_put(uint32_t keys)   /* the input notes (the keys held off the page, HOLD's) to sq.keys */
 {
@@ -9045,7 +11236,7 @@ static UI_LATE void sq_clr_to(sq_pat_t *q, uint32_t lc, uint32_t pad)   /* an ar
     uint32_t k;
     sq_defaults(q, 0);
     q->lc = (uint8_t)lc;
-    q->pad = (uint8_t)(pad & SQ_PADM);
+    q->pad = (uint8_t)(pad & SQ_PADX);   /* (1.19.39: PLAY OVER kept, sq_rec) */
     for (k = 0; k < SQ_N; k++) q->st[k].ev = SQ_NOTE;
 }
 static UI_LATE void dr_clr_to(dr_pat_t *q, uint32_t lc)   /* a drum pattern CLEARed (dr_rec, its entry): all steps
@@ -9078,7 +11269,7 @@ static UI_LATE void jr_sweep(void)       /* the entries cleared (0) and those ch
     un.n = (uint16_t)j;
 }
 static UI_LATE void pk_unmark(uint64_t w);
-static UI_LATE void jr_drop(uint64_t w)          /* the patterns w's entries (bit k: key k) dropped (and their marks) */
+static UI_SMALL UI_LATE void jr_drop(uint64_t w)          /* the patterns w's entries (bit k: key k) dropped (and their marks) */
 {
     uint32_t i;
     for (i = 0; i < un.n; i++)
@@ -9404,7 +11595,7 @@ static UI_LATE int un_note(uint32_t q)   /* pattern q changed: the bytes changed
     }
     return 1;
 }
-static UI_LATE void un_clear(uint32_t q) /* (1.18C33) pattern q CLEARed (sq_clr_to, dr_clr_to done): one entry, an
+static UI_SMALL UI_LATE void un_clear(uint32_t q) /* (1.18C33) pattern q CLEARed (sq_clr_to, dr_clr_to done): one entry, an
                                           * undo level of its own; the pattern marked: back in the journal (no undo) */
 {
     uint8_t *c = un_cur(q), *s = un_copy(q);
@@ -9440,6 +11631,14 @@ static UI_LATE int store_wait(void)              /* the patterns', the kit's and
 {
     if (!(set.md_pad & MD_AUTO)) return 1;   /* (AUTO SAVE OFF, as shipped from 0.65: SAVE saves them, sv_all) */
     return dr.run || SQ_RUNS || plat_ms() - st_busy_t < STORE_IDLE_MS;
+}
+static UI_LATE int glo_flush(void)       /* SAVE (or AUTO SAVE): the settings waiting, all of them, now (0 = done or
+                                          * nothing changed) */
+{
+    const int r = glo_save(ui.glo_t != 0);
+    ui.glo_t = 0;
+    ui.gauto = 0;
+    return r;
 }
 static UI_LATE void sr_end(void);
 static UI_LATE void sq_hold(int h);
@@ -9705,7 +11904,9 @@ static UI_LATE void sq_busy_say(uint32_t now)    /* app_frame (after input): a k
         if (!(nw >> k & 1u) || ui.held[k] == KEY_NONE) continue;   /* (a step, a function: not a note) */
 #ifdef HYB_MULTI
         {
-            const uint32_t to = sq_parts_key(ui.held[k]), run = (sqr[0].run ? 1u : 0u) | (sqr[1].run ? 2u : 0u);
+            const uint32_t to = sq_parts_key(ui.held[k]),
+                           run = ((sqr[0].run ? 1u : 0u) | (sqr[1].run ? 2u : 0u)) & ~sq_povm();   /* (1.19.39: PLAY
+                                          * OVER: the key sounds itself) */
             if ((to & ~run) || ((to & 1u) && !sq_silent(&sqpa[0])) || ((to & 2u) && !sq_silent(&sqpa[1]))) continue;
             p |= to;                     /* (sounds nowhere: every part it goes to has its sequencer silent) */
         }
@@ -9740,12 +11941,8 @@ static UI_LATE void fe_turn(int32_t e);
 static UI_LATE void fe_bank(int32_t d);
 static UI_LATE void ps_go(uint32_t q)   /* PRESET: patch q loaded, the patch list up (PLIST_MS again) */
 {
-    uint32_t i;
     fv.sec = fv.ask = 0;                 /* (1.18C33: out of the favorites' section; fv_to puts it back) */
-    if (ui.rp_park == EM_P(q) + 1u)      /* (the patch reset: as stored, its edits gone) */
-        for (i = em_n; i--;)
-            if (EM_PM(em[i].patch) == EM_P(q)) em_drop(i);
-    ui.rp_park = ui.ps_cur = ui.ls_fly = 0;   /* (1.18C35: a fast turn's place: this one) */
+    ui.ps_cur = ui.ls_fly = 0;           /* (1.18C35: a fast turn's place: this one) */
 #ifdef HYB_RAND
     rz_from = (uint16_t)(q >= PATCH_INIT && set.patch < PATCH_INIT ? set.patch + 1u : 0u);
 #endif
@@ -9753,7 +11950,7 @@ static UI_LATE void ps_go(uint32_t q)   /* PRESET: patch q loaded, the patch lis
     ui.rp_ask = 0;
     all_notes_off();
     if (ui.plist_new || plat_ms() >= ui.plist_until)   /* (a browse with the list up: one undo step) */
-        undo_push(set.patch, UNDO_PATCH, 0);
+        undo_patch();
     ui.plist_new = 0;
     ui.plist_until = plat_ms() + PLIST_MS;
     set.patch = (uint16_t)q;
@@ -9764,12 +11961,13 @@ static UI_LATE void ps_go(uint32_t q)   /* PRESET: patch q loaded, the patch lis
     ui.d_lcd = ui.d_rows = 1;
 }
 #define PS_AT (ui.ps_cur ? ui.ps_cur - 1u : set.patch)   /* (1.18C35) the patch list's cursor: a fast turn's place */
-#define ps_nb(d, to) ps_nb_from(fv.sec ? PATCH_INIT : set.patch, (d), (to))   /* (the favorites' section: as INIT) */
-static UI_LATE int32_t ps_nb_from(uint32_t p, int32_t d, uint32_t *to)   /* the bank d (-1 before, 1 after) the patch
-                                          * list's OCT- / OCT+ reach from patch p, in PRESET's order (INIT, A .. E; the
-                                          * empty ones skipped): 1 .. and its patch in *to (its slot of the same number
-                                          * when filled, else its first filled); -1 none (the hint strip and the LEDs use
-                                          * it too; 1.18C33: the favorites editor's banks) */
+#define ps_nb(d, to) ps_nb_from(fv.sec ? PATCH_INIT : set.patch, (d), (to), 1)   /* (the favorites' section: as INIT) */
+static UI_LATE int32_t ps_nb_from(uint32_t p, int32_t d, uint32_t *to, int all)   /* the bank d (-1 before, 1 after) the
+                                          * patch list's OCT- / OCT+ reach from patch p, in PRESET's order (INIT, A .. F;
+                                          * the empty ones skipped): 1 .. and its patch in *to (its slot of the same
+                                          * number when filled, else its first filled; all, 1.19.29: an empty bank too,
+                                          * its slot of the same number, an INIT patch); -1 none (the hint strip and the
+                                          * LEDs use it too; 1.18C33: the favorites editor's banks, all 0) */
 {
     int32_t b = p >= PATCH_INIT ? 0 : (int32_t)(p / PA_N) + 1;
     uint32_t q;
@@ -9778,6 +11976,7 @@ static UI_LATE int32_t ps_nb_from(uint32_t p, int32_t d, uint32_t *to)   /* the 
         if (patch_filled(b0 + p % PA_N)) { *to = b0 + p % PA_N; return b; }
         for (q = b0; q < b0 + PA_N; q++)
             if (patch_filled(q)) { *to = q; return b; }
+        if (all && patch_pick(b0)) { *to = b0 + p % PA_N; return b; }
     }
     return -1;
 }
@@ -9796,18 +11995,15 @@ static UI_LATE void ps_turn(int32_t e)   /* PRESET turned on HOME by e detents: 
                                           * bank's lowest the init patch, the ends stop (0.96: no bank change; up to
                                           * 0.95 INIT, A001 .. E128 over all the banks). 0.91: the first detent after a
                                           * pause shows the patch list alone (the patch stays), the detents while it is
-                                          * up browse. 0.96: INIT reached with the patch edited asks first (rp_*) */
+                                          * up browse. 0.96 .. 1.19.27: INIT reached with the patch edited asked first
+                                          * (RESET PATCH ?); 1.19.28: INIT loads at once, UNDO takes it back */
 {
     const uint32_t now = plat_ms();
     int32_t np, p;
     if (fv.ed) { fe_turn(e); return; }   /* (1.18C33: the favorites editor) */
-    if (rp_on()) {                       /* (asked: up takes it back; RESET PATCH's down: RANDOMIZE, after 0.98;
-                                          * RANDOMIZE's down (1.18C33): the favorites) */
+    if (rp_on()) {                       /* (RANDOMIZE: up takes it back; down (1.18C33): the favorites) */
         if (e > 0) rp_back();
-#ifdef HYB_RAND
-        else if (ui.rp_ask == 1u) rz_go();
-#endif
-        else fv_to((int32_t)(ui.rp_ask == 2u ? PL_RZ : PL_INIT) + e);
+        else fv_to((int32_t)PL_RZ + e);
         return;
     }
     if (!ui.plist_until || now >= ui.plist_until) {
@@ -9824,8 +12020,8 @@ static UI_LATE void ps_turn(int32_t e)   /* PRESET turned on HOME by e detents: 
         ui.edit_t = 0;
         ui.alt_t = now;                  /* (the patch first) */
         ui.d_lcd = ui.d_rows = 1;
-        e += e > 0 ? -1 : 1;
-        if (!e) return;
+        return;                          /* (1.19.48, the owner's: the first read only shows the list, however many
+                                          * detents it holds; until 1.19.47 the rest of it browsed on) */
     }
     fv_check();
     if (fv.sec) { fv_to((int32_t)fv.sec - 1 + e); return; }   /* (1.18C33: in the favorites' section) */
@@ -9849,61 +12045,92 @@ static UI_LATE void ps_turn(int32_t e)   /* PRESET turned on HOME by e detents: 
     if (!p) rp_go(); else ps_go(pb_patch((uint32_t)p));
 }
 #ifdef HYB_MULTI
-static UI_LATE void ln_preset(int32_t e) /* PRESET turned on the launcher: the patch of the part edited (LN_EP: SYNTH 1 or 2,
-                                          * as ps_go on HOME: the same load, part B's a block later, the running tempo
-                                          * kept) stepped within the bank, no HOME, no patch list: its name on the strip a
-                                          * moment, in the part's colour. The drums have no patch (ASSUMED: their kit is
-                                          * GLO's, no stepping): a hint. Not down to INIT (its question, rp_*, is HOME's) */
+static UI_LATE void ln_preset(int32_t e) /* PRESET turned on the launcher (1.19.48, the owner's: as on every page): the
+                                          * patch list over HOME's screen, its first read the list alone, the next load
+                                          * the part edited's patch (LN_EP: SYNTH 1 or 2) as HOME's; the launcher again
+                                          * when the list closes (ps_ret 4, pm_home: ln_open). Until 1.19.47 each detent
+                                          * loaded the next patch at once, no list. The drums have no patch (their kit
+                                          * is GLO's): a hint */
 {
-    const uint32_t now = plat_ms();
-    int32_t p;
-    char t[24];
     if (LN_EP == 2u) { app_say("Drums", "NO PATCH"); return; }
-    p = (int32_t)pb_pos(set.patch) + e;
-    if (p < 1) p = 1;
-    if (p > (int32_t)pb_n() - 1) p = (int32_t)pb_n() - 1;
-    if (p >= 1 && pb_patch((uint32_t)p) != set.patch) {
-        ui.plist_new = ui.msg_until == 0 || now >= ui.msg_until || !ln_vq;   /* (a browse: one undo step) */
-        ps_go(pb_patch((uint32_t)p));
-        ui.plist_until = 0;              /* (no list over the launcher) */
-    }
-    t[0] = 0;
-    patch_label(t, set.patch, shadow);
-    app_say(t, "");
-    ui.msg_until = plat_ms() + 1500u;
-    ln_vq = (uint8_t)(LN_EP + 1u);       /* (the part's colour: A red, B green) */
-    ui.d_lcd = 1;
+    ps_v = V_LNCH;
+    ps_m = 0;
+    ps_ret = 4u;
+    qa_go(0);
+    ps_turn(e);
 }
 #endif
-/* (0.96) INIT reached (PRESET below a bank's lowest patch, OCT- on bank A) with the patch up edited (edits not saved,
- * or a SysEx single in the edit buffer): "RESET PATCH ?" over the patch list (the strip, a box in the list, the cursor
- * on INIT; ui.c ls_ask), the patch still up and sounding. REC loads INIT (an undo step of its own), HOME takes it back
- * (the patch stays, the list's cursor on it again), as does PRESET turned up; a button that closes the list or the
- * time out (RP_MS) the same. Not edited: INIT at once */
+/* (1.19.9) PRESET turned on a sequencer's page: the patch changed as on HOME and in PLAY mode (the patch list over
+ * HOME's screen: its first detent shows it, the next load, OCT- / OCT+ its banks), then the page again by itself
+ * (ps_ret, pm_home: the list's 3 s, or HOME). SEQ A's page: part A's patch, SEQ B's part B's (the part edited
+ * switched first, as HOME tapped on HOME: "Edit PART B", and kept); the drums' page: the part edited's. The sequencers
+ * run on (their place, the tempo). Not: SEQ B in SINGLE (MIDI only, no patch), RECORD on (armed, its count, running),
+ * a step key held (CHORD ENTRY too): a hint, the page stays; the page's EDIT list up: HOME ONLY (input; 1.19.47: as
+ * the page, its EDIT list again after; COPY TO's chooser: ps_away's lock) */
+static UI_LATE int se_on(void);
+static UI_LATE void sq_preset(int32_t e)
+{
+    const int d = ui.view == V_DRUM;
+    uint32_t r = 3u;
+#ifdef HYB_MULTI
+    if (sq_mi && !d && SQ_BMO) { app_say("MIDI ONLY", "NO PATCH"); return; }
+#endif
+    if (d ? sqv.rec : sqv.arec) { app_say("Preset", "REC ON"); return; }
+    if (sqv.key) { app_say("Preset", "STEP HELD"); return; }
+    if (!d) {
+#ifdef HYB_MULTI
+        if (sq_mi != ed_part) part_edit(sq_mi);
+        r = sq_mi + 1u;
+#else
+        r = 1u;
+#endif
+    }
+    ps_ret = (uint8_t)r;
+    ps_m = se_on() ? sqv.menu : 0u;      /* (1.19.47: from the EDIT list: the list again after) */
+    qa_go(0);
+    ps_turn(e);
+}
+/* (1.19.47, the owner's decision) PRESET turned anywhere else off HOME (a menu, its EDIT groups and rows, GLO and its
+ * pages, PLAY mode's assignment editor, HOME's blocks and slots, the drum kit): as on HOME, the page kept. The first
+ * read only shows the patch list over HOME's screen (however many detents: no patch changes by a knock), the next
+ * load as HOME's; when the list closes (its 3 s, HOME) the page it was turned on is back (ps_ret 4, pm_home), with
+ * the new patch's values. Locked (the page stays; 1.19.48: nothing said, until then "HOME FIRST"): SAVE's slot list and name editor (the patch to
+ * write), a question up (a pattern's, the kit's RESET, the CC map's number or RESET ALL), GLO > BLUETOOTH > SEARCH
+ * (leaving ends the search), CALIBRATE (the keys measured), the launcher's sets page (PRESET there is the launcher's,
+ * its sets are chosen), a sequencer's COPY TO (its target chosen) */
+static UI_LATE void ps_away(int32_t e)
+{
+    if (sv_on() || pk.ask || kv.ask || ui.view == V_LNCH || se_on()
+#ifdef HYB_MULTI
+        || cm_ed
+#endif
+#ifdef HYB_VELO
+        || (ui.view == V_GLO && ui.gpage == GP_VCAL)
+#endif
+        || (ui.view == V_GLO && ui.gch == G_SEARCH))
+        return;                          /* (1.19.48: locked, PRESET does nothing; 1.19.47 said "HOME FIRST") */
+    ps_v = ui.view;
+    ps_m = ui.qpos;
+    ps_ret = 4u;
+    qa_go(0);
+    ps_turn(e);                          /* (the list alone, ps_turn's first read) */
+}
+/* INIT reached (PRESET below a bank's lowest patch, OCT- on bank A): loaded at once, as any patch (1.19.28; 0.96 ..
+ * 1.19.27 asked "RESET PATCH ?" first when the patch up was edited: with no edits kept across patch changes, UNDO
+ * takes it back with them). rp_*: RANDOMIZE's place below it (ui.rp_ask), up for RP_MS */
 #define RP_MS 5000u
 static UI_LATE int rp_on(void) { return ui.rp_ask && ui.plist_until && plat_ms() < ui.plist_until; }
-static UI_LATE void rp_q(uint32_t k)     /* question k asked (1 RESET PATCH, 2 RANDOMIZE) */
-{
-    ui.rp_ask = (uint8_t)k;
-    ui.plist_until = ui.msg_until = plat_ms() + RP_MS;
-    app_say(k == 2u ? "RANDOMIZE" : "RESET PATCH ?", k == 2u ? "REC ROLLS" : "REC");   /* (1.18C33: RANDOMIZE a
-                                          * place REC acts on, no question, no box) */
-    ui.d_rows = ui.d_lcd = 1;
-}
 static UI_LATE void rp_go(void)
 {
-    if (set.patch >= PATCH_INIT) return;
-    if (!em_edited(set.patch) && !sx_edit) { ps_go(PATCH_INIT); return; }
-    rp_q(1);
+    if (set.patch < PATCH_INIT) ps_go(PATCH_INIT);
 }
 #ifdef HYB_RAND
-/* (after 0.98) RANDOMIZE, the patch list's place below INIT (PRESET turned below INIT, or down from RESET PATCH's
- * question): "RANDOMIZE ?" asked as RESET PATCH is (ui.rp_ask 2: HOME, PRESET up, a button that closes the list, the
- * time out take it back), asked edited or not; the edit buffer as it is then its original (rz_org: the stored patch
- * with its edits, or a single; INIT passed on the way down in this browse, not by RESET PATCH: the patch before it,
- * loaded again, rz_from). REC rolls a variation of the original (each roll from the original, not from the roll
- * before; the question stays up for the next one, its time again), an undo step each (UNDO_RAND: the roll before, the
- * original last). The roll is the edit buffer as a SysEx single is (sx_edit 2: its edits in shadow alone, SAVE stores
+/* (after 0.98) RANDOMIZE, the patch list's place below INIT (PRESET turned below INIT): a place REC acts on (ui.rp_ask:
+ * HOME, PRESET up, a button that closes the list, the time out take it back), edited or not; the edit buffer as it is
+ * then its original (rz_org: the patch with its edits, or a single; INIT passed on the way down in this browse: the
+ * patch before it again, rz_from, with the edits it had, from UNDO's step, 1.19.28). REC rolls a variation of the
+ * original (each roll from the original, not from the roll before; the place stays up for the next one, its time
+ * again), an undo step each (UNDO_RAND: the roll before, the original; 1.19.28: one step). The roll is the edit buffer as a SysEx single is (sx_edit 2: its edits in shadow alone, SAVE stores
  * it, another patch chosen drops it), its name marked "~". Per byte of the panel's parameters (param_of): a number
  * moved by a triangular offset of up to +-20 % of its range (RZ_SMALL, the levels, the amp's times, the detunes:
  * +-8 %; the cutoff, the amp's sustain and the oscillators' volume a quarter of that downwards: never silent); of
@@ -9962,13 +12189,18 @@ static UI_LATE void rz_go(void)          /* RANDOMIZE reached, the edit buffer i
                                           * roll, 1.18C33: rz_new; UNDO's steps start again then, as with a single from
                                           * SysEx) */
 {
-    if (ui.rp_ask == 2u && rp_on()) return;   /* (there already) */
-    if (set.patch >= PATCH_INIT && rz_from) {   /* (INIT passed on the way down: the patch before it, back up) */
+    if (rp_on()) return;                 /* (there already) */
+    if (set.patch >= PATCH_INIT && rz_from) {   /* (INIT passed on the way down: the patch before it, back up, with its
+                                          * edits when UNDO's step holds them) */
         set.patch = (uint16_t)(rz_from - 1u);
         load_patch(set.patch);
+        if (undo_n && undo[0].byte == UNDO_PATCH && undo[0].patch == set.patch) undo_sh_put();
     }
     rz_new = 1;
-    rp_q(2);
+    ui.rp_ask = 1;
+    ui.plist_until = ui.msg_until = plat_ms() + RP_MS;
+    app_say("RANDOMIZE", "REC ROLLS");   /* (1.18C33: a place REC acts on, no question, no box) */
+    ui.d_rows = ui.d_lcd = 1;
 }
 #endif
 static UI_LATE void rp_back(void)        /* taken back: the patch's list again */
@@ -9978,14 +12210,11 @@ static UI_LATE void rp_back(void)        /* taken back: the patch's list again *
     ui.plist_until = plat_ms() + PLIST_MS;
     ui.d_rows = ui.d_lcd = 1;
 }
-static UI_LATE int rp_rec(void)          /* REC: INIT loaded (1 = asked); the patch left loses its edits (after 0.98:
-                                          * the list brought them back), UNDO alone takes it back with them.
-                                          * RANDOMIZE asked: a roll (rz_*) */
+static UI_LATE int rp_rec(void)          /* REC on RANDOMIZE: a roll (rz_*; 1 = taken) */
 {
-    const uint32_t p = EM_P(set.patch) + 1u;
     if (!rp_on()) return 0;
 #ifdef HYB_RAND
-    if (ui.rp_ask == 2u) {
+    {
 #ifdef APP_HOST_CMD
         static uint32_t host_roll;       /* (host tests: a fixed sequence of rolls, not the clock's: the same patches every run) */
         uint32_t r = ((++host_roll * 37u) & 255u) | 1u;
@@ -10005,15 +12234,7 @@ static UI_LATE int rp_rec(void)          /* REC: INIT loaded (1 = asked); the pa
         undo_push(set.patch, UNDO_RAND, rz_seed);
         rz_apply(r);
         ui.plist_until = ui.msg_until = plat_ms() + RP_MS;
-        return 1;
     }
-#endif
-    ui.msg_until = 0;
-    ui.plist_new = 1;                    /* (its own undo step back to the patch edited) */
-    ps_go(PATCH_INIT);
-    ui.rp_park = (uint16_t)p;
-#ifdef HYB_RAND
-    rz_from = 0;                         /* (reset: RANDOMIZE below it varies INIT) */
 #endif
     return 1;
 }
@@ -10025,13 +12246,13 @@ static UI_LATE int rp_home(void)         /* HOME: taken back (1 = asked) */
 }
 /* (1.18C33) the favorites (fv). The patch list over RANDOMIZE: favorite 1 (one
  * detent up from RANDOMIZE) .. favorite n, then EDIT FAVORITES (the lines top down: EDIT FAVORITES, favorite n .. 1,
- * RANDOMIZE, INIT, the bank's patches). A favorite reached loads as PRESET loads a patch (ps_go: its edits kept, the
+ * RANDOMIZE, INIT, the bank's patches). A favorite reached loads as PRESET loads a patch (ps_go: as stored, the
  * browse's undo step); OCT+ there goes to the first bank, OCT- on INIT (or RANDOMIZE's patch INIT) to favorite 1;
  * REC on a favorite asks "REMOVE FAV ?", REC again removes it; REC on EDIT FAVORITES opens the editor (fe_*): the list
  * in grey (ui.c U_TH_GREY), the favorites in their order (numbered) over the bank's patches, PRESET or SELECT scroll,
  * OCT- / OCT+ the banks (OCT+ from the favorites: the first bank; OCT- from the first bank: the favorites), the patch
  * under the cursor auditioned as stored on part A's engine with its own effects (fv_aud: part B and the drums muted,
- * SEQ A's notes kept from the engine; the panel's buffers, the edit memory, undo, HOLD's switch and the modes never
+ * SEQ A's notes kept from the engine; the panel's buffers, the edited mark, undo, HOLD's switch and the modes never
  * touched), REC adds it (as the last) or removes it, K1 moves a favorite up or down; HOME (or a button that leaves
  * HOME) leaves it: part A's patch as it is on the panel sent again, the list's cursor on EDIT FAVORITES.
  * Stored at FV_OFF in OBJ_LSET (past the launcher's 16 sets: an older firmware reads and writes only those, and
@@ -10181,12 +12402,12 @@ static UI_LATE void fe_bank(int32_t d)   /* OCT- / OCT+: the bank before / after
 {
     uint32_t q;
     const int f = fv.ei < fv.n;
-    if (ps_nb_from(f ? PATCH_INIT : fe_patch(fv.ei), d, &q) > 0) fv.ei = (uint8_t)fe_place(q);
+    if (ps_nb_from(f ? PATCH_INIT : fe_patch(fv.ei), d, &q, 0) > 0) fv.ei = (uint8_t)fe_place(q);
     else if (d < 0 && !f && fv.n) fv.ei = (uint8_t)(fv.n - 1u);
     else return;
     fe_show();
 }
-static UI_LATE void fe_k1(int32_t e)     /* K1: the favorite under the cursor moved down the list (right: a lower
+static UI_SMALL UI_LATE void fe_k1(int32_t e)     /* K1: the favorite under the cursor moved down the list (right: a lower
                                           * number) or up, a place a detent */
 {
     uint32_t j = fv.n - 1u - fv.ei;      /* (its place in the order) */
@@ -10223,7 +12444,7 @@ static UI_LATE void fe_open(void)        /* EDIT FAVORITES: the editor, on the p
 {
     uint32_t q = set.patch;
     fv_valid();
-    if ((q < PU_0 || q >= PATCH_INIT) && ps_nb_from(PATCH_INIT, 1, &q) <= 0) {
+    if ((q < PU_0 || q >= PATCH_INIT || !patch_filled(q)) && ps_nb_from(PATCH_INIT, 1, &q, 0) <= 0) {
         app_say("Favorites", "NO PATCHES");
         return;
     }
@@ -10359,7 +12580,7 @@ static UI_LATE void pl_lcd(char *a, char *v)   /* the strip over the patch list 
     }
     if (fv.sec == 1u) { text_cat(a, "EDIT FAVORITES"); text_cat(v, "REC"); return; }
 #ifdef HYB_RAND
-    if (ui.rp_ask == 2u && rp_on()) { text_cat(a, "RANDOMIZE"); text_cat(v, "REC ROLLS"); return; }
+    if (rp_on()) { text_cat(a, "RANDOMIZE"); text_cat(v, "REC ROLLS"); return; }
 #endif
     patch_line(a);
 }
@@ -10371,28 +12592,79 @@ static UI_LATE void pl_foot(char *l, char *r)   /* the foot strip: the banks' le
     const int f = fv.ed && fv.ei < fv.n;
     const uint32_t p = !fv.ed ? (fv.sec ? PATCH_INIT : set.patch) : f ? PATCH_INIT : fe_patch(fv.ei);
     l[0] = r[0] = l[1] = r[1] = 0;
-    if (ps_nb_from(p, -1, &q) > 0) { patch_tag(t, q); l[0] = t[0]; }
+    if (ps_nb_from(p, -1, &q, !fv.ed) > 0) { patch_tag(t, q); l[0] = t[0]; }
     else if (fv.ed ? !f && fv.n : !fv.sec && set.patch >= PATCH_INIT) text_cat(l, "FAV");
-    if (ps_nb_from(p, 1, &q) > 0) { patch_tag(t, q); r[0] = t[0]; }
+    if (ps_nb_from(p, 1, &q, !fv.ed) > 0) { patch_tag(t, q); r[0] = t[0]; }
 }
-static UI_LATE void pl_set(void)         /* the patch list as ls's (asked: the cursor on INIT; the box, ls_body;
+static UI_LATE void pl_set(void)         /* the patch list as ls's (RANDOMIZE reached: the cursor on it;
                                           * RANDOMIZE's place over INIT, 1.18C33: the favorites' section over it; the
                                           * favorites editor's list) */
 {
     if (fv.ed) ls_set(pl_item, fv.n + fe_nb(), fv.ei);
     else {
         fv_check();
-        ls_set(pl_item, pb_n() + PL_INIT, fv.sec ? fv.sec - 1u : rp_on() ? (ui.rp_ask == 2u ? PL_RZ : PL_INIT)
-                                                                        : pb_pos(PS_AT) + PL_INIT);
+        ls_set(pl_item, pb_n() + PL_INIT, fv.sec ? fv.sec - 1u : rp_on() ? PL_RZ : pb_pos(PS_AT) + PL_INIT);
     }
     ls_foot = pl_foot;
 }
 static void octave(int32_t d);
+/* (1.19.37) OCT- / OCT+ with a parameter list open (PLAY mode's ASSIGN choices, a USER knob's, GLO > ALGO KNOB's): the
+ * cursor to the next first letter (OCT+: the first line of the next letter; from the fixed choices at the top: the
+ * first parameter) or back (OCT-: the first line of its letter, from there the previous letter's; from the first
+ * parameter: the top), as SELECT turned by that many lines (GLO: the choice taken, as SELECT takes it); the letter in
+ * the strip a while (app_say). The octave stays (as the patch list's banks). Nothing kept (ls: the list as drawn) */
+static int list_up(void);
+static void glo_select(int32_t e);
+static UI_LATE int pj_open(void)
+{
+    return (ui.view == V_PLAYED && ui.pch) || (ui.view == V_LIST && ubv.ue && ubv.pch) || (ui.view == V_GLO && ui.gch == G_ALGO);
+}
+static UI_LATE uint32_t pj_key(uint32_t i)   /* line i's first letter (upper case) or digit, signs skipped; 0 none */
+{
+    char t[40], pre[8];
+    const char *s = t;
+    uint32_t fl = 0;
+    t[0] = pre[0] = 0;
+    ls.item(i, t, pre, &fl);
+    while (*s && !((*s | 32) >= 'a' && (*s | 32) <= 'z') && !(*s >= '0' && *s <= '9')) s++;
+    return (uint32_t)(*s >= 'a' && *s <= 'z' ? *s - 32 : *s);
+}
+static UI_LATE int pj_jump(int32_t d)    /* 1: a parameter list open, the tap taken */
+{
+    uint32_t nf, i, c, k;
+    char w[4];
+    if (!pj_open() || !list_up()) return 0;
+    nf = ui.view == V_PLAYED ? pc_nf() : 1u;
+    i = c = ls.cur;
+    if (d > 0 && c < nf) i = nf < ls.n ? nf : c;
+    else if (d > 0) {
+        for (k = pj_key(c); ++i < ls.n && pj_key(i) == k; )
+            ;
+        if (i >= ls.n) i = c;            /* (the last letter: stays) */
+    } else if (c > nf) {
+        for (k = pj_key(c); i > nf && pj_key(i - 1u) == k; i--)
+            ;
+        if (i == c)                      /* (its letter's first line: the previous letter's) */
+            for (k = pj_key(--i); i > nf && pj_key(i - 1u) == k; i--)
+                ;
+    } else
+        i = 0;
+    if (i != c) {
+        if (ui.view == V_PLAYED) played_select((int32_t)i - (int32_t)c);
+        else if (ui.view == V_LIST) ub_select((int32_t)i - (int32_t)c);
+        else glo_select((int32_t)i - (int32_t)c);
+    }
+    w[0] = (char)(i < nf ? 0 : pj_key(i));
+    w[1] = 0;
+    app_say("LETTER", w[0] ? w : "TOP");
+    return 1;
+}
 static UI_LATE void oct_tap(int32_t d)   /* OCT- / OCT+ tapped off the name editor and the sequencers' pages: the
                                           * octave; the patch list up, the bank; SAVE's slot list (1.00), its bank as K1
                                           * (the same slot) */
 {
     if (ui.view == V_LNCH) return;       /* (1.18C17: the launcher: no octave change) */
+    if (pj_jump(d)) return;              /* (1.19.37: a parameter list open: its letters) */
     if (ui.view == V_SAVE) sv_knob(0u, d);
     else if (ui.plist_until) ps_bank(d);
     else octave(d);
@@ -10401,6 +12673,7 @@ static UI_LATE uint32_t oct_lights(void) /* OCT- / OCT+ lit: the octave (off at 
                                           * dark on INIT); SAVE's slot list, the banks there are before / after (1.00) */
 {
     if (ui.view == V_LNCH) return 0u;    /* (the launcher: dark) */
+    if (pj_open()) return 1u << B_OCTDN | 1u << B_OCTUP;   /* (1.19.37: a parameter list open: its letters, pj_jump) */
     if (ui.view == V_SAVE)
         return (ui.scur >= UB_SLOTS ? 1u << B_OCTDN : 0u) | (ui.scur + UB_SLOTS < UB_N ? 1u << B_OCTUP : 0u);
     if (ui.plist_until) {                /* (1.18C8: lit where a bank is to go to; 1.18C33: the favorites too) */
@@ -10442,7 +12715,8 @@ static UI_LATE void sq_key_end(uint32_t n)       /* a key's note sounding in the
                                           * start: off there (out over MIDI too unless it goes on in the other part) */
 {
     const uint32_t to = sq_parts_key(n), run = (sqr[0].run ? 1u : 0u) | (sqr[1].run ? 2u : 0u);
-    if (!(to >> sq_mi & 1u) || (run >> sq_mi & 1u)) return;
+    if (!(to >> sq_mi & 1u) || (run >> sq_mi & 1u) || SQ_SO(sq_mi, n)) return;   /* (1.19.39: a note it played over
+                                          * the sequence before its stop sounds on: its off goes there, key_out) */
     ev_put(sq_mi ? EV_KEY_B : EV_KEY_A, n, 0);
     if (!(to & ~run & ~(1u << sq_mi))) key_send(0x80u, n, 0);
 }
@@ -10728,7 +13002,7 @@ static UI_LATE int sq_qload(uint32_t q, int32_t n)   /* sequencer q's pattern n 
         if (ui.view == V_SEQ) seq_blk_fix();
 #endif
     }
-    glo_touch();
+    set_touch();
     ui.d_lcd = 1;                        /* (the page: its parts whose signatures changed alone, seq_draw; 0.96
                                           * drew it all again here, a flicker on the device: 0.97) */
     return 1;
@@ -10780,7 +13054,7 @@ static UI_LATE void dr_qidle(uint32_t st, uint32_t run)   /* sq_qidle, the drums
         sq_qm[2] = 0;
         sq_qs[2] = SQ_QS_OFF;            /* (the audio interrupt leaves DONE alone while the request stands) */
         if (ui.view == V_DRUM) seq_blk_fix();
-        glo_touch();
+        set_touch();
         if (t && t != n + 1u) {          /* (turned on meanwhile: that one at the next line) */
             sq_qo[2] = (uint8_t)n;
             sq_qr[2] = (uint8_t)(t == SQ_QNONE ? SQ_QR_NONE : SQ_QR_SWAP);
@@ -10918,7 +13192,7 @@ static UI_LATE void sq_knob(uint32_t c, int32_t e)   /* SELECT (c 4), K1..K4 (c 
                 SQ_PATV = (uint8_t)n;
                 sq_load(n);
                 seq_blk_fix();
-                glo_touch();             /* (its number in the settings) */
+                set_touch();             /* (its number in the settings) */
             }
 #ifdef HYB_MULTI
             else if (p0 < 0 && p1 >= 0) {   /* (NONE to the pattern kept: again, the other may have changed it) */
@@ -10926,16 +13200,16 @@ static UI_LATE void sq_knob(uint32_t c, int32_t e)   /* SELECT (c 4), K1..K4 (c 
                 seq_blk_fix();
             }
 #endif
-        } else if (c == 3u) {
-            sqv.clr = 1;
+        } else if (c == 3u) {            /* (1.19.62) turned right: CLEAR? REC; left: UNDO? REC (sq_rec: un_undo) */
+            sqv.clr = (uint8_t)(e < 0 ? 2u : 1u);
             sqv.clr_t = plat_ms();
             sqv.tt = 0;
-            app_say("CLEAR?", "REC");
+            app_say(e < 0 ? "UNDO?" : "CLEAR?", "REC");
             return;
         } else {                         /* SELECT: the BASE NOTE (OFF below C1; a setting, not the pattern's) */
             const int32_t b = SQ_BASEV ? (int32_t)SQ_BASEV : (int32_t)SQ_BASE_LO - 1;
             const int32_t n = clamp(b + e, (int32_t)SQ_BASE_LO - 1, (int32_t)SQ_BASE_HI);
-            if (n != b) { SQ_BASEV = (uint8_t)(n < (int32_t)SQ_BASE_LO ? 0 : n); glo_touch(); }
+            if (n != b) { SQ_BASEV = (uint8_t)(n < (int32_t)SQ_BASE_LO ? 0 : n); set_touch(); }
             sq.lclr = 1;                 /* (KEY LATCH: the notes latched give way to it, heard at once) */
         }
         if (c < 4u) sqv.clr = 0;
@@ -10952,12 +13226,14 @@ static UI_LATE void sq_knob(uint32_t c, int32_t e)   /* SELECT (c 4), K1..K4 (c 
         sqv.tt = 0;                      /* (the strip: "CHORD STEP n" at once) */
         return;
     }
-    if (c == 4u) t->off = (int8_t)clamp(sq_dz(t->off, -e, 5u), -24, 24);   /* (NOTE, FING n: above; after 1.18C34, the user's
+    if (c == 4u) t->off = (int8_t)clamp(sq_dz(t->off, -e, 5u), -SQ_OMAX, SQ_OMAX);   /* (NOTE, FING n: above; after 1.18C34, the user's
                                           * wish: counter-clockwise (e < 0) raises it, clockwise lowers it) */
     else if (c == 0u) {                  /* (EVENT in the list's order, 1.02: CHORD, NOTE, FING 1-8, FING POLY; with
                                           * PATCH ARP ON FING POLY too, the chord fed to the arpeggiator; 0.72-1.01 it
                                           * was refused there) */
-        const uint32_t v = SQ_EVU((uint32_t)clamp((int32_t)SQ_EVU(t->ev & 15u) + e, 0, SQ_NEV - 1));
+        const uint32_t v = SQ_EVU((uint32_t)clamp((int32_t)SQ_EVU(t->ev & 15u) + e, 0,
+                                                  sqp.pad & SQ_POV ? 1 : SQ_NEV - 1));   /* (1.19.39: PLAY OVER
+                                          * ON, CHORD and NOTE alone: the fingers' events need held keys) */
         if ((v == SQ_CHORD) != ((t->ev & 15u) == SQ_CHORD)) t->off = (int8_t)(v == SQ_CHORD ? -1 : 0);   /* (to CHORD:
                                           * none recorded yet, the base note; back: OFFSET 0) */
         t->ev = (uint8_t)((t->ev & (SQ_ON | SQ_ALNEG)) | v);
@@ -10999,6 +13275,7 @@ static UI_LATE void sq_knob(uint32_t c, int32_t e)   /* SELECT (c 4), K1..K4 (c 
         sqv.tt = 0;
     }
 }
+static UI_SMALL UI_LATE void un_undo(void);   /* (1.19.62: sq_rec, dr_rec: CLEAR turned left) */
 static UI_LATE int sq_rec(void)                  /* REC on the page: CLEAR asked, the pattern cleared (1 = taken) */
 {
     const uint8_t lc = sqp.lc, pa = sqp.pad;
@@ -11008,9 +13285,15 @@ static UI_LATE int sq_rec(void)                  /* REC on the page: CLEAR asked
         return 1;
     }
     if (ui.view != V_SEQ || !sqv.clr) return 0;
+    if (sqv.clr == 2u) {                 /* (1.19.62: CLEAR turned left, UNDO? asked) SHIFT + HOME's undo */
+        sqv.clr = 0;
+        un_undo();
+        return 1;
+    }
     sqv.clr = 0;
-    sq_clr_to(&sqp, lc, set.sq_def);    /* (all steps off, the rest as shipped, its LENGTH kept; 1.14: PATCH ARP, KEY
-                                          * LATCH, REC QUANT GLO > SEQ's; up to 1.13 kept) */
+    sq_clr_to(&sqp, lc, (set.sq_def & SQ_PADM) | (pa & SQ_POV));   /* (all steps off, the rest as shipped, its LENGTH
+                                          * kept; 1.14: PATCH ARP, KEY LATCH, REC QUANT GLO > SEQ's; up to 1.13 kept;
+                                          * 1.19.39: PLAY OVER kept, a way of playing, not the pattern's notes) */
     if ((pa ^ sqp.pad) & SQ_NLAT) sq.lclr = 1;   /* (KEY LATCH changed: as EDIT's, the latch cleared) */
     sq_cut[UN_SQI] = 1u;                 /* (its notes sounding off) */
     un_clear(1u + UN_SQI);               /* (into the journal, one entry: undone by UNDO, written by SAVE, 1.18C33) */
@@ -11025,13 +13308,24 @@ static UI_LATE int sq_tt_text(char *a, char *v)  /* the parameter turned (sq_tit
     if (!sq_tt_on()) return 0;
     if (sqv.tt == SQ_TT_TEMPO) {
         text_cat(a, "TEMPO");
-        put_sint(v, (int32_t)((tp_run ? tp_run - 1u : shadow[TP_BYTE]) + 63u), 0);
+        put_sint(v, (int32_t)tp_show(), 0);   /* (1.19.59: an external clock's while one leads) */
     } else if (ui.view == V_DRUM) {
         text_cat(a, DR_LB[sqv.tt]);
         dr_cv(sqv.tt, v, &mx, &bi);
     } else {
         text_cat(a, SQ_LB[sqv.tt]);
         sq_cv(sqv.tt, v, &mx, &bi);
+        if (sqv.tt == 5u) {              /* (1.19.66, the owner's request) OFFSET: the note it gives after it, "+5 (F4)":
+                                          * the pitch the roll draws for the step and lights on its keys (rl_notes:
+                                          * the base, KEY or the note latched, + OFFSET; a CHORD step's lowest note),
+                                          * named as the roll's C keys ("C#4"); none out of 0..127 (nothing sounds) */
+            int32_t p[SQ_CHV];
+            if (rl_notes(&sqp.st[sqv.sel], p) && p[0] >= 0 && p[0] < 128) {
+                text_cat(v, " (");
+                note_text((uint32_t)p[0], v);
+                text_cat(v, ")");
+            }
+        }
     }
     return 1;
 }
@@ -11098,9 +13392,12 @@ static UI_LATE void sq_lcd(char *a, char *v)     /* the strip: the parameter tur
 static UI_LATE uint32_t sq_tt_sig(void)          /* what the strip's title shows (0: none) */
 {
     if (!sq_tt_on()) return 0;
-    if (sqv.tt == SQ_TT_TEMPO) return 0x80000000u | tp_run;
+    if (sqv.tt == SQ_TT_TEMPO) return 0x80000000u | tp_show();
     return 0x80000000u | (uint32_t)sqv.tt << 24 | ((ui.view == V_DRUM ? dr_sig(SQ_PG + DR_NI + sqv.tt)
-                                                                       : sq_sig(SQ_PG + sqv.tt)) & 0xFFFFFFu);
+                                                                       : sq_sig(SQ_PG + sqv.tt)
+                                                                         ^ (sqv.tt == 5u ? (uint32_t)rl_base() << 17 : 0u))
+                                                   & 0xFFFFFFu);   /* (1.19.66: OFFSET's note follows the base too,
+                                          * a latched note changing while it shows) */
 }
 #define SQ_KEYT (sqv.key ? sqv.sel + 1u : 0u)   /* (the strip's title: the step held, 0.94) */
 static UI_LATE void seq_frame(void)              /* a sequencer's page (the drums' on V_DRUM), each frame: the strip
@@ -11264,7 +13561,7 @@ static UI_LATE uint32_t rec_abs(uint32_t div, uint32_t e8)   /* RECORD (the drum
                                           * instead (its ticks, as the sequencer's) */
 {
     const uint32_t sh = CK_SH(div) + (e8 ? 0u : 3u), lat = S.opt & SY_OPT_LATENCY ? 2u : 0u;
-    const float bpm = S.bpm_now > 1.f ? S.bpm_now : (float)S.patch[128 + 16] + 63.f;
+    const float bpm = CK_BPM();          /* (1.19.10: the clock tick by tick, as sq_block) */
     const float tk = bpm * (16.f * 2.f / 15.f);   /* (the clock's ticks a second, sq_block) */
     uint32_t m, back;
     float f;
@@ -11346,7 +13643,7 @@ static UI_LATE void dr_erase(uint32_t i)         /* SHIFT + an instrument's key 
  * REC still clears); every key is then a note (all lit, the step playing shown in the block shown), heard at once on
  * the sequencer's part (not its input); while the transport runs a note is written onto the step nearest to where it
  * was heard (rec_abs, as the drums' RECORD), wrapping at LENGTH, in whichever block plays: the step on, EVENT NOTE,
- * OFFSET the note less the BASE NOTE (folded by octaves into -24 .. +24), VEL the key's velocity, ALIGN 0, LENGTH from
+ * OFFSET the note less the BASE NOTE (folded by octaves into -SQ_OMAX .. +SQ_OMAX: +-48, +-24 up to 1.19.56), VEL the key's velocity, ALIGN 0, LENGTH from
  * how long the key is held (whole steps, 1/16 at least, to its block's end at most). Keys struck together (within
  * SQ_RCH_MS of the step's first, 1.05: sq_rec_win, sq_rec_ch): a CHORD step of their notes (VEL the loudest, LENGTH the
  * longest held; the pattern's chords full: its lowest note); a key past that onto the same step: its lowest note (a
@@ -11487,8 +13784,8 @@ static UI_LATE void sq_rec_hit(uint32_t k, uint32_t note, uint32_t v)   /* RECOR
     }
     s = a & m;
     p = &sqp.st[s];
-    while (off > 24) off -= 12;
-    while (off < -24) off += 12;
+    while (off > SQ_OMAX) off -= 12;     /* (keyrange: SQ_OMAX, 24 up to 1.19.56) */
+    while (off < -SQ_OMAX) off += 12;
     sq_mute[UN_SQI] = (uint16_t)((a & 0x1FFFu) + 1u);
     if (sr.abs == (uint16_t)(a + 1u) && sr.pass == un.pass && (sr.lo <= note || (p->ev & 15u) == SQ_CHORD)) return;   /* (a
                                           * key past the window: the step's lowest; its chord kept) */
@@ -11800,18 +14097,18 @@ static UI_LATE void dr_knob(uint32_t c, int32_t e)   /* SELECT (c 4), K1..K4 (c 
                 set.dr_pat = (uint8_t)n;
                 dr_load(n);
                 seq_blk_fix();
-                glo_touch();
+                set_touch();
             }
-        } else if (c == 3u) {
-            sqv.clr = 1;
+        } else if (c == 3u) {            /* (1.19.62) turned right: CLEAR? REC; left: UNDO? REC (sq_rec: un_undo) */
+            sqv.clr = (uint8_t)(e < 0 ? 2u : 1u);
             sqv.clr_t = plat_ms();
             sqv.tt = 0;
-            app_say("CLEAR?", "REC");
+            app_say(e < 0 ? "UNDO?" : "CLEAR?", "REC");
             return;
         } else {                         /* SELECT: the level */
             set.dr_lev = (uint8_t)clamp((int32_t)set.dr_lev + knob_steps(c, e), 0, DR_LMAX);
             dr_level();                  /* (the gain; above 100 the drive) */
-            glo_touch();
+            set_touch();
         }
         if (c < 4u) sqv.clr = 0;
         sq_title(6u + c);
@@ -11841,6 +14138,11 @@ static UI_LATE int dr_rec(void)                  /* REC on the page: CLEAR asked
     const uint8_t lc = drp.lc;
     char t[12];
     if (ui.view != V_DRUM || !sqv.clr) return 0;
+    if (sqv.clr == 2u) {                 /* (1.19.62: CLEAR turned left, UNDO? asked) SHIFT + HOME's undo */
+        sqv.clr = 0;
+        un_undo();
+        return 1;
+    }
     sqv.clr = 0;
     dr_clr_to(&drp, lc);                 /* (all steps off, their values and the time division as shipped, its LENGTH
                                           * kept) */
@@ -11862,7 +14164,7 @@ static UI_LATE uint32_t un_step(uint32_t q, uint32_t o, uint32_t old)   /* the s
     }
     return o - no < ns ? (o - no) / (DR_NI * SQ_N) * SQ_N + (o - no) % SQ_N : SQ_NMAX;
 }
-static UI_LATE void un_undo(void)                /* (1.18C33) the page's pattern back to before its last big change
+static UI_SMALL UI_LATE void un_undo(void)                /* (1.18C33) the page's pattern back to before its last big change
                                           * (CLEAR, a RECORD pass, DUPLICATE, an instrument ERASED) and the small edits
                                           * after it: its entries from that level on dropped, the pattern loaded again
                                           * (the store's bytes and the entries before); another pattern's never */
@@ -12016,28 +14318,29 @@ static UI_LATE void cp_rec(void)                 /* REC in the chooser: the line
     else cp_say("COPIED TO", n);
 }
 /* EDIT on a sequencer's page (13): a list over the page, SAVE PATTERN (0.67, the cursor's first
- * line), DUPLICATE, COPY TO, UNDO, PATCH ARP (0.71), KEY LATCH (0.75), REC QUANT (1.14; the three the arp sequencers'
- * alone, the pattern's settings), DRUM KIT (0.74, the drums' alone: the kit's page, kit_dseq), BACK; SELECT moves, REC
+ * line), DUPLICATE, COPY TO, UNDO, PATCH ARP (0.71), KEY LATCH (0.75), REC QUANT (1.14), PLAY OVER (1.19.39; the four
+ * the arp sequencers' alone, the pattern's settings), DRUM KIT (0.74, the drums' alone: the kit's page, kit_dseq), BACK; SELECT moves, REC
  * does the line's (SAVE PATTERN and DUPLICATE close the list, COPY TO opens its chooser, UNDO and the settings keep it), BACK,
  * HOME or EDIT closes it. K1..K4 do nothing while it is up; the keys keep playing / editing the page. The page left:
  * closed (dr_idle) */
-enum { SE_SAVE, SE_DUP, SE_COPY, SE_UNDO, SE_PARP, SE_KLAT, SE_RQ, SE_KIT, SE_BACK, SE_N };
+enum { SE_SAVE, SE_DUP, SE_COPY, SE_UNDO, SE_PARP, SE_KLAT, SE_RQ, SE_POV, SE_KIT, SE_BACK, SE_N };
 static const char *const SE_ITEM[SE_N] = {"SAVE PATTERN", "DUPLICATE", "COPY TO", "UNDO", "PATCH ARP", "KEY LATCH",
-                                          "REC QUANT", "DRUM KIT", "BACK"};
+                                          "REC QUANT", "PLAY OVER", "DRUM KIT", "BACK"};
 _Static_assert(SQ_PARP == 1u << (SE_PARP - SE_PARP) && SQ_NLAT == 1u << (SE_KLAT - SE_PARP)
-               && SQ_NRQ == 1u << (SE_RQ - SE_PARP), "EDIT's settings: the pad's bits in their order");
+               && SQ_NRQ == 1u << (SE_RQ - SE_PARP) && SQ_POV == 1u << (SE_POV - SE_PARP),
+               "EDIT's settings: the pad's bits in their order");
 static UI_LATE void kit_dseq(void);
 static UI_LATE void sp_edit(void);
 static UI_LATE int sp_lcd(char *a, char *v);
-static UI_LATE uint32_t se_n(void) { return ui.view == V_DRUM ? SE_N - 3u : SE_N - 1u; }   /* the list's lines (the
-                                          * drums': no PATCH ARP, KEY LATCH, REC QUANT; the arp sequencers': no DRUM
-                                          * KIT) */
+static UI_LATE uint32_t se_n(void) { return ui.view == V_DRUM ? SE_N - 4u : SE_N - 1u; }   /* the list's lines (the
+                                          * drums': no PATCH ARP, KEY LATCH, REC QUANT, PLAY OVER; the arp
+                                          * sequencers': no DRUM KIT) */
 static UI_LATE uint32_t se_line(uint32_t i)   /* line i's item (SE_*) */
 {
-    if (ui.view == V_DRUM) return i >= SE_PARP ? i + 3u : i;
+    if (ui.view == V_DRUM) return i >= SE_PARP ? i + 4u : i;
     return i >= SE_KIT ? i + 1u : i;
 }
-#define SE_FLAG(i) ((i) >= SE_PARP && (i) <= SE_RQ)   /* (a pattern's setting, ON / OFF: SQ_FON's bit 1 << (i - SE_PARP)) */
+#define SE_FLAG(i) ((i) >= SE_PARP && (i) <= SE_POV)   /* (a pattern's setting, ON / OFF: SQ_FON's bit 1 << (i - SE_PARP)) */
 static UI_LATE void se_item(uint32_t i, char *t, char *pre, uint32_t *fl)   /* "PATCH ARP  OFF" */
 {
     (void)pre; (void)fl;
@@ -12048,8 +14351,10 @@ static UI_LATE void se_item(uint32_t i, char *t, char *pre, uint32_t *fl)   /* "
 static UI_LATE void se_flag(uint32_t i)  /* EDIT > PATCH ARP (SQ_PARP: the patch's arpeggiator not held off, its hold
                                           * follows, sq_hold_sync), KEY LATCH (SQ_NLAT; the latch cleared: OFF the old
                                           * way, the BASE NOTE once the keys are let go), REC QUANT (SQ_NRQ, 1.14:
-                                          * RECORD's keys onto the nearest step, or OFF their eighth kept as ALIGN):
-                                          * the pattern's ON / OFF, kept in it (an edit: the journal, UNDO, SAVE) */
+                                          * RECORD's keys onto the nearest step, or OFF their eighth kept as ALIGN),
+                                          * PLAY OVER (SQ_POV, 1.19.39: the keys play the part over it, key_out; the
+                                          * latch kept as it is): the pattern's ON / OFF, kept in it (an edit: the
+                                          * journal, UNDO, SAVE) */
 {
     const uint32_t b = 1u << (i - SE_PARP);
 #ifdef HYB_MULTI
@@ -12089,6 +14394,17 @@ static UI_LATE void se_select(int32_t e)
         sqv.menu = (uint8_t)clamp((int32_t)sqv.menu + e, 1, (int32_t)se_n());
     ui.d_rows = ui.d_lcd = 1;
 }
+static UI_LATE void se_k4(int32_t e)             /* (1.19.63, the owner's request) K4 on the EDIT list's line: an ON /
+                                          * OFF setting (PATCH ARP, KEY LATCH, REC QUANT, PLAY OVER) flipped a detent as
+                                          * REC does (se_flag: the pattern's edit, its journal, UNDO); the others (SAVE
+                                          * PATTERN, DUPLICATE, COPY TO, UNDO, DRUM KIT, BACK: actions) and the COPY TO
+                                          * chooser: nothing */
+{
+    const uint32_t i = se_line(sqv.menu - 1u);
+    uint32_t k = (uint32_t)(e > 0 ? e : -e) & 1u;
+    if (sqv.cp || !SE_FLAG(i)) return;
+    while (k--) se_flag(i);
+}
 static UI_LATE int se_rec(void)                  /* REC with the list up (1 = taken) */
 {
     uint32_t i;
@@ -12123,8 +14439,8 @@ static UI_LATE int se_lcd(char *a, char *v)      /* the strip with the list up: 
     }
     text_cat(a, ui.view == V_DRUM ? "DRUM EDIT" : "SEQ EDIT");
     se_item(sqv.menu - 1u, v, 0, 0);
-    if (SE_FLAG(se_line(sqv.menu - 1u))) v[9] = ' ';   /* ("PATCH ARP ON", "KEY LATCH ON", "REC QUANT ON": the tab a
-                                          * space) */
+    if (SE_FLAG(se_line(sqv.menu - 1u))) v[9] = ' ';   /* ("PATCH ARP ON", "KEY LATCH ON", "REC QUANT ON", "PLAY
+                                          * OVER ON": the tab a space) */
     return 1;
 }
 static UI_LATE uint32_t dr_has(uint32_t i)       /* instrument i has a step on within the pattern's length */
@@ -12259,10 +14575,7 @@ static UI_LATE int sv_all(void)                  /* all that waits saved now (1:
     }
     if (JR_ANY && jr_store(jr_pats()) != 0) app_say("Pattern", "SAVE FAILED");
     kit_save();
-    if (ui.glo_t) {
-        ui.glo_t = 0;
-        if (glo_save() != 0) app_say("Save", "FAILED");
-    }
+    if ((ui.glo_t || ui.gauto) && glo_flush() != 0) app_say("Save", "FAILED");
     return any;
 }
 /* The sequencers' patterns saved by hand (0.67, 12, 13; after 1.00 the development notes): EDIT >
@@ -12279,7 +14592,7 @@ static UI_LATE uint64_t jr_pats(void)            /* the patterns with entries (b
     for (i = 0; i < un.n; i++) w |= (uint64_t)1 << jr_pat(un.e[i]);
     return w | pk.m;                     /* (1.18C33: the marked ones, their RAM copies) */
 }
-static UI_LATE int jr_store(uint64_t w)          /* the patterns w (bit k: key k) written as loaded (the store's bytes
+static UI_SMALL UI_LATE int jr_store(uint64_t w)          /* the patterns w (bit k: key k) written as loaded (the store's bytes
                                           * and their entries), each its parts with entries (the head, the rest);
                                           * their entries dropped: 0 = done */
 {
@@ -12360,7 +14673,7 @@ static UI_LATE int pa_rec(void)                  /* (after 0.98) REC on part B's
     const int32_t r = row_on();
     uint32_t k;
     if (r < 0) return 0;
-    for (k = 0; k < 4u && !p_parta(&U_ROW[r].p[k]); k++)
+    for (k = 0; k < 4u && !p_parta(row_par((uint32_t)r, k)); k++)
         ;
     if (k == 4u) return 0;
     part_edit(0);
@@ -12368,7 +14681,7 @@ static UI_LATE int pa_rec(void)                  /* (after 0.98) REC on part B's
 }
 #endif
 static UI_LATE int sp_rec(void)                  /* REC: the question answered (1 = taken; 0.96: the patch list's
-                                          * RESET PATCH too, rp_rec: input's REC chain unchanged; after 0.98 part B's
+                                          * RANDOMIZE too, rp_rec: input's REC chain unchanged; after 0.98 part B's
                                           * way to part A's delay / reverb, pa_rec) */
 {
     if (fv_rec()) return 1;              /* (1.18C33: the favorites) */
@@ -12396,14 +14709,14 @@ static UI_LATE void pk_set(uint32_t h, uint32_t n)   /* holder h's sequencer to 
         const int32_t p0 = DR_PATSH;
         if (sq_qwant(2u, p0, (int32_t)n)) return;
         if ((int32_t)n != p0) seq_none(1, 0);
-        if (n != set.dr_pat) { set.dr_pat = (uint8_t)n; dr_load(n); glo_touch(); }
+        if (n != set.dr_pat) { set.dr_pat = (uint8_t)n; dr_load(n); set_touch(); }
     } else {
         const int32_t p0 = SQ_PATSH;
         if (sq_qwant(0u, p0, (int32_t)n)) return;
         sq_pv_cut();
         pvr.k = 0;
         if ((int32_t)n != p0) seq_none(0, 0);
-        if (n != SQ_PATV) { SQ_PATV = (uint8_t)n; sq_load(n); glo_touch(); }
+        if (n != SQ_PATV) { SQ_PATV = (uint8_t)n; sq_load(n); set_touch(); }
     }
 #endif
     seq_blk_fix();
@@ -12470,7 +14783,7 @@ static UI_LATE void sp_idle(void)                /* app_frame: the question over
                                           * while the beat ran saved at its stop (what they are then), the kit and
                                           * GLO's settings too (sqv.sv_w) */
 {
-    if (ui.rp_ask && !rp_on()) {         /* (0.96: RESET PATCH's question gone with the list: its strip too) */
+    if (ui.rp_ask && !rp_on()) {         /* (RANDOMIZE's place gone with the list: its strip too) */
         ui.rp_ask = 0;
         ui.msg_until = 0;
         ui.d_lcd = 1;
@@ -12490,10 +14803,7 @@ static UI_LATE void sp_idle(void)                /* app_frame: the question over
             if (set.patch == sqv.svpw[1]) sv_write(); else app_say("Save", "CANCELLED");
         }
         if (sqv.sv_w & 1u) kit_save();
-        if ((sqv.sv_w & 2u) && ui.glo_t) {
-            ui.glo_t = 0;
-            if (glo_save() != 0) app_say("Save", "FAILED");
-        }
+        if ((sqv.sv_w & 2u) && (ui.glo_t || ui.gauto) && glo_flush() != 0) app_say("Save", "FAILED");
         sqv.sv_w = 0;
     }
 }
@@ -12520,13 +14830,11 @@ static UI_LATE void sv_page(void)                /* SAVE on a sequencer's page, 
         ui.msg[1][0] = 0;
         kit_save();
         if (!ui.msg[1][0]) app_say("Drum kit", w ? "SAVED" : "UNCHANGED");
-    } else if (!ui.glo_t)
+    } else if (!ui.glo_t && !ui.gauto)
         app_say("Settings", "UNCHANGED");
     else if (sp_runs()) { sqv.sv_w |= 2u; app_say("Settings", "SAVE PENDING"); }
-    else {
-        ui.glo_t = 0;
-        app_say("Settings", glo_save() != 0 ? "SAVE FAILED" : "SAVED");
-    }
+    else
+        app_say("Settings", glo_flush() != 0 ? "SAVE FAILED" : "SAVED");
 }
 static UI_LATE void kit_idle(uint32_t now)       /* app_frame: the kit saved once it rests; RESET's question over */
 {
@@ -12615,7 +14923,7 @@ static UI_LATE void kit_knob(uint32_t c, int32_t e)   /* SELECT (c 4): the block
     if (kv.blk == KB_BUS) {              /* (the drums' bus: LEVEL with GLO's settings, DRIVE and COMP with the kit) */
         if (c == 0u) {
             set.dr_lev = (uint8_t)clamp((int32_t)set.dr_lev + knob_steps(c, e), 0, DR_LMAX);
-            glo_touch();
+            set_touch();
         } else if (c == 1u)
             drk.drv = (uint8_t)((drk.drv & 0xF0u) | (uint32_t)clamp((int32_t)(drk.drv & 15u) + e, 0, DV_N - 1));
         else if (c == 2u)
@@ -12686,7 +14994,14 @@ static UI_LATE void kit_frame(void)      /* the page, each frame: the strip when
 {
     const uint32_t l = kit_tt_on() ? 1u << 31 | (uint32_t)kv.tt << 16 | (uint32_t)drk.drv << 8 | set.dr_lev
                                    : sqv.ins | (uint32_t)drk.k[sqv.ins].m909 << 4;
-    if (l != kv.lcd) { kv.lcd = l; ui.d_lcd = 1; }
+    if (l != kv.lcd) {
+        kv.lcd = l;
+        ui.d_lcd = 1;
+#if defined(HYB_HAT_EXT) && HAT_HAVE
+        if (!HAT_OK && !(l >> 31) && (sqv.ins == DR_CH || sqv.ins == DR_OH) && drk.k[sqv.ins].m909)
+            hx_say(1300u);               /* (1.19.58: a hat with MODEL SMP chosen, its data missing: it plays SYN) */
+#endif
+    }
 }
 static UI_LATE uint32_t kit_lights(uint32_t *mid)   /* the keys on the page: the instrument's black key lit, the
                                           * other black keys at the middle level (plat_lights_mid) */
@@ -12785,10 +15100,110 @@ static UI_LATE void hold_flip(uint32_t keys)     /* HOLD on and off */
 static UI_LATE void hold_toggle(uint32_t keys)   /* REC with no other meaning: HOLD, on HOME and in PLAY mode alone
                                           * (after 1.09: in the menus REC pressed on the way, one press too many after
                                           * EDIT's list, switched HOLD on unnoticed; there it only says where HOLD is;
-                                          * HOLD itself stays as it is, REC lit while it is on) */
+                                          * HOLD itself stays as it is, REC lit while it is on). 1.19.14: and on the
+                                          * ARP page's blocks (its EDIT and BACK keep REC: qa_rec) */
 {
-    if (ui.view == V_QUICK || ui.view == V_PLAY) hold_flip(keys);
+    if (ui.view == V_QUICK || ui.view == V_PLAY || (ui.view == V_MENU && ui.menu == M_ARP)) hold_flip(keys);
     else app_say("Hold", "HOME ONLY");
+}
+static UI_LATE int rec_pov_ok(void)      /* (1.19.69) REC held acts here: HOME (no list of blocks, no patch list or
+                                          * value list over it) or PLAY mode's page, no REC question waiting (the
+                                          * pattern's, SAVE's) */
+{
+    return (ui.view == V_PLAY || (ui.view == V_QUICK && !ui.qpos && !ui.plist_until && !ui.vl_until))
+           && !pk.ask && !sp_on();
+}
+static UI_LATE void pov_set(uint32_t to)   /* (1.19.70) EDIT > PLAY OVER of the arp sequencer(s) the controls act on
+                                          * set to "to" (0 OFF, 1 ON, 2 the other of the part edited's): SINGLE SEQ A,
+                                          * SPLIT and CHANNELS the part edited's (POV_SQ), LAYER (the owner's decision)
+                                          * both, to the same state (equal afterwards even if they differed). Each
+                                          * through the EDIT list's setter (se_flag: its pattern's edit, the journal,
+                                          * UNDO) only where it changes; the strip once ("PLAY OVER" "ON" / "OFF"), or
+                                          * a pattern in use by the other sequencer: "IN USE BY ..." as the list says */
+{
+#ifdef HYB_MULTI
+    const uint8_t m = sq_mi;
+    const uint32_t ep = POV_SQ, both = set.mx_mode == SY_M_LAYER;
+    uint32_t i, b = 0;
+    if (to > 1u) to = !SQ_FON(sqpa[ep].pad, SQ_POV);
+    for (i = 0; i < SQ_NI; i++) {
+        if (i != ep && !both) continue;
+        sq_mi = (uint8_t)i;
+        if (SQ_FON(sqp.pad, SQ_POV) != to) se_flag(SE_POV);
+        if (SQ_FON(sqp.pad, SQ_POV) != to || sq_busy()) b = 1;   /* (refused, or NONE on the other's pattern: said) */
+    }
+    sq_mi = m;
+    if (!b) say_on(SE_ITEM[SE_POV], to);
+#else
+    if (to > 1u) to = !SQ_FON(sqp.pad, SQ_POV);
+    if (SQ_FON(sqp.pad, SQ_POV) != to) se_flag(SE_POV);
+    else say_on(SE_ITEM[SE_POV], to);
+#endif
+}
+static UI_LATE void rec_pov(void)        /* (1.19.69, the owner's request) REC held 1 s on HOME / PLAY mode's page:
+                                          * EDIT > PLAY OVER toggled through the EDIT list's own setter (se_flag: the
+                                          * pattern's bit, its journal and UNDO, stored with the pattern by SAVE or AUTO
+                                          * SAVE; the strip "PLAY OVER" "ON" / "OFF"). Two parts: the part edited's arp
+                                          * sequencer (the one SEQ opens first from HOME; 1.19.70: LAYER both, pov_set),
+                                          * SINGLE: SEQ A (SEQ B there
+                                          * is MIDI only, key_out). Stopped too: the setting waits for the start */
+{
+    pov_set(2u);
+}
+/* (1.19.70, the owner's request: "also as a target for the freely assignable knobs, in PLAY mode, for ALGO and the
+ * USER blocks: PLAY OVER; arpeggiator on / off") two switches on a control (PLAY mode's K1 .. ALGO, a USER knob, GLO >
+ * ALGO KNOB): turned right ON, left OFF (the direction of the turn, any number of detents; the idiom of the menus' ON /
+ * OFF knobs, osc 3's OSC 3 among them). PLAY OVER: pov_set (the EDIT list's setter, nothing written when it does not
+ * change). ARP ON/OFF: the patch's Arp Mode (byte 129) as the ARP block's MODE knob sets it (edit_set: the engine's
+ * queue, an undo step, the edited mark by comparison with the patch as stored); OFF remembers the mode it had (arp_mem:
+ * the part edited's, with its patch), ON sets it back: the mode remembered for this patch, else the patch's as stored,
+ * else UP (the first running mode). Already as asked: nothing changed, the strip alone */
+#ifdef HYB_MULTI
+#define ARP_PART ed_part
+#else
+#define ARP_PART 0u
+#endif
+#define ARP_BYTE 129u                    /* (ui.c PB_(1): the ARP block's MODE, E_ARP's OFF 0, UP 1 .. CHORD 6) */
+#define ARP_MAXM 6u
+static uint16_t arp_mem[2] PLAT_POOL;    /* (1.19.70) per part: the mode ARP ON/OFF switched off (bits 0..2) and the
+                                          * patch it was on + 1 (from bit 3); 0 none. RAM only (4 B of the pool) */
+static UI_LATE void sw_turn(const u_param_t *p, int32_t e, int32_t col)
+{
+    const uint32_t on = e > 0, now = plat_ms();
+    st_busy_t = now;                     /* (a knob, busy: store_wait, as param_turn's) */
+    if (p == &P_POV) pov_set(on);
+    else {
+        uint16_t *const m = &arp_mem[ARP_PART];
+        const uint32_t tag = (set.patch + 1u) << 3, v = shadow[ARP_BYTE];
+        uint32_t w = v;
+        if (!on && v) {
+            *m = (uint16_t)(tag | (v > ARP_MAXM ? ARP_MAXM : v));
+            w = 0;
+        } else if (on && !v) {
+            w = (*m & ~7u) == tag && (*m & 7u) ? *m & 7u : EM_STORED(set.patch, ARP_BYTE);
+            if (!w || w > ARP_MAXM) w = 1u;   /* (UP) */
+        }
+        if (w != v) edit_set(ARP_BYTE, w, now);
+        say_on("ARP", on);
+        ui.d_lcd = 1;
+    }
+    ui.last = (int8_t)col;
+    ui.d_col = 1;
+    if (ui.view == V_QUICK && !ui.qpos) home_sig[0] = 0;
+}
+static UI_LATE uint32_t rec_stamp(void)  /* (1.19.69) ui.rec_t at REC's press (never 0): now, bit 0 set where a hold
+                                          * toggles PLAY OVER (rec_pov_ok). Out of input: its own code's layout kept */
+{
+    const uint32_t now = plat_ms();
+    return rec_pov_ok() ? now | 1u : (now & ~1u ? now & ~1u : 2u);
+}
+static UI_LATE void rec_hold(void)       /* REC still down: held 1 s, the hold acts (1.19.69: PLAY OVER where bit 0
+                                          * says so and rec_pov_ok still holds), once (rec_t 0: nothing at the release).
+                                          * Signed: rec_t may be now | 1 */
+{
+    if ((int32_t)(plat_ms() - ui.rec_t) < 1000) return;
+    if ((ui.rec_t & 1u) && rec_pov_ok()) rec_pov();
+    ui.rec_t = 0;
 }
 static UI_LATE uint32_t pc_ticks(void)   /* (1.18C40) PLAY now (from a stop): PRECOUNT's ticks, 0 none: RECORD armed
                                           * on the page shown, its sequencer to start (a pattern; SEQ B in the multi
@@ -12806,6 +15221,9 @@ static UI_LATE void seq_play(int go)     /* PLAY (or MIDI START / STOP with CLOC
                                           * together on the shared clock, or both stop. go 2 (1.18C40): MIDI START, no
                                           * PRECOUNT (the transport follows the clock's master) */
 {
+#ifdef APP_HOST_CMD
+    host_rto_put(go == 2 ? 'M' : go ? 'S' : 'P');
+#endif
     pc_cut = 0;
     pc_tk = 0;
     if (go) {
@@ -12843,7 +15261,7 @@ static UI_LATE void seq_none(int drums, int none)   /* PATTERN NONE (below 1) on
     else
 #endif
     set.sq_pad = (uint8_t)(none ? set.sq_pad | bit : set.sq_pad & ~bit);
-    glo_touch();                         /* (saved with GLO's settings) */
+    set_touch();                         /* (saved with GLO's settings) */
     if (drums) dr.run = (uint8_t)(!none && run);
     else if (!none && run) sq_start();
     else if (none) sq_stop();
@@ -12854,7 +15272,7 @@ static UI_LATE void pv_turn(int32_t e)   /* SHIFT + ALGO: the part edited's volu
     char t[8], v[8];
     pv_vol[ed_part] = (uint8_t)clamp((int32_t)pv_vol[ed_part] + knob_steps(4u, e), 0, 127);
     ui.shift_used = 1;                   /* (OCT- let go: no octave) */
-    glo_touch();                         /* (1.19.7: GLO's settings unsaved, as a GLO value turned) */
+    set_touch();                         /* (1.19.7: GLO's settings unsaved, as a GLO value turned) */
     t[0] = v[0] = 0;
     text_cat(t, ed_part ? "VOL B" : "VOL A");
     put_sint(v, pv_vol[ed_part], 0);
@@ -12916,7 +15334,7 @@ static UI_LATE void ln_part(uint32_t q, int32_t p1)   /* part q's pattern p1 (-1
         if (sq_qwant(2u, p0, p1)) return;
         if (p1 >= 0 && (uint32_t)p1 != set.dr_pat && !pk_gate(0u, (uint32_t)p1)) return;   /* (1.18C33: asked) */
         if (p1 != p0) seq_none(1, p1 < 0);
-        if (p1 >= 0 && (uint32_t)p1 != set.dr_pat) { set.dr_pat = (uint8_t)p1; dr_load((uint32_t)p1); glo_touch(); }
+        if (p1 >= 0 && (uint32_t)p1 != set.dr_pat) { set.dr_pat = (uint8_t)p1; dr_load((uint32_t)p1); set_touch(); }
         return;
     }
     {
@@ -12928,7 +15346,7 @@ static UI_LATE void ln_part(uint32_t q, int32_t p1)   /* part q's pattern p1 (-1
             sq_pv_cut();
             pvr.k = 0;
             if (p1 != p0) seq_none(0, p1 < 0);
-            if (p1 >= 0) { SQ_PATV = (uint8_t)p1; sq_load((uint32_t)p1); glo_touch(); }
+            if (p1 >= 0) { SQ_PATV = (uint8_t)p1; sq_load((uint32_t)p1); set_touch(); }
         }
         sq_mi = mi;
     }
@@ -13014,6 +15432,9 @@ static UI_LATE void ln_queue(uint32_t r) /* row r at the running bar's line (nea
 }
 static UI_LATE void ln_play(void)        /* PLAY on the launcher */
 {
+#ifdef APP_HOST_CMD
+    host_rto_put('L');
+#endif
     ln.pst = 0;
     ln.fix = 0;
     const uint32_t r = ln.sel;
@@ -13280,12 +15701,12 @@ static UI_LATE void ln_knob(uint32_t k, int32_t e)   /* K1..K4 on the launcher *
             if (q == 2u) {
                 set.dr_lev = (uint8_t)clamp((int32_t)set.dr_lev + knob_steps(k, e), 0, DR_LMAX);
                 dr_level();
-                glo_touch();
+                set_touch();
                 text_cat(t, "DRUMS");
                 put_sint(v, set.dr_lev, 0);
             } else {
                 pv_vol[q] = (uint8_t)clamp((int32_t)pv_vol[q] + knob_steps(k, e), 0, 127);
-                glo_touch();             /* (1.19.7: saved with GLO's settings) */
+                set_touch();             /* (1.19.7: saved with GLO's settings) */
                 text_cat(t, q ? "VOL B" : "VOL A");
                 put_sint(v, pv_vol[q], 0);
             }
@@ -13422,12 +15843,50 @@ static UI_LATE void ls_patch(uint32_t q, uint32_t i)   /* part q's patch i, as P
                                           * session kept; the tempo the global one) */
 {
     const int sw = q != ed_part;
+    if (!sw && i != set.patch) undo_patch();   /* (1.19.28: the part edited's patch left, its
+                                          * edits in UNDO's step; the other part's go) */
     if (sw) ls_swap();
     set.patch = (uint16_t)i;
     load_patch(i);
     if (sw) ls_swap();
     home_sig[0] = home_sig[1] = 0;
     ui.d_lcd = 1;
+}
+static UI_LATE void pc_poll(void)        /* (1.19.28) app_frame: a Program Change latched by pc_in loaded, part by part,
+                                          * as PRESET loads a patch: the part edited through ps_go (HOME's PRESET: the
+                                          * keys' and HOLD's notes off, an undo step; the patch list up on HOME alone,
+                                          * the other pages stay as they are, as the launcher's PRESET), the other part
+                                          * through ls_patch (the launcher's sets). Patch p (0-127) of the bank Bank
+                                          * Select chose (0-5: the banks A .. F as PRESET and the page number them),
+                                          * none received: the part's own bank (INIT: the bank left). An empty slot: the
+                                          * init patch on that slot (1.19.29; before, nothing). A bank out of range, the
+                                          * patch already loaded: nothing. One patch_req at a
+                                          * time: a request waits for the engine to take the one before. Not while
+                                          * SAVE, its name editor or the favorites editor is up (they work on the patch
+                                          * edited): it waits. Nothing written to flash */
+{
+    static uint8_t seen[2];              /* (pc_lat's count taken) */
+    uint32_t q;
+    if (sv_on() || fv.ed) return;
+    for (q = 0; q < 2u; q++) {
+        const uint32_t w = pc_lat[q], cur = q == ed_part ? set.patch : patch_o;
+        uint32_t b, i;
+        if (w >> 10 == seen[q]) continue;
+        if (patch_req >= 0) return;
+        seen[q] = (uint8_t)(w >> 10);
+        if (q && set.mx_mode == SY_M_SINGLE) continue;   /* (part B silent: no patch) */
+        b = w >> 7 & 7u;
+        if (b) b--;                      /* (7: 6, none) */
+        else b = cur < PATCH_INIT ? (cur - PU_0) / UB_SLOTS : ui.ps_b * PA_N >= PU_0 ? (ui.ps_b * PA_N - PU_0) / UB_SLOTS : 0u;
+        if (b >= UB_BANKS) continue;     /* (and a patch below the user banks: none) */
+        i = PU_0 + b * UB_SLOTS + (w & 127u);
+        if (i == cur) continue;          /* (1.19.29: an empty slot loads as an INIT patch) */
+        if (q == ed_part) {
+            const uint32_t pl = ui.plist_until;
+            ps_go(i);
+            if (ui.view != V_QUICK || ui.qpos) ui.plist_until = pl;   /* (no list over a page: it stays) */
+        } else ls_patch(q, i);
+    }
 }
 static UI_LATE uint32_t ls_pnum(const ls_rec_t *r, uint32_t q, uint32_t *chg)   /* part q's patch of r: its number,
                                           * the init patch for one gone (slot emptied); chg bit q: not as saved */
@@ -13454,7 +15913,7 @@ static UI_LATE void ls_load(uint32_t k)  /* LOAD: slot k into the launcher */
     drk.drv = (uint8_t)((ls_buf.kit.drv & 15u) < DV_N && (ls_buf.kit.drv >> 4) < DC_N ? ls_buf.kit.drv : DV_WARM);
     kv.dirty_t = plat_ms() | 1u;         /* (the kit changed: saved as the kit's page's changes are) */
     dr_level();
-    glo_touch();                         /* (the drums' LEVEL: GLO's) */
+    set_touch();                         /* (the drums' LEVEL: GLO's) */
     if (ls_buf.tempo && ls_buf.tempo <= 128u && !sp_runs() && !LN_RUN && ls_buf.tempo != tp_run)
         edit_set(TP_BYTE, ls_buf.tempo - 1u, plat_ms());   /* (stopped: the set's tempo; running: the one running) */
     ia = ls_pnum(&ls_buf, 0u, &chg);
@@ -13559,6 +16018,9 @@ static UI_LATE void ln_seq_play(void)    /* 1.18C21: PLAY from a stop on a seque
                                           * the sequencers' patterns now, REP (none at all: the sequencers' PLAY as before) */
 {
     uint32_t r, q;
+#ifdef APP_HOST_CMD
+    host_rto_put('Q');
+#endif
     for (r = 0; r < LN_ROWS && set.ln[r][3] == LN_NO; r++) {}
     if (r == LN_ROWS) {
         if (ln_cur(0) < 0 && ln_cur(1) < 0 && ln_cur(2) < 0) { seq_play(1); return; }
@@ -13583,16 +16045,16 @@ static UI_LATE void ln_pre(void)         /* app_frame, before input: the launche
                                           * every page) */
     if (pk.ask && (nw >> B_HOME & 1u)) { ui.btn |= 1u << B_HOME; (void)pk_home(); return; }
     if ((ui.view == V_SEQ || ui.view == V_DRUM) && (nw >> B_PLAY & 1u) && !(btn >> B_OCTDN & 1u) && !LN_RUN) {
-        ui.btn |= 1u << B_PLAY;          /* (1.18C21: one PLAY: the launcher runs with the sequencers) */
-        ln_seq_play();
-        pm_rel = 4;
+        ui.btn |= 1u << B_PLAY;          /* (1.18C21: one PLAY: the launcher runs with the sequencers; 1.19.12: on the
+                                          * release of a short press, input) */
+        pm_rel = 3;
         return;
     }
     if (ui.view != V_LNCH || (btn >> B_OCTDN & 1u)) return;   /* (SHIFT: input's) */
-    if (nw >> B_PLAY & 1u) {             /* (1.19.7: running, on the release of a short press: a hold leaves it) */
+    if (nw >> B_PLAY & 1u) {             /* (1.19.12: start or stop on the release of a short press: a hold leaves
+                                          * it; 1.19.7: the stop alone) */
         ui.btn |= 1u << B_PLAY;
-        if (LN_RUN) pm_rel = 2;
-        else { ln_play(); pm_rel = 4; }
+        pm_rel = 2;
     }
     if (lset.on) { ls_pre(nw); return; }   /* (1.18C27: the sets' page) */
     if ((nw >> B_HOME & 1u) && ln.pst && !ln.play && (SQ_RUNS || dr.run)) {   /* (a preview from a stop: stopped) */
@@ -13916,7 +16378,13 @@ static void input(void)
             played_go();
         } else if ((m = menu_button(k)) < U_NMENU) {   /* a menu's button: its blocks (SEL again: its other page) */
             overlay_off();
-            menu_go(m);
+            if ((m == M_FX || m == M_ENV || m == M_LFO) && ui.view == V_MENU && ui.menu == m && !(btn >> B_OCTDN & 1u))
+                rl_go(ui.pos + 1u < rl_n() ? ui.pos + 1u : 0u);   /* (1.19.65, the owner's request) FX, ENV, LFO
+                                          * again while its blocks show: the next block, as a SELECT detent (rl_go,
+                                          * qa_select's step), after the last the first (a button cannot go back; the
+                                          * EDIT list stays SELECT's). With OCT- held: as before (menu_go) */
+            else
+                menu_go(m);
         } else if (k == B_HOME && home_undo(shift, btn)) {   /* SHIFT + HOME: undo (a sequencer's page: its
                                           * pattern's) */
         } else if (k == B_HOME && se_on()) {   /* (a sequencer's EDIT list: closed; COPY TO's chooser: the list) */
@@ -13926,9 +16394,11 @@ static void input(void)
         } else if (k == B_HOME && ui.view == V_PLAYED) {   /* the editor: a level up */
             played_home();
 #ifdef HYB_MULTI
-        } else if (k == B_HOME && ui.view == V_QUICK && !ui.qpos && set.mx_mode != SY_M_SINGLE && !ui.plist_until
-                   && !ui.vl_until) {   /* HOME on HOME, two parts: the part edited, A <-> B, on its release (held:
-                                          * the profile line, nothing) */
+        } else if (k == B_HOME && (ui.view == V_PLAY || (ui.view == V_QUICK && !ui.qpos && !ui.plist_until && !ui.vl_until))
+                   && set.mx_mode != SY_M_SINGLE) {   /* HOME on HOME, two parts: the part edited, A <-> B, on its
+                                          * release (held: the profile line, nothing). 1.19.14: on PLAY mode's page too
+                                          * (before, HOME there went to HOME, which PLAY mode turned back into its page
+                                          * at once: nothing); its page then the new part's */
             home_tap = plat_ms() | 1u;
 #endif
         } else if (k == B_HOME) {
@@ -13951,11 +16421,11 @@ static void input(void)
             if (ui.view == V_PLAY) played_go();
             else if (pm_on) play_go(0);
             else app_say("Play mode", "HOLD PLAY");
-        } else if (k == B_PLAY) {        /* the sequencers' transport: those with a pattern start (at once), or all
-                                          * stop (1.19.7: on the release of a short press, pm_rel: a hold, PLAY mode
-                                          * on / off, leaves the transport running) */
-            if (SQ_RUNS || dr.run) pm_rel = 1;
-            else { seq_play(1); pm_rel = 4; }
+        } else if (k == B_PLAY) {        /* the sequencers' transport: those with a pattern start, or all stop, on
+                                          * the release of a short press (pm_rel; 1.19.12: the start too, and RECORD's
+                                          * count; 1.19.7 .. 1.19.11 the start at the press, taken back at the hold):
+                                          * a hold, PLAY mode on / off, leaves the transport as it was */
+            pm_rel = 1;
         } else if (k == B_GLO) {         /* the global settings */
             overlay_off();
             glo_open();
@@ -13976,7 +16446,10 @@ static void input(void)
         } else if (k == B_REC && (overlay_off(), qa_rec())) {
             ui.rec_t = 0;                /* (the menus and lists: not Bluetooth) */
         } else if (k == B_REC && FM1B_BLE) {
-            ui.rec_t = plat_ms();        /* on release: a press HOLD, a hold (1 s) switches Bluetooth */
+            ui.rec_t = rec_stamp();      /* on release: a press HOLD (or
+                                          * RECORD on a sequencer's page); held 1 s: PLAY OVER where bit 0 says so
+                                          * (1.19.69: HOME, PLAY mode's page), elsewhere nothing (1.19.67; up to
+                                          * 1.19.66 it switched Bluetooth) */
         } else if (k == B_REC && ui.view == V_DRUM) {   /* (the drums' page: RECORD) */
             dr_arm();
         } else if (k == B_REC && ui.view == V_SEQ) {    /* (the arp sequencer's page: RECORD) */
@@ -13985,14 +16458,18 @@ static void input(void)
             hold_toggle(keys);
         }
     }
-    {   /* (1.18C43) PLAY held PM_HOLD_MS (not with OCT-): PLAY mode on / off. The press starts a stopped transport at
-         * once, as a tap does (no delay for a tap); a start it made is taken back at the hold. 1.19.7: a running
-         * transport stops on the release of a short press (pm_rel), so a hold leaves it running (1.18C43 .. 1.19.6:
-         * the press stopped it, a hold ended stopped whichever way it began) */
+    {   /* (1.18C43) PLAY held PM_HOLD_MS (not with OCT-): PLAY mode on / off. 1.19.12: the press only notes what to
+         * do (pm_rel); the release of a short press does it (the transport started or stopped, the launcher's PLAY,
+         * RECORD's count); a press that becomes the hold only toggles PLAY mode, SHIFT pressed while PLAY is down
+         * takes the press back (pm_t 2). 1.18C43 .. 1.19.11: the press started a stopped transport at once (taken
+         * back at the hold), 1.19.7 a running one stopped on the release */
         const uint32_t now = plat_ms();
         if (!(btn >> B_PLAY & 1u)) {
-            if ((pm_t & 1u) && pm_rel == 1u) seq_play(0);   /* (1.19.7: a short press's stop, on its release) */
-            if ((pm_t & 1u) && pm_rel == 2u) ln_play();
+            if (pm_t & 1u) {
+                if (pm_rel == 1u) seq_play(!(SQ_RUNS || dr.run));
+                else if (pm_rel == 2u) ln_play();
+                else if (pm_rel == 3u) ln_seq_play();
+            }
             pm_t = pm_rel = 0;
         }
         else if (!pm_t) pm_t = now | 1u;
@@ -14000,11 +16477,9 @@ static void input(void)
                                           * 1.18C46: pm_t is now | 1, one ms ahead of an even now; the next pass in
                                           * the same millisecond saw 0xFFFFFFFF, a tap turned PLAY mode on) */
             pm_t = 2;
-            if ((pm_rel & 4u) && (SQ_RUNS || dr.run)) seq_play(0);   /* (1.19.7: only a start the press made is taken
-                                          * back; a transport running before the press runs on) */
             pm_toggle();
         }
-        if (btn >> B_OCTDN & 1u && pm_t & 1u) pm_t = 2;   /* (SHIFT + PLAY: no hold) */
+        if (btn >> B_OCTDN & 1u && pm_t & 1u) pm_t = 2;   /* (SHIFT + PLAY: no hold; 1.19.12: nothing at the release) */
         pm_home(now);
     }
     if (!(btn >> B_OCTDN & 1u) && (ui.btn >> B_OCTDN & 1u) && !ui.shift_used
@@ -14021,7 +16496,10 @@ static void input(void)
     }
 #ifdef HYB_MULTI
     if (home_tap && !(btn >> B_HOME & 1u)) {   /* (HOME let go: a tap toggles the part edited) */
-        if ((int32_t)(plat_ms() - home_tap) < (int32_t)HOME_TAP_MS && ui.view == V_QUICK && !ui.qpos) part_edit(!ed_part);
+        if ((int32_t)(plat_ms() - home_tap) < (int32_t)HOME_TAP_MS && (ui.view == V_PLAY || (ui.view == V_QUICK && !ui.qpos))) {
+            part_edit(!ed_part);
+            if (ui.view == V_PLAY) play_go(1);   /* (1.19.14: PLAY mode's page, the smart choice the new patch's) */
+        }
                                           /* (signed: home_tap is now | 1, 1.18C46) */
         home_tap = 0;
     }
@@ -14036,29 +16514,30 @@ static void input(void)
         } else if (!(btn >> B_OCTDN & 1u) && !(btn >> B_OCTUP & 1u))
             ui.oc_pair = 0;
     }
-    if (FM1B_BLE && ui.rec_t) {
+    if (FM1B_BLE && ui.rec_t) {          /* (the Bluetooth builds: REC's own action on its release, as before 1.19.67) */
         if (btn >> B_REC & 1u) {
-            if (plat_ms() - ui.rec_t >= 1000u) {
-                ui.rec_t = 0;
-                ble_toggle();
-            }
+            rec_hold();                  /* (1.19.67, the owner's decision: REC held no longer switches Bluetooth (1 s,
+                                          * up to 1.19.66), GLO > BLUETOOTH does. A press held that long does nothing
+                                          * at its release: no HOLD, no RECORD armed. 1.19.69: on HOME and PLAY mode's
+                                          * page (at the press and still at the 1 s mark) PLAY OVER toggled once, at
+                                          * the mark) */
         } else {                         /* (a press: HOLD; looking for a device: GLO > BLUETOOTH > SEARCH) */
             ui.rec_t = 0;
             if (ui.view == V_DRUM) dr_arm(); else if (ui.view == V_SEQ) sq_arm(); else hold_toggle(ui.keys);
         }
     }
-    if ((e = plat_enc(EN_PRESET)) != 0 && ui.view == V_PLAY && shift) {
-        play_turn(5u, e);                /* (PLAY mode: SHIFT + PRESET its control, the patch stays) */
-    } else if (e != 0 && ui.view == V_PLAY) {
-        qa_go(0);                        /* (PLAY mode, 1.18C43: the patch as on HOME, its list over HOME's screen;
-                                          * then the page again, pm_home) */
-        ps_turn(e);
+    if ((e = plat_enc(EN_PRESET)) != 0 && pm_k()) {
+        play_turn(5u, e);                /* (PLAY mode: its control, PRESET as shipped, SHIFT or not; 1.18C43 ..
+                                          * 1.19.10 PRESET alone the patch, SHIFT + PRESET the control) */
 #ifdef HYB_MULTI
     } else if (e != 0 && ui.view == V_LNCH && !lset.on) {
-        ln_preset(e);                    /* (the launcher: the part edited's patch, no HOME) */
+        ln_preset(e);                    /* (the launcher: the part edited's patch, the list over HOME, 1.19.48) */
 #endif
+    } else if (e != 0 && (ui.view == V_SEQ || ui.view == V_DRUM) && !(se_on() && sqv.cp)) {
+        sq_preset(e);                    /* (1.19.9: a sequencer's page: its part's patch, the page again after;
+                                          * 1.19.47: its EDIT list too) */
     } else if (e != 0 && (ui.view != V_QUICK || ui.qpos != 0u)) {
-        app_say("Preset", "HOME ONLY");  /* (in the menus the patch stays: HOME first) */
+        ps_away(e);                      /* (1.19.47: the menus too, the page again after; up to 1.19.46 HOME ONLY) */
     } else if (e != 0)
         ps_turn(e);                      /* (the patch list; its first detent shows it alone) */
 #ifdef HYB_MULTI
@@ -14068,7 +16547,7 @@ static void input(void)
 #else
     const int lnk = 0;
 #endif
-    if ((e = lnk ? 0 : plat_enc(EN_SELECT)) != 0 && ui.view == V_PLAY) {
+    if ((e = lnk ? 0 : plat_enc(EN_SELECT)) != 0 && pm_k()) {
         play_turn(4u, e);
     } else if (e != 0 && fv.ed) {
         fe_turn(e);                      /* (1.18C33: the favorites editor: as PRESET) */
@@ -14088,16 +16567,19 @@ static void input(void)
         overlay_off();
         qa_select(e);
     }
+    mst_poll();                          /* (1.19.30: PLAY mode's MASTER on a parameter, the held volume) */
     if ((e = plat_enc(EN_ALGO)) != 0) {
         if (FM1B_BLE_CENTRAL && ui.looking) {
             btdev_choose(btdev_pick() + e);
             ble_device_say();
-        } else if (ui.view == V_PLAY)    /* (PLAY mode: its control) */
+        } else if (pm_k())               /* (PLAY mode: its control) */
             play_turn(6u, e);
 #ifdef HYB_MULTI
         else if (shift)                  /* SHIFT + ALGO: the part edited's volume */
             pv_turn(e);
 #endif
+        else if (ak_p && ak_here())      /* (1.19.30) ALGO KNOB: its parameter */
+            param_turn(ak_p, 4u, e, ak_col());
         else {                           /* the tempo (B 16) */
             param_turn(&U_ROW[ROW_GROOVE].p[3], 4u, e, row_on() == (int32_t)ROW_GROOVE ? 3 : -1);
             if (ui.view == V_SEQ || ui.view == V_DRUM || ui.view == V_KIT) ui.d_rows = 0;   /* (the sequencers' pages: the strip
@@ -14121,19 +16603,28 @@ static void input(void)
             glo_select(e);
             continue;
         }
-        if (ui.view == V_PLAY) {         /* PLAY mode: its controls */
+        if (pm_k()) {                    /* PLAY mode: its controls */
             play_turn(k, e);
             continue;
         }
-        if (ui.view == V_PLAYED) {       /* the editor: K1 as SELECT */
+        if (k == 3u && ui.view == V_GLO && !ui.gch) {   /* (1.19.63: K4 the line's value, glo_k4) */
+            glo_k4(e);
+            continue;
+        }
+        if (ui.view == V_PLAYED) {       /* the editor: K1 as SELECT; K4 the line's assignment (1.19.64, pe_k4) */
             if (k == 0u) played_select(e);
+            else if (k == 3u) pe_k4(e);
             continue;
         }
         if (sv_on()) {                   /* SAVE: K1 a bank; the name: K1 the cursor, K2 the case */
             sv_knob(k, e);
             continue;
         }
-        if (se_on()) continue;           /* (a sequencer's EDIT list up: K1..K4 nothing) */
+        if (se_on()) {                   /* (a sequencer's EDIT list up: K1..K3 nothing; 1.19.63: K4 an ON / OFF
+                                          * line's value, se_k4) */
+            if (k == 3u) se_k4(e);
+            continue;
+        }
         if (ui.view == V_SEQ) {          /* the sequencer's page: the step held */
             sq_knob(k, e);
             continue;
@@ -14146,9 +16637,20 @@ static void input(void)
             kit_knob(k, e);
             continue;
         }
-        if ((row = row_on()) < 0 || !U_ROW[row].p[k].label[0])
+        if (ui.view == V_QUICK && !ui.qpos && !pm_on && !ps_ret && set.qa[0] != QA_EMPTY) {   /* (1.19.29) HOME: K1 ..
+                                          * K4 go to page 1 (slot 1's block; the patch list away) and the turn acts
+                                          * there at once; slot 1 empty: nothing, as before */
+            overlay_off();
+            qa_go(1u);
+        }
+        if (ui.view == V_LIST) {         /* (1.19.64) the slots' list, a USER block's knobs: K4 the line's value
+                                          * (ql_k4); K1 .. K3 nothing (row_on: none, as before) */
+            if (k == 3u) ql_k4(e);
+            continue;
+        }
+        if ((row = row_on()) < 0 || !row_par((uint32_t)row, k)->label)
             continue;                    /* (HOME, the lists, EDIT and BACK: the knobs do nothing) */
-        param_turn(&U_ROW[row].p[k], k, e, (int32_t)k);
+        param_turn(row_par((uint32_t)row, k), k, e, (int32_t)k);
     }
     if (keys != ui.keys || btn != ui.btn) st_busy_t = plat_ms();   /* (a key or a button: busy, store_wait) */
     ui.keys = keys;
@@ -14181,9 +16683,9 @@ static void input(void)
         lb = btn | (inmenu ? 1u << U_MENU[ui.menu].btn : v == V_GLO || v == V_KIT ? 1u << B_GLO : 0u)
                   | (shift || v == V_LIST || v == V_GLIST || v == V_GROUP || v == V_GLO || v == V_PLAYED || v == V_SAVE || v == V_NAME
                      || v == V_KIT ? 1u << B_HOME : 0u)
-                  | (v == V_LIST || v == V_GLIST || it == RL_EDIT || it == RL_BACK || (v == V_GLO && !gd_idle()) || v == V_PLAYED
+                  | (v == V_LIST || v == V_GLIST || (v == V_GLO && !gd_idle()) || v == V_PLAYED
                      || (v == V_KIT && kv.ask)
-                     || (v == V_QUICK && ui.qpos == qa_count() + 1u) || v == V_SAVE || v == V_NAME || (v == V_DRUM ? sqv.rec : v == V_SEQ ? sqv.arec : hold_on)
+                     || v == V_SAVE || v == V_NAME || (v == V_DRUM ? sqv.rec : v == V_SEQ ? sqv.arec : hold_on)
                      ? 1u << B_REC : 0u)
                   | (((em_edited(set.patch) || sx_edit) && !nav) || v == V_SAVE || v == V_NAME
                      || (!(set.md_pad & MD_AUTO) && sv_lit()) ? 1u << B_SAVE : 0u) | (shift || (pm_on ? !run || sq_beat() : run) ? 1u << B_PLAY : 0u)
@@ -14278,9 +16780,9 @@ void app_input_only(void)                /* (HOLD's restarts: a block after thei
     key_rs_run();
 }
 
-static int32_t master_db(void)           /* MASTER as the render's gain (its square), in dB */
+static UI_SMALL int32_t master_db(void)           /* MASTER as the render's gain (its square), in dB */
 {
-    uint32_t m = plat_master();
+    uint32_t m = app_mfz ? app_mfz - 1u : plat_master();   /* (1.19.30: the held volume's) */
     if (m < 8u)
         return -99;
     return (int32_t)(12.0412f * fm_log2f((float)m * (1.f / 4096.f)) - 0.5f);
@@ -14291,7 +16793,7 @@ static uint32_t lcd_mode(uint32_t now)   /* 0 a message, 1 the parameter, 2 the 
 {
     if (now < ui.msg_until) return 0u;
     if (ui.plist_until) return 2u;       /* (the patch list: the patch) */
-    if (ui.lastp && ui.edit_t && (int32_t)(now - ui.edit_t) < (int32_t)LCD_EDIT_MS) return 1u;   /* (signed: edit_t is
+    if ((ui.lastp && ui.edit_t && (int32_t)(now - ui.edit_t) < (int32_t)LCD_EDIT_MS) || tw_n(now)) return 1u;   /* (signed: edit_t is
                                           * now | 1, 1.18C46) */
     if (row_on() < 0) return 2u;         /* (HOME and the lists: no block) */
     return 3u;                           /* (a block: its name; the patch only on HOME) */
@@ -14302,8 +16804,10 @@ static uint32_t lcd_mode(uint32_t now)   /* 0 a message, 1 the parameter, 2 the 
  * (what the player changes) every 250 ms; the MIDI lights alone (their band only) every HOME_LIGHT_MS; the rest of
  * the connections when they change */
 #define HOME_FIG_MS 1000u
+#define HOME_MTR_MS 110u                 /* (1.19.65) the level meter's looks (about 9 a second) */
+#define HOME_MTR_HOLD 9u                 /* (its red after a clip: 9 looks, about a second) */
 #define HOME_LIGHT_MS 250u
-static uint32_t fnv(const void *p, uint32_t n)
+static __attribute__((noinline)) uint32_t fnv(const void *p, uint32_t n)
 {
     const uint8_t *b = p;
     uint32_t h = 2166136261u;
@@ -14319,6 +16823,18 @@ static uint32_t gui_gap(uint32_t base)   /* a figure's interval: longer under lo
     if (xr_t && (int32_t)(now - xr_t) < 5000) return base * 5u;   /* (signed: xr_t is now | 1, 1.18C46) */
     return pct >= 85u ? base * 3u : pct >= 70u ? base * 2u : base;
 }
+/* (1.19.65) the load as shown: a fresh reading replaces the value shown when it differs by 2 points or more, or by 1
+ * for two readings in a row (a real change shows within two looks; a reading that wobbles by a point does not make
+ * the figure jump). *t: the time of the look (now), its lowest bit set while a 1-point difference waits */
+static uint32_t cpu_calm(uint32_t shown, uint32_t *t, uint32_t now)
+{
+    const uint32_t f = UI_CPU(), d = f > shown ? f - shown : shown - f;
+    uint32_t w = 0;
+    if (d >= 2u || (d && (*t & 1u))) shown = f;
+    else if (d) w = 1u;
+    *t = (now & ~1u) | w;
+    return shown;
+}
 static void draw_home(uint32_t now)
 {
     static uint32_t t_fig, t_row2, t_light, sig_rest;
@@ -14333,12 +16849,38 @@ static void draw_home(uint32_t now)
         t_light = now;
         if (act != hm.act && !full && home_sig[1]) {   /* (the lights alone: their band) */
             hm.act = act;
-            draw_body_part(UI_ROW0_Y + UI_HOME_A, UI_BODY_H - UI_HOME_A, 0, 20, home_conn);
+            draw_body_part(UI_ROW0_Y + UI_HOME_A, UI_BODY_H - UI_HOME_A, 0, HOME_LY(0) + 24, home_conn);
         }
         hm.act = act;
+#ifdef HYB_MULTI
+        {   /* (1.19.65) the PART line's squares: a part lit while it sounded since the last look (its voices of the audio
+             * interrupt's blocks, stat_vab: A's in the low byte, B's above, gathered at every pass below into hm.pa's
+             * bits 4, 5: a sequencer's short note is seen), with the lights' rhythm, their band alone */
+            const uint8_t pa = (uint8_t)(hm.pa >> 4 & 3u);
+            if (pa != (hm.pa & 3u) && !full && home_sig[1]) {
+                hm.pa = pa;
+#ifdef APP_HOST_CMD
+                host_hf[7]++;
+#endif
+                draw_body_part(UI_ROW0_Y + UI_HOME_A, UI_BODY_H - UI_HOME_A, HOME_LY(2), HOME_LY(2) + 24, home_conn);
+            }
+            hm.pa = pa;
+        }
+#endif
     }
+#ifdef HYB_MULTI
+    if (eng.now == EN_ALL) {             /* (every pass: the parts sounding now, gathered for the next look) */
+        const uint32_t vab = stat_vab;
+        hm.pa |= (uint8_t)((vab & 0xFFu ? 0x10u : 0u) | (vab >> 8 & 0xFFu ? 0x20u : 0u));
+    }
+#endif
     hm.batt = (int8_t)plat_battery();    /* (the bar: with the connections) */
-    hm.usb = (uint8_t)(hm.batt == 4 || plat_midi_out_room(TO_USB) != 0u);
+    {
+        const int uh = plat_usb_host_state();   /* (1.19.57: the port a host: "HOST", lit with a device playing) */
+        hm.usb = uh != USBH_OFF ? (uint8_t)(uh == USBH_CONNECTED ? 3u : 2u)
+               : (uint8_t)(plat_usb_configured() || plat_midi_out_room(TO_USB) != 0u);   /* (1.19.59:
+                                          * the port configured, plat_battery's 4 up to 1.19.58) */
+    }
     hm.bt_off = set.ble_off;
     hm.bt = (uint8_t)plat_ble_state();
     hm.bt_host = (uint8_t)(plat_ble_connected() ? 2 : plat_ble_linked() ? 1 : 0);
@@ -14350,11 +16892,8 @@ static void draw_home(uint32_t now)
 #ifdef HYB_MULTI
     {   /* the parts: their patches, the mode, the part edited (the rows instead of Bluetooth's) */
         hm.mx_mode = set.mx_mode;
-        hm.mx_ed = ed_part;
-        hm.mx_ch = set.mo & MO_BOMNI ? 17u : set.mx_chb;   /* (1.19.4: B IN OMNI, 17) */
-        hm.mx_a[0] = hm.mx_b[0] = 0;
-        patch_label(hm.mx_a, ed_part ? patch_o : set.patch, ed_part ? shadow_o : shadow);
-        patch_label(hm.mx_b, ed_part ? set.patch : patch_o, ed_part ? shadow : shadow_o);
+        hm.mx_ch = set.mo & MO_BOMNI ? 17u : set.mx_chb;   /* (1.19.4: B IN OMNI, 17. 1.19.65: the patches' names and
+                                          * the part edited no longer on HOME: mx_ed, mx_a, mx_b stay empty) */
     }
 #endif
     sig = fnv(&hm.usb, 1u) ^ fnv(&hm.batt, 1u) ^ fnv(&hm.bt_off, (uint32_t)(sizeof hm - __builtin_offsetof(u_home_t, bt_off)));   /* (not
@@ -14364,20 +16903,47 @@ static void draw_home(uint32_t now)
         sig_rest = sig;
         draw_body(UI_ROW0_Y + UI_HOME_A, UI_BODY_H - UI_HOME_A, home_conn);
     }
+    {   /* (1.19.65) the level meter: the audio interrupt's peak since the last look (out_pk), every HOME_MTR_MS (more
+         * under load: gui_gap); a rise at once, a fall a segment a look, a clip's red held HOME_MTR_HOLD looks. Drawn
+         * alone (its 44 x 10 px) when what it shows changes */
+        static uint32_t t_mt PLAT_POOL;
+        if (full || now - t_mt >= gui_gap(HOME_MTR_MS)) {
+            const uint32_t v = out_pk, o = hm_mt;
+            uint32_t n = 0, r = o >> 4;
+            out_pk = 0;
+            t_mt = now;
+            while (n < 8u && (v & 0x1FFFFu) >= MT_T[n]) n++;
+            if (n + 1u < (o & 15u)) n = (o & 15u) - 1u;
+            r = v >> 31 ? HOME_MTR_HOLD : r ? r - 1u : 0u;
+            hm_mt = (uint8_t)(n | r << 4);
+            if (!full && home_sig[1] && ((o ^ hm_mt) & 15u || !(o >> 4) != !r)) {
+#ifdef APP_HOST_CMD
+                host_hf[6]++;
+#endif
+                part_bands(MT_X, MT_Y, MT_W, MT_H, home_meter);
+            }
+        }
+    }
     if (full || now - t_fig >= gui_gap(HOME_FIG_MS) || now - t_row2 >= 250u) {
         uint32_t s0, s1;
-        static uint32_t last0, last1;
-        int fig = full || now - t_fig >= gui_gap(HOME_FIG_MS);
+        static uint32_t last0, last1, xr, xr_t;
+        /* (1.19.65) the figures (the load, the peak, the voices) are taken by their clock alone, not at every whole
+         * draw: a whole draw (a turn, a button, the screen mirror's redraw) shows them as taken. Taken at once only
+         * when what the tile shows changes kind (ENGINE without the synth, one part or two) */
+        int fig = now - t_fig >= gui_gap(HOME_FIG_MS) || (full && (!hm.maxv != !!set.eng
+#ifdef HYB_MULTI
+                                                                 || !hm.vb != !(set.mx_mode != SY_M_SINGLE && !set.eng)
+#endif
+                                                                 ));
         t_row2 = now;
+        if (plat_xruns() != xr) { xr = plat_xruns(); if (!store_recent()) xr_t = now | 1u; }   /* (a flash write's:
+                                                     * no dropout. 1.19.65: looked at every 250 ms, not with the load) */
+        hm.xr = (uint8_t)(xr_t && (int32_t)(now - xr_t) < 5000);   /* (a dropout in the last 5 s: the peak red) */
         if (fig) {
-            t_fig = now;
-            static uint32_t xr, xr_t;
-            hm.cpu = (uint8_t)plat_cpu_pct();
-            hm.pk = (uint8_t)(blk_peak > 255u ? 255u : blk_peak);
-            blk_peak = 0;
-            if (plat_xruns() != xr) { xr = plat_xruns(); if (!store_recent()) xr_t = now | 1u; }   /* (a flash
-                                                     * write's: no dropout) */
-            hm.xr = (uint8_t)(xr_t && (int32_t)(now - xr_t) < 5000);   /* (a dropout in the last 5 s: the peak red) */
+            hm.cpu = cpu_calm(hm.cpu, &t_fig, now);   /* (t_fig: now, its low bit the calm's) */
+#ifdef APP_HOST_CMD
+            host_hf[0]++;
+#endif
             hm.voices = (uint8_t)(set.eng ? set.eng : stat_voices);   /* (ENGINE without the synth: its mode, maxv 0) */
             hm.maxv = (uint8_t)(set.eng ? 0 : GOV_MAX);
 #ifdef HYB_MULTI
@@ -14389,7 +16955,8 @@ static void draw_home(uint32_t now)
 #endif
         }
         hm.lat = set.lat;
-        hm.bpm = (uint8_t)((tp_run ? tp_run - 1u : shadow[TP_BYTE]) + 63u);   /* (the tempo running: tp_run) */
+        hm.bpm = (uint8_t)tp_show();     /* (the tempo running, tp_run; 1.19.59: an external clock's while one leads.
+                                          * Its low byte: the tile draws tp_show, ui.c) */
 #ifdef HYB_MULTI
         hm.hold = (uint8_t)(hold_on | (set.mx_mode >= SY_M_SPLIT ? hold_o << 1 : 0u));   /* (1.15: the other part's
                                           * HOLD too, HOME's tile; 1.16: SPLIT and CHANNELS, LAYER's one HOLD) */
@@ -14397,19 +16964,29 @@ static void draw_home(uint32_t now)
         hm.hold = hold_on;
 #endif
         hm.oct = set.oct;
-        hm.db = (int8_t)master_db();
         hm.tr = set.tr;
-        s0 = fnv(&hm.cpu, 4u) ^ fnv(&hm.bpm, 1u) ^ fnv(&hm.pk, 2u);   /* (the first line: CPU, voices, latency, BPM) */
+        s0 = fnv(&hm.cpu, 4u) ^ fnv(&hm.xr, 1u);   /* (1.19.65: the lower row: CPU (red after a dropout), voices,
+                                          * latency; the meter drawn alone) */
 #ifdef HYB_MULTI
         hm.cap = (uint8_t)voice_cap();
-        s0 ^= fnv(&hm.vb, 2u);
+        s0 ^= fnv(&hm.vb, 1u);           /* (1.19.65: the cap no longer shown) */
 #endif
-        s1 = fnv(&hm.hold, 1u) ^ fnv(&hm.oct, 2u) ^ fnv(&hm.tr, 1u);   /* (the second: HOLD, octave, volume, transpose) */
+        s1 = fnv(&hm.bpm, 1u) ^ fnv(&hm.hold, 1u) ^ fnv(&hm.oct, 1u) ^ fnv(&hm.tr, 1u);   /* (1.19.65: the upper row: BPM,
+                                          * HOLD, octave, transpose) */
+#ifdef APP_HOST_CMD
+        {
+            static int32_t shown = -1;
+            if (full || s0 != last0) host_hf[1]++;
+            if (full) host_hf[3]++;
+            if ((full || s0 != last0) && hm.cpu != shown) { host_hf[2]++; shown = hm.cpu; }
+        }
+#endif
         if (full) {
             draw_body(UI_ROW0_Y, UI_HOME_A, home_tiles);
         } else {
-            if (s0 != last0) draw_body_part(UI_ROW0_Y, UI_HOME_A, 0, 36, home_tiles);
-            if (s1 != last1) draw_body_part(UI_ROW0_Y, UI_HOME_A, 38, UI_HOME_A, home_tiles);
+            if (s1 != last1) draw_body_part(UI_ROW0_Y, UI_HOME_A, 0, HOME_TH, home_tiles);   /* (1.19.65: the rows' parts
+                                          * swapped: the upper row the player's, the lower the figures) */
+            if (s0 != last0) draw_body_part(UI_ROW0_Y, UI_HOME_A, HOME_TH + 2, UI_HOME_A, home_tiles);
         }
         last0 = s0;
         last1 = s1;
@@ -14430,19 +17007,27 @@ static int list_up(void)
     else if (ui.vl_until && p_list(ui.vl_p)) {
         uint32_t n = p_list(ui.vl_p), v = shadow[p_byte(ui.vl_p)];
 #ifdef HYB_SHIMMER
-        if (P_RT(ui.vl_p)) v = rt_idx(ui.vl_p, v);
+        if (P_RT(ui.vl_p)) {             /* (1.19.37: the lines, the hidden left out but the value's own: rt_line) */
+            v = rt_idx(ui.vl_p, v);
+            n = rt_line(ui.vl_p, n, v);
+            v = rt_line(ui.vl_p, v, v);
+        }
 #endif
         ls_set(vl_item, n, v < n ? v : n - 1u);
     } else if (ui.view == V_PLAYED && ui.pch)
-        ls_set(pc_item, pl_n + 2u, ui.psel);
+        ls_set(pc_item, pl_n + pc_nf(), ui.psel);   /* (1.19.11: the fixed choices PM_NF; 1.19.30: MASTER's 4) */
     else if (ui.view == V_PLAYED)
-        ls_set(pe_item, PC_N + 1u, ui.pcur);
+        ls_set(pe_item, PE_N + 1u, ui.pcur);
+    else if (ui.view == V_LIST && ubv.ue && ubv.pch)   /* (1.19.29) a USER block's knob: its choices */
+        ls_set(ub_pick_item, ub_ln(), ubv.ps);
+    else if (ui.view == V_LIST && ubv.ue)    /* (its knobs) */
+        ls_set(ub_pot_item, 5u, ubv.pc);
     else if (ui.view == V_LIST && ul.choosing)
-        ls_set(ch_item, U_NBLK + 1u, (uint32_t)(ul.ch + 1));
+        ls_set(ch_item, U_NBLK + UB_NB + 1u, (uint32_t)(ul.ch + 1));
     else if (ui.view == V_LIST)
-        ls_set(qa_item, QA_SLOTS + 1u, ul.cur);
+        ls_set(qa_item, ql_n(), ul.cur);
     else if (ui.view == V_GLIST)
-        ls_set(ui.menu == M_MTX ? mxl_item : gl_item, U_MENU[ui.menu].ng + 1u, ui.gcur);
+        ls_set(ui.menu == M_MTX ? mxl_item : gl_item, U_MENU[ui.menu].ng, ui.gcur);
     else if (se_on() && sqv.cp)          /* (a sequencer's EDIT > COPY TO) */
         ls_set(cp_item, cp_n(), sqv.cp - 1u);
     else if (se_on())                    /* (a sequencer's EDIT list) */
@@ -14475,11 +17060,11 @@ static void led_place(uint32_t slot, int32_t it, int on, int32_t y)   /* the row
     if (it < 0)
         return;
     for (k = 0; k < 4u; k++) {
-        uint32_t b = U_ROW[it].p[k].byte;
-        if (U_ROW[it].p[k].label[0] && (b == 67u || b == 79u || b == 128u + 7u)) {
+        uint32_t b = row_par((uint32_t)it, k)->byte;
+        if (row_par((uint32_t)it, k)->label && (b == 67u || b == 79u || b == 128u + 7u)) {
             led[slot].lfo = (int16_t)(b == 67u ? 0 : b == 79u ? 1 : 2);
-            led[slot].x = (int16_t)(4 + UI_COL_X(k) + UI_COL_C + UI_RKNOB / 2 - 2);   /* (the knob's top right) */
-            led[slot].y = (int16_t)(y + 2);
+            led[slot].x = (int16_t)(4 + UI_COL_X(k) + UI_COL_C + bl_g->kd / 2 - 2);   /* (the knob's top right) */
+            led[slot].y = (int16_t)(y + bl_g->ky);
             led[slot].on = (uint8_t)on;
             led[slot].st = 2u;
             return;
@@ -14518,19 +17103,121 @@ static void lfo_leds(uint32_t now)
     }
 }
 
+/* (1.19.35) the lit block's geometry: BLOCK VIEW TABS' taller one (bl_geo, ui.c), except over a matrix assign (its
+ * source and destination in full below it); STACK's and the dim one's 84 rows */
+static UI_SMALL int bl_tall(void) { return bv_tabs() && !(ui.view == V_GROUP && ui.menu == M_MTX); }
+static void bl_set(int on) { bl_g = &BL_GEO[on && bl_tall()]; }
 /* a row's place: a row (lit: K1..K4 on it), EDIT or BACK, or nothing */
-static void draw_place(int32_t it, int on, int32_t y, uint32_t slot)
+static UI_SMALL void draw_place(int32_t it, int on, int32_t y, uint32_t slot)
 {
+    bl_set(on);
     led_place(slot, it, on, y);
     if (on) {
         lit.it = (int16_t)it;
         lit.hl = (int8_t)ui.last;
+        lit_p2 = u_hp2;                  /* (1.19.48) */
         if (it >= 0) lit.big = (uint8_t)row_big((uint32_t)it, shadow);
     } else
         lit.dim = (int16_t)it;
     if (it >= 0) draw_row((uint32_t)it, on, shadow, y, slot, on ? ui.last : -1);
-    else if (it == RL_EDIT || it == RL_BACK) draw_entry(it == RL_EDIT ? "EDIT" : "BACK", on, y);
+    else if (it == RL_EDIT) draw_entry("EDIT", on, y);
     else lcd_fill(4, (uint32_t)y, 232, UI_ROW_H, U_BG);
+}
+
+/* (1.19.32, a test option; 1.19.33 short names in equal cells) GLO > BLOCK VIEW TABS: under the lit block, in the next
+ * block's place, one row of the list's names (the list SELECT steps through: HOME's blocks then EDIT, a menu's blocks
+ * then EDIT and BACK, a group's rows then BACK), every one in its short form (TB_SHORT, at most 4 characters) in one of
+ * TB_NC equal cells across the place: the current one in the list cursor's look, the ones before it dim, the following
+ * ones in the list lines' look, EDIT and BACK in the status grey. The current one sits in the middle cell; near the
+ * list's start and end the row stops at the list's first / last name and the highlight moves to the edge cells
+ * instead, so a step of SELECT moves either the highlight or the row by one cell, never both, and no cell is empty
+ * while the list has names there (a list shorter than the row: its names from the left). So a previous and a following
+ * name are always in view where they exist (two each where the list has them). No arrows (the owner: they take too
+ * much room): that more follow beyond an edge cell is shown by that cell's outer side left open (no width), and by
+ * the strip's "2/6". Computed as it is drawn (no RAM); the matrix group keeps its own view (mx_body) */
+#ifndef TB_NC
+#define TB_NC 5                          /* the cells (1.19.33: 5 in FONT_B; rendered against 4 in FONT_M, docs) */
+#endif
+#if TB_NC == 5
+#define TB_F FONT_B
+#define TB_H 30                          /* a cell: TB_W x TB_H, TB_GAP between two: 5 x 44 + 4 x 3 = 232 */
+#define TB_W 44
+#define TB_GAP 3
+#else
+#define TB_F FONT_M
+#define TB_H 34                          /* (4 x 56 + 3 x 2 = 230: FONT_M's widest short names, 53, just fit) */
+#define TB_W 56
+#define TB_GAP 2
+#endif
+#ifndef TB_LOW
+#define TB_LOW 1                         /* (1.19.35) the tab row at the body's bottom (0: right under the lit block) */
+#endif
+#define TB_LIT_H (rl_item_lit() >= 0 && bl_tall() ? BL_TABS_H : UI_ROW_H)   /* (the lit place's height: a block's in
+                                          * TABS, EDIT's or BACK's place 84) */
+#define TB_Y (TB_LOW ? UI_ROW0_Y + UI_BODY_H - TB_H - 1 : UI_ROW0_Y + TB_LIT_H + 6)
+/* the blocks' short names (U_ROW's blocks, U_NBLK, in U_ROW's order; 4 characters, a shorter one NUL-padded): USER n
+ * "USR n" and a group's rows "PG n" by rule (tb_name), EDIT and BACK as they are */
+static const char TB_SHORT[U_NBLK][4] = {"DLY", "REV", "D/R", "DMOD", "PHAS", "CHOR", "DIST", "FLT1", "FLT2", "FLTM",
+                                         "OSC1", "OSC2", "OSC3", "FM", "MIX", "MIX2", "AENV", "FENV", "LFO1", "LFO2",
+                                         "LFO3", "ARP", "GRV", "LVL",
+#ifdef HYB_SHIMMER
+                                         "SHIM",
+#endif
+                                         "SLP", "FVEL", "VOIC", "BEND", "1SET", "1MOD", "2SET", "2MOD", "3SET"};   /* (1.19.36:
+                                          * ENV's SLOPES; 1.19.37: SEL 1's FILT VELO, SEL 2's VOICE and BEND; 1.19.40:
+                                          * the LFO menu's LFO n SET and LFO n MOD, the digit first as in DELAY MOD's
+                                          * DMOD) */
+static UI_LATE int32_t rl_item_lit(void) { return ui.view == V_QUICK ? (int32_t)ui.sec : rl_item(ui.pos); }
+static UI_LATE uint32_t tb_n(void)       /* the tabs: the blocks (rows), then EDIT where groups or the slots follow */
+{
+    return ui.view == V_QUICK ? qa_count() + 1u : rl_n() + (ui.view == V_MENU && U_MENU[ui.menu].ng);
+}
+static UI_LATE int32_t tb_item(uint32_t i)
+{
+    return ui.view != V_QUICK ? rl_item(i) : i < qa_count() ? qa_nth(i) : RL_EDIT;
+}
+static UI_LATE int32_t tb_cur(void) { return ui.view == V_QUICK ? (int32_t)ui.qpos - 1 : (int32_t)ui.pos; }
+static UI_LATE int32_t tb_s0(void)       /* the list's place in the first cell */
+{
+    const int32_t s = tb_cur() - TB_NC / 2, m = (int32_t)tb_n() - TB_NC;
+    return s > m ? (m > 0 ? m : 0) : s > 0 ? s : 0;
+}
+static UI_LATE void tb_name(int32_t it, char *s)   /* item it's short name into s (5 bytes) */
+{
+    uint32_t k;
+    s[4] = 0;
+    if (it < 0) { for (k = 0; k < 4; k++) s[k] = "EDIT"[k]; return; }
+    if (it < (int32_t)U_NBLK) { for (k = 0; k < 4; k++) s[k] = TB_SHORT[it][k]; return; }
+    s[0] = 'P'; s[1] = 'G'; s[2] = ' ';
+    if (it >= (int32_t)ROW_USER) { s[0] = 'U'; s[1] = 'S'; s[2] = 'R'; it -= (int32_t)ROW_USER; }
+    else it -= (int32_t)group_r0(ui.grp);
+    s[3] = (char)('1' + it);
+}
+static UI_LATE void tb_body(int32_t h)
+{
+    const int32_t n = (int32_t)tb_n(), c = tb_cur(), s0 = tb_s0();
+    int32_t k;
+    char s[5];
+    (void)h;
+    for (k = 0; k < TB_NC && s0 + k < n; k++) {
+        const int32_t i = s0 + k, it = tb_item((uint32_t)i), x = k * (TB_W + TB_GAP), d = i == c ? 0 : i < c ? 2 : 1;
+        const uint16_t bg = d ? U_ROWOFF : U_CUR;
+        u_frame(x, 0, TB_W, TB_H, d ? U_BORDER : U_CUR, bg);
+        if (!k && i) cv_rect(x, 1, 1, TB_H - 2, bg);   /* (more before it: its outer side open) */
+        if (k == TB_NC - 1 && i + 1 < n) cv_rect(x + TB_W - 1, 1, 1, TB_H - 2, bg);
+        tb_name(it, s);
+        cv_text(x + (TB_W - text_w(&TB_F, s)) / 2, (TB_H - TB_F.h) / 2, &TB_F, s,
+                !d ? U_ONCUR : d == 2 ? RGB(110, 110, 116) : it < 0 ? U_STATUS : U_TEXT);   /* (the ones before it: 1.19.32's
+                                          * RGB(80, 80, 86) lifted for FONT_B's thinner strokes) */
+    }
+}
+static void tb_draw(void)                /* the row under the lit place (its LFO light none: draw's d_rows); 1.19.35: the
+                                          * rows between them and under it cleared */
+{
+    const int32_t y0 = UI_ROW0_Y + TB_LIT_H, y = TB_Y;
+    lcd_fill(4, (uint32_t)y0, 232, (uint32_t)(y - y0), U_BG);
+    draw_body(y, TB_H, tb_body);
+    lcd_fill(4, (uint32_t)(y + TB_H), 232, (uint32_t)(UI_ROW0_Y + UI_BODY_H - y - TB_H), U_BG);
 }
 
 /* FX's blocks follow the delay / reverb mode (ui.c fx_class), whatever changed it (its knob, a patch, MIDI): the
@@ -14559,6 +17246,9 @@ static void fx_follow(void)
     nb = (uint8_t)n;
 }
 
+#ifdef APP_HOST_CMD
+static int8_t py_thf = -1;               /* (the host's "pytheme": PLAY mode's page in theme n, for the renders) */
+#endif
 static UI_LATE void ui_theme_follow(void)        /* the colours: the part edited's; SEQ B's page part B's (green), SEQ
                                           * A's part A's; the drums' pages (DRUM SEQ, DRUM KIT) amber (UI_LATE: the
                                           * flash's code before the engine's stays short) */
@@ -14577,8 +17267,355 @@ static UI_LATE void ui_theme_follow(void)        /* the colours: the part edited
     uint32_t th = ui.view == V_DRUM || ui.view == V_KIT ? U_TH_DRUM : 0u;
 #endif
     if (fv.ed) th = U_TH_GREY;           /* (1.18C33: the favorites editor) */
+#ifdef APP_HOST_CMD
+    if (py_thf >= 0 && play_on()) th = (uint32_t)py_thf;   /* (the host's "pytheme") */
+#endif
     if (u_th != &U_THEMES[th]) { u_theme(th); view_reset(); }
 }
+/* ------------------------------------------------------------------------------- PLAY mode's page (1.19.34) ---
+ * Under the strip (171 rows of the body): K1..K4 as a row of four cells (56 x 53: the parameter's label, its value
+ * large, a thin value bar); below them at the left a 2 x 2 grid of the same cells as the panel's controls sit: MASTER,
+ * SELECT / PRESET, ALGO; at the right the status area (114 x 112) in four lines, the label left, the figure right
+ * (1.19.36: the labels FONT_B, the figures FONT_L, py_sdraw): BPM, VOICES, HOLD, CPU (1.19.36: no note lamp). The
+ * control turned last framed (MASTER too: its pot moved, py.mm).
+ * A cell: numbers in the largest font that fits the value and both of the parameter's ends (no jump while turning),
+ * text in the largest that fits; a bipolar parameter's bar from the middle (a tick there); SMART an S at the right;
+ * an idle parameter "--", its bar grey. PRESET: the patch's tag (FONT_M) and its name small in the bar's place (an
+ * empty slot: INIT, as the lists). MASTER on the master volume: "VOL dB", the bar the pot; on a parameter (1.19.30's
+ * pick-up, mst): before the pot picked it up the value dim, the bar's fill dimmed and a hollow mark on the bar at the
+ * pot's place (the pot has to cross the fill's end); once picked up the mark gone, the value white.
+ * Drawn whole (ui.d_rows), else the cells framed before and now (a turn), MASTER's cell when what it shows changed,
+ * a status line alone when its figure changed. Integer maths only */
+#define PY_F_ UI_LATE UI_SMALL
+#define PY_CW 56                         /* a cell: width (a column of 58 less the gap), height */
+#define PY_CH 53
+#define PY_SX 117                        /* the status area: left, top, width, height (in the body) */
+#define PY_SY 59
+#define PY_SW 114
+#define PY_SH (UI_BODY_H - PY_SY)
+#define PY_LP 28                         /* a status line's pitch */
+/* (1.19.36) the status lines: the label left (all four at the same x), the figure right, both drawn again together
+ * when the figure changes (the line's inside, 110 x 26). The labels in FONT_B, light grey; the figures white (the
+ * brightest: 1.19.34 drew BPM and HOLD's ON in the accent, dark on the LCD) in FONT_L, VOICES' in FONT_M (its widest,
+ * "14/14", is 78 px in FONT_L: with any label beside it more than the line's 102; in FONT_M 58, its label VOIC 28);
+ * "the beat runs / a clock comes in" and "HOLD on" turn the line's label to the theme's light accent (U_LCDTXT).
+ * 1.19.34's note lamp is gone */
+#define PY_LF (&FONT_B)                  /* the labels' font */
+#ifndef PY_LBC
+#define PY_LBC RGB(200, 200, 206)        /* a label (below the figures' white, above U_STATUS's 154) */
+#endif
+#ifndef PY_LBA
+#define PY_LBA U_LCDTXT                  /* a label in the accent state (A 255, 122, 82; B green, drums amber) */
+#endif
+enum { PY_BPM, PY_VOI, PY_HOLD, PY_CPU, PY_NK };   /* the status lines top to bottom */
+static const char *const PY_LB[PY_NK] = {"BPM", "VOIC", "HOLD", "CPU"};
+static const felucca_font_t *const PY_VF[PY_NK] = {&FONT_L, &FONT_M, &FONT_L, &FONT_L};   /* the figures' fonts */
+static const uint8_t PY_VFY[PY_NK] = {14, 11, 14, 14};   /* (their ink's middle below the text's top, PY_VY) */
+static const uint8_t PY_X[PC_N + 1u] = {0, 58, 116, 174, 58, 0, 58, 0};   /* the cells (K1..K4, SELECT, PRESET, ALGO,
+                                          * MASTER): their top left in the body */
+static const uint8_t PY_Y[PC_N + 1u] = {0, 0, 0, 0, PY_SY, 118, 118, PY_SY};
+static const felucca_font_t *const PY_FN[4] = {&FONT_L, &FONT_M, &FONT_B, &FONT_XS};   /* a value's font, largest first */
+static const uint8_t PY_VY[4] = {14, 11, 7, 7};   /* (its ink's middle below the text's top) */
+#ifdef APP_HOST_CMD
+static int16_t py_fcpu = -1, py_fvoi = -1;   /* (the host's "pyfake") */
+#endif
+typedef struct {
+    char lb[16], s[24], nm[12];          /* the label, the value; PRESET: the patch's name */
+    uint8_t r, sm, idle, bi, pre;        /* the value's font (PY_FN); SMART; idle ("--"); bipolar; PRESET */
+    uint8_t a, b, gh;                    /* the bar's fill from a to b (of 48); MASTER not picked up: the pot's mark + 1 */
+} py_cell_t;
+static PY_F_ uint32_t py_fit(const char *s, uint32_t r)   /* the largest font from r on that s fits a cell in */
+{
+    while (r < 3u && text_w(PY_FN[r], s) > PY_CW - 4) r++;
+    return r;
+}
+static PY_F_ void py_cut(char *s, const felucca_font_t *f, int32_t w)   /* s cut to w pixels */
+{
+    uint32_t n = text_len(s);
+    while (n > 1u && text_w(f, s) > w) s[--n] = 0;
+}
+static PY_F_ void py_ctext(int32_t cx, int32_t y, const felucca_font_t *f, const char *s, uint16_t c)   /* centred on cx */
+{
+    cv_text(cx - text_w(f, s) / 2, y, f, s, c);
+}
+static PY_F_ int py_val(uint32_t c, py_cell_t *k)   /* cell c's content (0: none) */
+{
+    const u_param_t *p = c < PC_N ? pv.p[c] : mst.p;
+    uint32_t v, mx, b;
+    __builtin_memset(k, 0, sizeof *k);
+    k->sm = c < PC_N ? pv.smart[c] : mst.sm;
+    if (!p) {                            /* MASTER on the master volume: dB, the bar the pot (held: its place) */
+        int32_t db;
+        if (c < PC_N) return 0;
+        db = master_db();
+        text_cat(k->lb, "VOL dB");
+        if (db <= -99) text_cat(k->s, "OFF"); else put_sint(k->s, db, 0);
+        v = app_mfz ? app_mfz - 1u : plat_master();
+        mx = 4096u;
+        k->r = (uint8_t)py_fit("-88", py_fit(k->s, 0));
+    } else {
+        v = pv_v(p);
+        if (p->kind == V_BPM) v = tp_kv(v);   /* (1.19.59) */
+        mx = p_max(p);
+        if (v > mx) v = mx;
+        k->bi = p->kind == V_BI || p->kind == V_SEMI;
+        text_cat(k->lb, p_label(p));
+        value_text(p, v, k->s);
+        if (p->kind == V_SHAPE && text_w(&FONT_B, k->s) > PY_CW - 4) put_sint(k->s, (int32_t)v, 0);   /* (too long: the
+                                          * number) */
+        k->r = (uint8_t)py_fit(k->s, 0);
+        if ((k->s[0] >= '0' && k->s[0] <= '9') || ((k->s[0] == '-' || k->s[0] == '+') && k->s[1] >= '0' && k->s[1] <= '9')) {   /* (a number: the font its ends fit too) */
+            char e[24];
+            e[0] = 0; value_text(p, 0, e); k->r = (uint8_t)py_fit(e, k->r);
+            e[0] = 0; value_text(p, mx, e); k->r = (uint8_t)py_fit(e, k->r);
+        }
+        if (p_idle(p)) {
+            k->s[0] = k->s[1] = '-'; k->s[2] = 0;
+            k->idle = 1;
+        }
+        if (c == PC_N && mst.on && !mst.pk && !p_parta(p) && !P_BTOFF(p)) {   /* (not picked up: the pot's place) */
+            b = plat_master() * 3u / 256u;   /* (of 48) */
+            k->gh = (uint8_t)(1u + (b > 47u ? 47u : b));
+        }
+        if (p == &P_PRE) {               /* PRESET: the tag (FONT_M at most), the name */
+            uint32_t i, n = 0;
+            k->pre = 1;
+            k->r = (uint8_t)py_fit(k->s, 1);
+            if (patch_pick(set.patch) && !ub_filled(set.patch - PU_0)) text_cat(k->nm, "INIT");   /* (an empty slot) */
+            else {
+                for (i = 0; i < 10u; i++) {
+                    const char ch = (char)shadow[240u + i];
+                    k->nm[n++] = ch >= 32 && ch < 127 ? ch : ' ';
+                }
+                while (n && k->nm[n - 1u] == ' ') n--;
+                k->nm[n] = 0;
+            }
+        }
+    }
+    b = (v * 48u + mx / 2u) / mx;
+    k->b = (uint8_t)b;
+    if (k->bi) {
+        k->a = (uint8_t)(b < 24u ? b : 24u);
+        k->b = (uint8_t)(b > 24u ? b : 24u);
+    }
+    return 1;
+}
+#ifdef APP_HOST_CMD
+static uint8_t py_lbm;                   /* (1.19.35, a proposal rendered on the host only, "pylbm N"): the cells' labels as
+                                          * the blocks' short names (p_short) in FONT_B (1) or FONT_M (2); 0 as built */
+#endif
+static PY_F_ void py_cell(uint32_t c)
+{
+    py_cell_t k;
+    const int32_t x = PY_X[c] - py.ox, y = PY_Y[c] - py.oy, bx = x + 4, by = y + 44;
+    const uint16_t bg = mix565(U_BG, u_acc, 28u), lc = RGB(242, 242, 243),
+                   rim = (int32_t)c == py.hl || (int32_t)c == py.h2 ? U_LCDTXT : U_BORDER;
+    const felucca_font_t *f;
+    u_frame(x, y, PY_CW, PY_CH, rim, bg);
+    if (rim == U_LCDTXT) u_frame(x + 1, y + 1, PY_CW - 2, PY_CH - 2, rim, bg);
+    if (!py_val(c, &k)) return;
+#ifdef APP_HOST_CMD
+    if (py_lbm && (c < PC_N ? pv.p[c] : mst.p) && !k.pre) {   /* (the proposal: a larger short label, the S beside it) */
+        const felucca_font_t *lf = py_lbm == 1u ? &FONT_B : &FONT_M;
+        const char *l = p_short(c < PC_N ? pv.p[c] : mst.p);
+        int32_t lx;
+        const int32_t w = ink_w(lf, l, &lx), cx = x + PY_CW / 2 - (k.sm ? 5 : 0);
+        cv_text(cx - w / 2 - lx, y + (py_lbm == 1u ? 1 : -2), lf, l, lc);
+        if (k.sm) cv_text(x + PY_CW - 4 - text_w(&FONT_XS, "S"), y + 3, &FONT_XS, "S", u_acc);
+        k.lb[0] = 0;
+    } else
+#endif
+    py_cut(k.lb, &FONT_XS, k.sm ? PY_CW - 14 : PY_CW - 6);
+#ifdef APP_HOST_CMD
+    if (!k.lb[0]) ;
+    else
+#endif
+    if (k.sm) {                          /* (SMART: the label left, an S at the right) */
+        cv_text(x + 4, y + 3, &FONT_XS, k.lb, lc);
+        cv_text(x + PY_CW - 4 - text_w(&FONT_XS, "S"), y + 3, &FONT_XS, "S", u_acc);
+    } else
+        py_ctext(x + PY_CW / 2, y + 3, &FONT_XS, k.lb, lc);
+    f = PY_FN[k.r];
+    py_cut(k.s, f, PY_CW - 4);
+    if (k.pre) {
+        py_ctext(x + PY_CW / 2, y + 28 - PY_VY[k.r], f, k.s, U_VALON);
+        py_cut(k.nm, &FONT_XS, PY_CW - 4);
+        py_ctext(x + PY_CW / 2, y + 37, &FONT_XS, k.nm, RGB(200, 200, 206));
+        return;
+    }
+    py_ctext(x + PY_CW / 2, y + 29 - PY_VY[k.r], f, k.s, k.idle ? RGB(150, 150, 156) : k.gh ? RGB(140, 140, 146) : U_VALON);
+    cv_rect(bx, by, 48, 4, U_TRACK);     /* the bar */
+    if (k.b > k.a) cv_rect(bx + k.a, by, k.b - k.a, 4, k.idle ? RGB(92, 92, 99) : k.gh ? mix565(U_TRACK, u_acc, 150u) : u_acc);
+    if (k.bi) cv_rect(bx + 24, by - 2, 1, 8, U_TEXT);
+    if (k.gh) {                          /* the pot's place: a white mark, hollow (not the value) */
+        cv_rect(bx + k.gh - 3, by - 4, 5, 12, U_TEXT);
+        cv_rect(bx + k.gh - 2, by - 3, 3, 10, bg);
+    }
+}
+static PY_F_ void py_sreg(uint32_t i, int32_t *x, int32_t *y)   /* status line i's inside: its top left (110 x 26) */
+{
+    *x = PY_SX + 2;
+    *y = PY_SY + (int32_t)i * PY_LP + 1;
+}
+static PY_F_ int py_stext(uint32_t i, uint32_t v, char *s)   /* status line i's text for its figure v; 1: the line in
+                                          * the accent state (its label in the light accent) */
+{
+    s[0] = 0;
+    if (i == PY_BPM) {                   /* (bit 15: the beat runs or a clock comes in) */
+        put_sint(s, (int32_t)(v & 0x7FFFu), 0);
+        return (int)(v >> 15);
+    }
+    if (i == PY_VOI) {                   /* (n / the limit; ENGINE without the synth: "--") */
+        if (v >> 8) {
+            put_sint(s, (int32_t)(v & 255u), 0);
+            text_cat(s, "/");
+            put_sint(s + text_len(s), (int32_t)(v >> 8), 0);
+        } else
+            text_cat(s, "--");
+    } else if (i == PY_HOLD) {           /* (the part edited's; SPLIT: the other's "A ON" / "B ON", as HOME's tile) */
+#ifdef HYB_MULTI
+        text_cat(s, v & 1u ? "ON" : v ? (ed_part ? "A ON" : "B ON") : "OFF");
+#else
+        text_cat(s, v ? "ON" : "OFF");
+#endif
+        return (int)(v & 1u);
+    } else if (i == PY_CPU) {
+        put_sint(s, (int32_t)v, 0);
+        text_cat(s, "%");
+    }
+    return 0;
+}
+static PY_F_ void py_sdraw(uint32_t i)   /* status line i: its label and figure (its inside, the background first) */
+{
+    int32_t x, y;
+    char s[12];
+    int a;
+    py_sreg(i, &x, &y);
+    x -= py.ox;
+    y -= py.oy;
+    cv_rect(x, y, PY_SW - 4, PY_LP - 2, U_ROWOFF);
+    a = py_stext(i, py.k[i], s);
+    cv_text(x + 4, y + 13 - 7, PY_LF, PY_LB[i], a ? PY_LBA : PY_LBC);   /* (the ink's middles on the line's) */
+    cv_text(x + PY_SW - 8 - text_w(PY_VF[i], s), y + 13 - (int32_t)PY_VFY[i], PY_VF[i], s, C_WHITE);
+}
+static PY_F_ void py_body(int32_t h)     /* the whole page */
+{
+    const int32_t x = PY_SX - py.ox, y = PY_SY - py.oy;
+    uint32_t i;
+    (void)h;
+    for (i = 0; i <= PC_N; i++)
+        py_cell(i);
+    u_frame(x, y, PY_SW, PY_SH, U_BORDER, U_ROWOFF);
+    for (i = 0; i < PY_NK; i++) {
+        if (i) cv_rect(x + 4, y + (int32_t)i * PY_LP, PY_SW - 8, 1, U_RULE);
+        py_sdraw(i);
+    }
+}
+static PY_F_ void py_one(int32_t h)      /* a part alone (py.what: a cell, or 8 + a status line's figure) */
+{
+    (void)h;
+    if (py.what <= PC_N) py_cell(py.what); else py_sdraw(py.what - 8u);
+}
+static PY_F_ void py_part(uint32_t w)    /* a part alone, in a canvas of its size */
+{
+    int32_t x = PY_X[w & 7u], y = PY_Y[w & 7u];
+    if (w > PC_N) py_sreg(w - 8u, &x, &y);
+    py.ox = (int16_t)x;
+    py.oy = (int16_t)y;
+    py.what = (uint8_t)w;
+    if (w > PC_N) part_bands(x, y, PY_SW - 4, PY_LP - 2, py_one);
+    else part_bands(x, y, PY_CW, PY_CH, py_one);
+    py.ox = py.oy = 0;
+}
+static PY_F_ void py_poll(uint32_t now, int full, uint16_t *k)   /* the status's figures now */
+{
+    if (now - py.tf >= gui_gap(HOME_FIG_MS) || (full && !py.voi != !!set.eng)) {   /* (the load and the voices once a
+                                          * second, as HOME's tiles; 1.19.65: by the clock alone, a whole draw shows
+                                          * them as taken) */
+        py.cpu = (uint8_t)cpu_calm(py.cpu, &py.tf, now);   /* (1.19.65: as HOME's) */
+#ifdef APP_HOST_CMD
+        host_hf[4]++;
+#endif
+#ifdef APP_HOST_CMD
+        if (py_fcpu >= 0) py.cpu = (uint8_t)py_fcpu;   /* (the host's "pyfake": the renders show a load) */
+#endif
+        py.voi = (uint16_t)(set.eng ? 0u : (stat_voices > 255u ? 255u : stat_voices) | GOV_MAX << 8);
+#ifdef APP_HOST_CMD
+        if (py_fvoi >= 0 && !set.eng) py.voi = (uint16_t)((uint32_t)py_fvoi | GOV_MAX << 8);   /* (the host's "pyfake") */
+#endif
+    }
+#ifdef HYB_MULTI
+    k[PY_BPM] = (uint16_t)ln_bpm();      /* (an external clock's tempo while it leads, else the one set) */
+    k[PY_HOLD] = (uint16_t)(hold_on | (set.mx_mode >= SY_M_SPLIT ? (uint32_t)hold_o << 1 : 0u));
+#else
+    k[PY_BPM] = (uint16_t)tp_show();
+    k[PY_HOLD] = hold_on;
+#endif
+    if (sp_runs() || S.xclk_on) k[PY_BPM] |= 0x8000u;
+    k[PY_VOI] = py.voi;
+    k[PY_CPU] = py.cpu;
+}
+static PY_F_ uint32_t py_msig(void)      /* MASTER's cell: what it shows (its signature) */
+{
+    py_cell_t k;
+    py_val(PC_N, &k);
+    return fnv(&k, sizeof k);
+}
+static PY_F_ void py_frame(uint32_t now) /* draw(): PLAY mode's page, all of it or the parts changed */
+{
+    const uint32_t pot = plat_master();
+    uint16_t k[PY_NK];
+    uint32_t i, m;
+    int8_t hl, h2;
+    if ((pot > py.pot ? pot - py.pot : py.pot - pot) >= 48u) {   /* (MASTER moved: its cell framed) */
+        py.pot = (uint16_t)pot;
+        ui.last = -1;
+        py.mm = 1;
+    }
+    if (ui.last >= 0) py.mm = 0;
+    hl = (int8_t)(ui.last >= 0 ? ui.last : py.mm ? (int32_t)PC_N : -1);
+    {   /* (1.19.48) two controls held: the other one's cell framed too */
+        const tw_t *e = tw_two(now, hl);
+        h2 = (int8_t)(e && (e->col == PC_N || (e->col < PC_N && pv.p[e->col] == e->p)) ? (int32_t)e->col : -1);
+    }
+    py_poll(now, ui.d_rows, k);
+    m = py_msig();
+    if (ui.d_rows) {
+        ui.d_rows = ui.d_col = 0;
+        lit.it = lit.dim = -1;
+        led[0].lfo = led[1].lfo = -1;
+        pv_fill();
+        py.hl = hl;
+        py.h2 = h2;
+        py.msig = py_msig();
+        __builtin_memcpy(py.k, k, sizeof k);
+        draw_body(UI_ROW0_Y, UI_BODY_H, py_body);
+        return;
+    }
+    if (ui.d_col || hl != py.hl || h2 != py.h2) {   /* (a turn: the cell framed before and the one now; 1.19.48: the
+                                          * second frame's too) */
+        const int8_t old = py.hl, o2 = py.h2;
+        ui.d_col = 0;
+        py.hl = hl;
+        py.h2 = h2;
+        if (old >= 0 && old != hl && old != h2) py_part((uint32_t)old);
+        if (o2 >= 0 && o2 != hl && o2 != h2 && o2 != old) py_part((uint32_t)o2);
+        if (hl >= 0) py_part((uint32_t)hl);
+        if (h2 >= 0 && h2 != hl) py_part((uint32_t)h2);
+        if (hl == (int8_t)PC_N || old == (int8_t)PC_N || h2 == (int8_t)PC_N || o2 == (int8_t)PC_N) py.msig = m;
+    }
+    if (m != py.msig) { py.msig = m; py_part(PC_N); }
+    for (i = 0; i < PY_NK; i++)
+        if (k[i] != py.k[i]) {
+#ifdef APP_HOST_CMD
+            if (i == PY_CPU) host_hf[5]++;
+#endif
+            py.k[i] = k[i];
+            py_part(8u + i);
+        }
+}
+
+static int pv_pb = -9;                  /* PLAY mode's battery bar as drawn (pv_batt; -9 none; app_redraw: unknown) */
 static void draw(void)
 {
     uint32_t now = plat_ms();
@@ -14590,15 +17627,15 @@ static void draw(void)
     ui_theme_follow();
     {   /* PLAY mode: the battery, a thin bar under the controls (0.63: the strip's icon went in 0.57), drawn again
          * only when its level changes; gone with PLAY mode */
-        static int pb = -9;
         const int b = ui.view == V_PLAY ? plat_battery() : -9;
-        if (b != pb) { pv_batt(b); pb = b; }
+        if (b != pv_pb) { pv_batt(b); pv_pb = b; }
     }
     if (ui.d_lcd) {                      /* the LCD strip: a message; a parameter turned in the last LCD_EDIT_MS
                                          * (its name and value); else the patch and the block in turn; in the lists
                                          * the line under the cursor */
         char a[24], v[24];
         uint32_t m = lcd_mode(now);
+        int two = 0;
         ui.d_lcd = 0;
         a[0] = v[0] = 0;
         if (m == 0) {
@@ -14606,13 +17643,20 @@ static void draw(void)
             text_cat(v, ui.msg[1]);
         } else if (pk_lcd(a, v)) {       /* (1.18C33: a pattern left with edits that fit nowhere: asked) */
         } else if (m == 1) {
-            p_name(ui.lastp, a);
-            strip_text(ui.lastp, shadow[p_byte(ui.lastp)], v);
+            const uint32_t n2 = tw_n(now);
+            if (n2 == 2u) two = 1;       /* (1.19.48: two controls held: both, tw_draw) */
+#ifdef HYB_MULTI
+            else if (n2 && (tw[tw_on(0u, now) ? 0 : 1].kind & TW_CC)) cs_text(&tw[tw_on(0u, now) ? 0 : 1], a, v);
+#endif
+            else {
+                p_name(ui.lastp, a);
+                strip_text(ui.lastp, shadow[p_byte(ui.lastp)], v);
+            }
         } else if (m == 3) {             /* the block: its name, its place in the list */
             char t[6];
             uint32_t pos = ui.view == V_QUICK ? ui.qpos : ui.pos + 1u,
                      n = ui.view == V_QUICK ? qa_count() : ui.view == V_GROUP ? U_GRP[ui.grp].nr : menu_nb(ui.menu, shadow);
-            text_cat(a, U_ROW[ui.sec].tag);
+            text_cat(a, row_tag(ui.sec));
             put_sint(v, (int32_t)pos, 0); text_cat(v, "/"); put_sint(t, (int32_t)n, 0); text_cat(v, t);
         } else if (ui.plist_until)
             pl_lcd(a, v);                /* (1.18C33: the favorites' hints) */
@@ -14630,21 +17674,20 @@ static void draw(void)
 #endif
         else if (ui.view == V_GLO)
             glo_lcd(a, v);
-        else if (ui.view == V_LIST) {    /* the list: the slot under the cursor, or BACK */
-            if (ul.cur >= QA_SLOTS) text_cat(a, "BACK");
-            else {
+        else if (ui.view == V_LIST && ubv.ue)
+            ub_lcd(a, v);                /* (1.19.29: a USER block's knobs) */
+        else if (ui.view == V_LIST) {    /* the list: the slot under the cursor (its EDIT USER line) */
+            int ed;
+            const int32_t sl = ql_slot(ul.cur, &ed);
+            if (sl >= 0) {
                 text_cat(a, "SLOT ");
-                put_sint(a + 5, ul.cur + 1, 0);
-                if (ul.choosing) text_cat(v, ul.ch < 0 ? "EMPTY" : U_ROW[ul.ch].tag);
+                put_sint(a + 5, sl + 1, 0);
+                if (ed) { text_cat(v, "EDIT "); text_cat(v, UB_TAG[set.qa[sl] - QA_USER]); }
+                else if (ul.choosing) text_cat(v, ul.ch < 0 ? "EMPTY" : row_tag(qa_row(ch_qa(ul.ch))));
             }
-        } else if (ui.view == V_QUICK && ui.qpos > qa_count())   /* the EDIT entry */
-            text_cat(a, "EDIT");
-        else if (ui.view == V_GLIST) {   /* a menu's groups: the menu, the line under the cursor */
+        } else if (ui.view == V_GLIST) {   /* a menu's groups: the menu, EDIT */
             text_cat(a, U_MENU[ui.menu].name);
-            text_cat(v, ui.gcur < U_MENU[ui.menu].ng ? "EDIT" : "BACK");
-        } else if (ui.view == V_MENU || ui.view == V_GROUP) {   /* on EDIT or BACK */
-            text_cat(a, ui.view == V_GROUP ? U_GRP[ui.grp].name : U_MENU[ui.menu].name);
-            text_cat(v, rl_item(ui.pos) == RL_EDIT ? "EDIT" : "BACK");
+            text_cat(v, "EDIT");
         } else
             patch_line(a);
 #ifdef HYB_MULTI
@@ -14653,11 +17696,15 @@ static void draw(void)
             if (m) ln_vq = 0;
             if (lt != lcd_th) { lcd_th = lt; lcd_la[0] = 0; }   /* (the strip: all of it again in another colour) */
             u_th = lt;
-            draw_lcd(a, v, -1);
+            if (two) tw_draw(); else draw_lcd(a, v, -1);
             u_th = keep;
+#ifdef APP_HOST_CMD
+            if (!two) { snprintf(host_sa, sizeof host_sa, "%s", a); snprintf(host_sv, sizeof host_sv, "%s", v); }
+#endif
         }
 #else
-        draw_lcd(a, v, -1);              /* (no battery in the strip: its room for the text; HOME has the bar) */
+        if (two) tw_draw();
+        else draw_lcd(a, v, -1);         /* (no battery in the strip: its room for the text; HOME has the bar) */
 #endif
     }
     ui.d_tabs = 0;                       /* (no tab line: the block's name shows in the LCD strip) */
@@ -14715,39 +17762,49 @@ static void draw(void)
     }
 #endif
     if (ui.view == V_PLAY) {             /* PLAY mode: all of it, or the control turned (and the one framed before) */
-        if (ui.d_rows) {
-            ui.d_rows = ui.d_col = 0;
-            lit.it = lit.dim = -1;
-            led[0].lfo = led[1].lfo = -1;
-            pv_fill();
-            pv.hl = (int8_t)ui.last;
-            draw_play();
-        } else if (ui.d_col) {
-            const int8_t old = pv.hl;
-            ui.d_col = 0;
-            pv.hl = (int8_t)ui.last;
-            if (old >= 0 && old != ui.last) draw_play_cell((uint32_t)old);
-            if (ui.last >= 0) draw_play_cell((uint32_t)ui.last);
-        }
+        py_frame(now);
         return;
     }
-    if (ui.d_col && !ui.d_rows) {        /* a knob turned: its column (and the one framed before) */
-        ui.d_col = 0;
+    {   /* (1.19.48) two knobs held: the other one framed too (u_hp2, row_body_col); its frame on or off: its column */
+        const tw_t *e = tw_two(now, ui.last);
+        u_hp2 = e ? e->p : 0;
+        if (u_hp2 != lit_p2 && !ui.d_rows) ui.d_col = 1;
+    }
+    if (ui.d_col && !ui.d_rows) {        /* a knob turned: its column (and the one framed before); 1.19.55:
+                                          * a controller's cells (d_cm; d_col 2, cs_run) */
+        uint32_t m = ui.d_cm, k;
+        ui.d_cm = 0;
         if (lit.it < 0 || row_big((uint32_t)lit.it, shadow) != lit.big)
             ui.d_rows = 1;
         else {
-            if (lit.hl >= 0 && lit.hl != ui.last)
-                draw_row_col((uint32_t)lit.it, 1, shadow, UI_ROW0_Y, lit.hl, ui.last);
-            if (ui.last >= 0)
-                draw_row_col((uint32_t)lit.it, 1, shadow, UI_ROW0_Y, ui.last, ui.last);
-            lit.hl = (int8_t)ui.last;
+            if (ui.d_col & 1u) {
+                const int32_t c0 = lit_col(lit_p2), c1 = lit_col(u_hp2);
+                if (lit.hl >= 0) m |= 1u << lit.hl;   /* (the frame before off) */
+                if (c0 >= 0 && c0 != c1) m |= 1u << c0;   /* (1.19.48: the second frame off) */
+                if (ui.last >= 0) m |= 1u << ui.last;
+                if (c1 >= 0) m |= 1u << c1;   /* (the second frame on, its value) */
+                lit_p2 = u_hp2;
+                lit.hl = (int8_t)ui.last;
+            }
+            bl_set(1);
+            for (k = 0; m; k++, m >>= 1)   /* (each column once: its own canvas, the order no matter) */
+                if (m & 1u) {
+                    draw_row_col((uint32_t)lit.it, 1, shadow, UI_ROW0_Y, (int32_t)k, lit.hl);
+#ifdef APP_HOST_CMD
+                    host_drc++;
+#endif
+                }
             led[0].st = 2u;              /* (its light drawn again: the column may hold it) */
         }
+        ui.d_col = 0;
     }
     if (ui.d_rows) {
         uint32_t n = qa_count();
+#ifdef APP_HOST_CMD
+        host_drr++;
+#endif
         ui.d_rows = 0;
-        ui.d_col = 0;
+        ui.d_col = ui.d_cm = 0;
         lit.it = lit.dim = -1;           /* (the places drawn below say theirs) */
         led[0].lfo = led[1].lfo = -1;    /* (the rows drawn below say theirs) */
         if (ui.view != V_QUICK || qa_on_module()) lcd_fill(4, UI_ROW0_Y + UI_ROW_H, 232, UI_ROW1_Y - UI_ROW0_Y - UI_ROW_H, U_BG);
@@ -14758,20 +17815,41 @@ static void draw(void)
             if (ui.view == V_GROUP && ui.menu == M_MTX && it >= 0) {
                 mx_row = (uint8_t)it;
                 draw_body(UI_ROW1_Y, UI_ROW_H, mx_body);
-            } else
+            } else if (bv_tabs())
+                tb_draw();               /* (1.19.32: BLOCK VIEW TABS) */
+            else
                 draw_place(rl_item(ui.pos + 1u), 0, UI_ROW1_Y, 1);
-        } else if (qa_on_module()) {     /* a block of the list, lit; below it the next one, dim (or EDIT) */
+        } else if (qa_on_module()) {     /* a block of the list, lit; below it the next one, dim (or EDIT: the slots' list follows, 1.19.34) */
             draw_place((int32_t)ui.sec, 1, UI_ROW0_Y, 0);
-            draw_place(ui.qpos < n ? qa_nth(ui.qpos) : RL_EDIT, 0, UI_ROW1_Y, 1);
-        } else if (ui.qpos)
-            draw_body(UI_ROW0_Y, UI_BODY_H, edit_entry_body);
-        else
+            if (bv_tabs()) tb_draw();    /* (1.19.32: BLOCK VIEW TABS) */
+            else draw_place(ui.qpos < n ? qa_nth(ui.qpos) : RL_EDIT, 0, UI_ROW1_Y, 1);
+        } else
             home_sig[0] = home_sig[1] = 0;   /* HOME: both its parts below */
     }
     lfo_leds(now);
     if (ui.view == V_QUICK && !ui.qpos)
         draw_home(now);
 }
+
+#if FM1B_MIRROR
+/* (1.19.38) fm1-base's screen mirror (device/mirror.c, APP_REDRAW): a viewer started (it has nothing yet), asked for
+ * the whole screen again (a refresh), or a part was dropped on the way. Every part of the page up is drawn again at
+ * the next frame, as a new place does (view_reset), on every page: the strip (d_lcd, its text cache lcd_la), the rows
+ * and whatever page owns them (d_rows: the blocks and TABS, the lists (patches, values, ASSIGN, SAVE, GLO), PLAY
+ * mode's cells (py_frame), the name editor, the sequencers', the drum kit's and the launcher's pages (all), HOME's
+ * tiles and connections (home_sig), PLAY mode's battery bar (pv_pb). Nothing the user sees changes: no cursor, no
+ * value, not the framed column (ui.last). The background between the parts (U_BG, drawn once at power-on:
+ * app_ui_init) goes to the viewer alone (mirror_fill, the platform's, in this unit): the FM-1's own screen is not
+ * cleared, so it never flickers */
+void app_redraw(void)
+{
+    if (mirror_on) mirror_fill(0, 0, 240, 240, U_BG);
+    ui.d_lcd = ui.d_tabs = ui.d_rows = 1;
+    lcd_la[0] = 0;
+    home_sig[0] = home_sig[1] = 0;
+    if (ui.view == V_PLAY) pv_pb = -10;  /* (its bar drawn again; other pages leave those rows alone) */
+}
+#endif
 
 /* ------------------------------------------------------ SysEx: patches in --- */
 /* the development notes, tools/bank_upload (the page that sends them). USB only: fm1-base hands the app each SysEx frame
@@ -14807,6 +17885,45 @@ static void draw(void)
 static struct { uint8_t on, bank, err; uint16_t n, got, saved; uint32_t t; } bu;   /* the armed upload (not armed, n
                                           * holds the edit buffer's single's pp + 1 while it was the last frame, 0
                                           * else: patchx.c's; no RAM of its own) */
+/* (1.19.46, the owner's decision) the settings changed in GLO, PLAY mode's assignments, HOME's slots and the USER
+ * blocks' knobs are written without SAVE: once at the first safe moment after the last change, one write for all of
+ * them, only if the stored object differs (store_save). Safe as the deferred saves' (store_wait, whatever AUTO SAVE
+ * says): the transport stopped, nothing sounding (no voice, the drums idle, the output below -70 dBFS) and nothing
+ * touched for STORE_IDLE_MS (a key, a button, a knob: the last change of a turn or a page left counts), and no
+ * upload of a bank staging its sectors. The erase stops the audio for its time (audio_silence), hence the wait. A
+ * power-off before it: the change is lost (the window: STORE_IDLE_MS after the last touch, as long as anything sounds
+ * or the transport runs; BLUETOOTH, AUTO CONNECT, FORGET and USB HOST are written at once, glo_now, 1.19.69). The
+ * settings changed elsewhere (ui.glo_t) stay SAVE's: not written here. 1.19.70 (the owner's decision, M35 extended):
+ * a setting changed in GLO (GA_NOW) is written GLO_REST_MS after its last change whatever sounds or runs (a turn of K4
+ * or SELECT: one write once the knob rests), REC's change at once (qa_rec: glo_now); the erase's gap in the sound is
+ * accepted. PLAY mode's assignments, HOME's slots and the USER knobs (the same object) keep the wait above, but a GLO
+ * change writes them along (one write of the whole object) */
+static UI_LATE void glo_idle(void)
+{
+    uint32_t now;
+    if (!ui.gauto || bu.on) return;      /* (nothing waits: the main loop's common path as 1.19.69's, no clock read) */
+    now = plat_ms();
+    if ((ui.gauto & GA_NOW) ? now - gnow_t < GLO_REST_MS   /* (1.19.70: a GLO setting, 0.3 s after its last change) */
+        : dr.run || SQ_RUNS || now - st_busy_t < STORE_IDLE_MS) return;
+    ui.d_lcd = 1;                        /* (CALIBRATE's "SAVED") */
+    if (glo_save(0) != 0) app_say("Save", "FAILED");
+    ui.gauto = 0;
+}
+/* (1.19.69, the owner's device report on 1.19.67: BLUETOOTH OFF, then a restart, and Bluetooth was on again) GLO >
+ * BLUETOOTH's BLUETOOTH, AUTO CONNECT and FORGET and GLO > USB HOST are written at once when switched (REC on
+ * the line; K4 does not switch them; 1.19.70: K4 switches USB HOST too, glo_k4), with every other GLO change still waiting: glo_idle's wait (STORE_IDLE_MS after the last touch, nothing sounding, the transport stopped)
+ * let a power-off right after the switch, or while a note sounded or the transport ran, lose it, and the FM-1's power
+ * switch cuts the supply (no shutdown hook: nothing can be written at power-off). BLUETOOTH takes effect at the next
+ * power-on only (its memory, bt_lend_init) and USB HOST's power-on choice reads the stored setting: the switch is the
+ * player's step before a restart, as an explicit SAVE. The write blocks the main loop for its erase and silences the
+ * audio meanwhile (audio_silence; a gap if anything sounds, accepted as for SAVE); only if the object changed
+ * (store_same). A bank upload staging its sectors: glo_idle's later write, as before */
+static UI_LATE void glo_now(void)
+{
+    if (!ui.gauto || bu.on) return;
+    if (glo_save(0) != 0) app_say("Save", "FAILED");
+    ui.gauto = 0;
+}
 #ifdef HYB_SHIMMER
 static uint8_t bu_x[UB_SLOTS / 8u] PLAT_POOL;   /* the slots the upload wrote (bit s): their extensions off at its end */
 static UI_LATE void bu_ext_off(void)     /* the end: the slots written have no extension (a dump carries none; a slot
@@ -14889,6 +18006,10 @@ static UI_LATE void sx_to_edit(const uint8_t *d)   /* a single into the edit buf
     uint32_t k;
     char nm[12];
     all_notes_off();
+    if (sx_edit != 1u || !undo_n || undo[0].byte != UNDO_PATCH)   /* (the step: back to the patch up before the first
+                                          * single, as it was; a single after a single keeps it, unless an edit took its
+                                          * place: then back to the single as edited) */
+        undo_patch();
     for (k = 0; k < 256u; k++)
         shadow[k] = d[k];
 #ifdef HYB_SHIMMER
@@ -14898,10 +18019,6 @@ static UI_LATE void sx_to_edit(const uint8_t *d)   /* a single into the edit buf
     shadow[256u + SHX_GL] = SHX_GDEF;
 #endif
     sx_edit = 1;
-    undo_n = 0;                          /* (steps against the patch that was up, or a single before: one step back to
-                                          * set.patch, the patch up before the first single, however many came since:
-                                          * UNDO returns to it, with its edits; load_patch and SAVE end the series) */
-    undo_push(set.patch, UNDO_PATCH, 0);
     shadow_send();
     ui.last = -1;
     ui.edit_t = 0;
@@ -14986,9 +18103,8 @@ static UI_LATE void bu_cmd(const uint8_t *a, uint32_t n)   /* the page's: a[0] t
     else if (a[0] == 0x07u && n >= 2u)
         px_names(a[1]);                  /* (a bank's names: patchx.c) */
 }
-static UI_LATE void bi_cmd(const uint8_t *a, uint32_t n);
 #include "waves.c"                       /* the user wave bank (0.90): uw_*, its SysEx F0 7D 56 46 */
-#include "splash.c"                      /* the boot image (0.99): bi_*, app_splash, its SysEx F0 7D 56 46 20-22 */
+#include "splash.c"                      /* the boot image (0.99; 1.19.63 the built-in logo only): bi_*, app_splash */
 #include "remote.c"                      /* the remote editor (0.98): re_*, its SysEx F0 7D 52 45 */
 #include "patchx.c"                      /* patches out and the extension frame (1.05): px_*, F0 7D 42 55 05, F0 7D 49 58 */
 UI_LATE int app_sysex(const uint8_t *p, uint32_t n)
@@ -15215,17 +18331,125 @@ void app_ui_init(void)
 {
     static uint8_t lb_done PLAT_POOL;    /* (1.18C43: the power-on show at the first only: not after an update that did
                                           * not take, a restore) */
-    if (!lb_done) { lb_done = 1; lb_st = LED_BOOT_ANIM ? 1u : 0u; }
+    if (!lb_done) {
+        lb_done = 1;
+        lb_st = LED_BOOT_ANIM ? 1u : 0u;
+        bi_hold();                       /* (1.19.63: the boot logo's least time, what is left of it; splash.c) */
+    }
 #ifdef HYB_TEST_NIGHT
     set.key_dark = KL_NIGHT;             /* (a test build: KEY LIGHTS NIGHT from the start, for the emulator) */
+#endif
+#if defined(HYB_MULTI) && defined(CS_TEST_OFF)
+    set.cs_off = 1u;                     /* (1.19.48, a test build: CC SHOW OFF from the start, for the emulator) */
+#endif
+#if defined(HYB_MULTI) && defined(CS_TEST_LRN)
+    set.cm[74] = 41u;                    /* (ccshow-learned, a test build: CC 74 learned to Cutoff's line, CC 40 none, */
+    set.cm[40] = 0xFFu;                  /* for the emulator's load runs) */
 #endif
     touch_on(1);                         /* velocity: the keys' readings on */
     lcd_fill(0, 0, 240, 240, U_BG);
     ui.last = -1;
     ui.d_lcd = ui.d_tabs = ui.d_rows = 1;
     qa_go(0);                            /* (HOME) */
+#if defined(HYB_HAT_EXT) && HAT_HAVE
+    if (!HAT_OK) hx_say(3000u);          /* (1.19.58: the hat's data missing: said once after power-on) */
+#endif
 }
 
+#ifdef HYB_MULTI
+/* (1.19.48) GLO > MIDI > CC SHOW (proposed by a user in a public pull request; this is our own code): a controller on
+ * the fixed map (its own line, set.cm 0) or a moved line that set a patch parameter shows its parameter and the value
+ * taken in the strip's parameter display, as the panel's knob does (p_name, strip_text; a list's value past its end: its
+ * last, as the engine reads it); in CHANNELS the part first ("B Cutoff"); with another control held, both (tw_*). The
+ * audio interrupt stores the newest such controller in one word (1.19.54: cx_w, cx_put); the main loop takes it with
+ * the edit buffers' values (cx_drain, cs.pend) and shows it at most every CS_MS: the last of a sweep is always shown.
+ * Not while a question or SAVE's lists own the strip (cs_shut: dropped); a message shows over it (lcd_mode). The reader
+ * hears it once a sweep rests (ann_later, CS_ANN_MS). No page change, no busy mark (st_busy_t: the settings' write is
+ * not delayed) */
+#ifndef CS_MS
+#define CS_MS 80u                        /* (the strip at most this often: measured, docs/v1.19.48.md) */
+#endif
+#define CS_ANN_MS 400u                   /* (the reader: said once a sweep has rested this long, at least every 1.6 s) */
+#ifdef APP_HOST_CMD
+static uint32_t host_csn;                /* (the host: CC SHOW's updates, hostcmd.c "csmsg") */
+#endif
+static UI_LATE int cs_shut(void)         /* a question or SAVE's lists own the strip */
+{
+    return sv_on() || pk.ask || kv.ask || fv.ask || sqv.sp_ask || sqv.cp_ask || lset.ask || cm_ed || rp_on()
+           || (ui.view == V_GLO && ui.gpage == GP_VCAL);
+}
+static UI_LATE void cs_run(uint32_t now)
+{
+    const u_param_t *p;
+    uint32_t c, pm, t, by, k;
+    if (!cs.pend) return;                /* (cx_drain sets it: a controller on a patch parameter came) */
+    if (cs.pend & CS_ROWS) {             /* (1.19.53) a controller changed the edit buffer (cx_take): the rows again,
+                                          * the first at once, then at most every CS_MS, the last always */
+        if (now - cs.rt >= CS_MS) {
+            cs.rt = now;
+            if ((cs.pend & CS_FULL) && (ui.view != V_QUICK || ui.qpos)) ui.d_rows = 1;   /* (1.19.54: not on HOME's
+                                          * status page, which shows no parameter's cell: its patch lines and edited
+                                          * marks follow by their signature, draw_home; its BPM: cx_take) */
+            if (cs.pend >> CS_COL0) {    /* (1.19.55: the cells alone, as a knob's turn: cx_cols; d_col's bit 1
+                                          * says so, so the frame's test stays one byte) */
+                ui.d_cm |= (uint8_t)(cs.pend >> CS_COL0);
+                ui.d_col |= 2u;
+            }
+            cs.pend &= ~CS_RALL;
+            if (set.cs_off) ui.d_lcd = 1;
+        }
+        if (!(cs.pend & ~CS_RALL)) return;
+    }
+    if (cs_shut()) { cs.pend &= CS_RALL; return; }   /* (not over a question: dropped) */
+    if (now - cs.t < CS_MS) return;      /* (it waits for its time: the newest then) */
+    c = cs.pend & 0x7Fu;                 /* (the incoming number) */
+    pm = cs.pend >> 7 & 3u;              /* (the parts it set: cx_w) */
+    cs.pend &= CS_RALL;
+    cs.t = now;
+    t = set.cm[c];                       /* (0 the fixed map, else a moved line + 1) */
+    if (t == 0xFFu || !(p = cm_line(t ? t - 1u : c))) return;
+    if (pm == 2u && !t && (c == 112u || (c >= 114u && c <= 119u)))
+        return;                          /* (part B alone in CHANNELS: part A's effects, nothing heard) */
+    by = t ? p_byte(p) : c;              /* (the byte set: a moved line's by the shape's side, as its knob; the fixed
+                                          * map's its own) */
+    if (pm >> ed_part & 1u) {            /* (1.19.54) the part edited: the value in its edit buffer, its cell follows
+                                          * and is framed as its knob's when the page shows it (ccshow-learned's for
+                                          * every controller now) */
+        int32_t col = -1;
+        if (ui.view != V_PLAY) col = lit_col(p);
+        else for (k = 0; k < PC_N; k++) if (pv.p[k] == p) col = (int32_t)k;
+        if (col >= 0 && col != ui.last) { ui.last = (int8_t)col; ui.d_col = 1; }
+        tw_put(p, TW_LRN, col, by, shadow[by], pm, now);
+    } else                               /* (the other part alone: its buffer's value, the part first, no cell) */
+        tw_put(p, TW_CC, -1, by, shadow_o[by], pm, now);
+    ui.d_lcd = 1;
+#ifdef APP_HOST_CMD
+    host_csn++;
+#endif
+    if (ann_on()) {                      /* (the reader: as app_say's words, once the sweep rests) */
+        char a[40], t[16];
+        cs_text(tw_on(0u, now) && tw[0].p == p ? &tw[0] : &tw[1], a, t);
+        text_cat(a, " ");
+        text_cat(a, t);
+        ann_later(a, ANN_NOW, CS_ANN_MS, now);
+    }
+}
+#endif
+/* (1.19.59) main loop: the tempo shown (tp_show) changed, an external clock's start, stop or move: what shows it drawn
+ * again (HOME's tile by its signature, the launcher's and PLAY mode's figure by theirs). Nothing when it stays */
+static UI_LATE void tp_watch(void)
+{
+    const uint32_t b = tp_show();
+    if (b == tp_wl) return;
+    tp_wl = (uint16_t)b;
+    ui.d_lcd = 1;                        /* (the strip: a tempo knob's value, the sequencers' TEMPO title) */
+#ifdef HYB_MULTI
+    if (ui.view == V_MENU || ui.view == V_GROUP) cs.pend |= CS_ROWS | cx_cols(TP_BYTE);   /* (a cell showing it, as a
+                                          * controller's edit) */
+    else
+#endif
+    if (ui.view == V_GLO || ui.view == V_PLAY) ui.d_rows = 1;   /* (GLO > TEMPO's line; PLAY mode's TEMPO cell) */
+}
 UI_SMALL void app_frame(void)
 {
     static uint32_t t_status, last_ble;
@@ -15233,11 +18457,15 @@ UI_SMALL void app_frame(void)
     uint32_t now = plat_ms(), ble;
     ns_warm();
 #ifdef HYB_MULTI
+    cx_drain(now);                       /* (1.19.54: the controllers' edits in before the buttons and knobs) */
     ln_pre();                            /* (1.18C10: the launcher's buttons and knobs, before input's) */
 #endif
     input();
+    tp_watch();                          /* (1.19.59: the tempo shown, an external clock's) */
 #ifdef HYB_MULTI
-    cm_run(now);                         /* (1.19.6: the MIDI CC map's learn and moved lines) */
+    cm_run();                            /* (1.19.6: the MIDI CC map's learn) */
+    cs_run(now);                         /* (1.19.48: CC SHOW; 1.19.54: the cells of the controllers' edits) */
+    pc_poll();                           /* (1.19.28: a Program Change in: its patch) */
     ln_idle();                           /* (the launcher's rows: the next one's patterns asked before its line) */
 #endif
     hold_zone_fix();                     /* (1.16: SPLIT, a key let go latched by the part edited's HOLD, its zone's
@@ -15274,6 +18502,9 @@ UI_SMALL void app_frame(void)
     if (bu.on && now - bu.t >= BU_IDLE_MS)
         bu_end(2u);                      /* (an upload that stopped: what came is written) */
     re_tick(now);                        /* (the remote editor: what changed told, one there) */
+#if FM1B_USB_HOST
+    uh_frame(now);                       /* (1.19.57: the USB host: the power-on's choice, its news) */
+#endif
     sq_idle(now);                        /* (the sequencer's pattern saved once it rests) */
     sq_busy_say(now);                    /* (a key that only fed a silent sequencer: the strip says so) */
 #ifdef HYB_MULTI
@@ -15283,11 +18514,12 @@ UI_SMALL void app_frame(void)
     kit_idle(now);
     sp_idle();                           /* (the patterns asked to save at the stop; SAVE's question over) */
     fv_idle(now);                        /* (1.18C33: the favorites: the editor, a write) */
-    if (ui.glo_t && !store_wait() && (int32_t)(now - ui.glo_t) >= (int32_t)GLO_SAVE_MS) {   /* GLO's settings: saved
-                                          * once they rest and all is idle (store_wait; the main loop) */
-        ui.glo_t = 0;
-        if (glo_save() != 0) app_say("Save", "FAILED");
+    if (ui.glo_t && !store_wait() && (int32_t)(now - ui.glo_t) >= (int32_t)GLO_SAVE_MS) {   /* the settings SAVE
+                                          * saves: once they rest and all is idle (AUTO SAVE ON: store_wait; the main
+                                          * loop) */
+        if (glo_flush() != 0) app_say("Save", "FAILED");
     }
+    glo_idle();                          /* (1.19.46: GLO's own, without SAVE) */
     if (ui.view == V_GLO && ui.gpage == GP_ABOUT) {   /* (ABOUT: the battery's numbers once a second; draw_lcd
                                           * draws the strip only when they change) */
         static uint32_t t_batt;
@@ -15295,7 +18527,7 @@ UI_SMALL void app_frame(void)
     }
     {   /* the LCD strip again when what it shows changes (the alternation, a parameter's time over) */
         static uint32_t last_m = ~0u;
-        uint32_t m = lcd_mode(now);
+        uint32_t m = lcd_mode(now) | tw_n(now) << 4;   /* (1.19.48: two controls held to one: the strip again) */
         if (m != last_m) { last_m = m; ui.d_lcd = 1; }
     }
     draw();

@@ -28,7 +28,7 @@
  *   11 ss         clear slot -> 50 11 ss status 0 0 0
  *   12 7F         clear all  -> 50 12 00 status 0 0 0
  *   13 ss         read slot  -> 53 ss kind w.. c3 (kind 1 a user wave, 0 the factory wave's harmonics), or 50 13 ss st
- *   20-22         the boot image's (splash.c, 0.99)
+ *   20-22         the boot image's upload (splash.c, 0.99 .. 1.19.62); since 1.19.63 unknown: -> 50 cmd ss 5 0 0 0
  * status 0 ok, 1 checksum, 2 length, 3 flash, 4 slot, 5 command. A message that is not right changes nothing.
  * After a write or a clear the oscillator tables holding the slot are built again between audio blocks, one a block
  * (app_render: uw_render), as a patch load builds them. */
@@ -240,7 +240,7 @@ static UI_LATE int uw_clear_all(void)     /* the other region started empty, in 
 }
 
 /* ---- SysEx */
-static UI_LATE uint32_t uw_pack(const uint8_t *in, uint32_t n, uint8_t *out)   /* 7 bytes -> 8: bytes out */
+static UI_SMALL UI_LATE uint32_t uw_pack(const uint8_t *in, uint32_t n, uint8_t *out)   /* 7 bytes -> 8: bytes out */
 {
     uint32_t i, o = 0;
     for (i = 0; i < n; i += 7u) {
@@ -251,7 +251,7 @@ static UI_LATE uint32_t uw_pack(const uint8_t *in, uint32_t n, uint8_t *out)   /
     }
     return o;
 }
-static UI_LATE int uw_unpack(const uint8_t *in, uint32_t n, uint8_t *out, uint32_t want)   /* 0: exactly want bytes */
+static UI_SMALL UI_LATE int uw_unpack(const uint8_t *in, uint32_t n, uint8_t *out, uint32_t want)   /* 0: exactly want bytes */
 {
     uint32_t i = 0, o = 0;
     while (i < n && o < want) {
@@ -309,7 +309,7 @@ static UI_LATE void uw_factory(uint32_t slot, uint8_t *r)   /* the factory wave'
     for (n = 1; n <= 64u; n++) if (amp[n] > mx) mx = amp[n];
     for (i = 0; i < 256u; i++) {         /* (its peak at the engine's level: the trim) */
         float y = 0.f;
-        for (n = 1; n <= 64u; n++) y += amp[n] * sy_sin2pi((float)n * (float)i * (1.f / 256.f) + phs[n]);
+        for (n = 1; n <= 64u; n++) y += amp[n] * sy_sin2pi_f((float)n * (float)i * (1.f / 256.f) + phs[n]);
         if (sy_absf(y) > pk) pk = sy_absf(y);
     }
     for (n = 0; n < SY_UW_NAMES; n++) r[n] = (uint8_t)"FACTORY   "[n];
@@ -388,8 +388,6 @@ static UI_LATE void uw_cmd(const uint8_t *a, uint32_t n)   /* a: cmd .. (after 7
         uw_fr[m++] = (uint8_t)(r != uw_fac);
         m += uw_pack(r, SY_UWAVE_LEN, uw_fr + m);
         plat_sysex_send(uw_fr, uw_sum(m, uw_crc(r, SY_UWAVE_LEN)));
-    } else if ((cmd & 0xF0u) == 0x20u)   /* the boot image's (splash.c) */
-        bi_cmd(a, n);
-    else
+    } else                               /* (20-22, the boot image's upload until 1.19.62: unknown as the rest) */
         uw_ack(cmd & 0x7Fu, slot, UWS_CMD, 0);
 }

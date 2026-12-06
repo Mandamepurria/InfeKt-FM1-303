@@ -52,6 +52,8 @@ int hyb_rv_health(uint32_t *h);         /* (the debug log's look at it) */
 #define HYB_RV_QUIET 1                  /* the effects at rest (sy_fx.c SY_FX_REST): */
 void hyb_rv_quiet(float *ring, const uint8_t *patch, int mode);   /* a block of zeros skipped: what moves by itself */
 int hyb_rv_still(float *ring, int tiny);   /* 1: ring and states at zero (tiny: or subnormal, then 0) */
+extern uint8_t hyb_rv_why;              /* (1.19.44) its last 0's cause: F the LF bank, G the shimmer, V the ring, Q the
+                                         * states (sy_fx.c sy_fx_why) */
 #ifdef HYB_RV_SWITCH
 void hyb_rv_set_full(int full);         /* 0 HALF, 1 FULL; taken between blocks, the ring cleared */
 int hyb_rv_is_full(void);               /* the path running */

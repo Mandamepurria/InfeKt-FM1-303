@@ -144,6 +144,7 @@ enum { V_NUM, V_BI, V_SEMI, V_ENUM, V_BPM, V_OFFON,
        V_ROOM,                           /* 117 in the reverb: 0, 1, 2, 3+ the four rooms (effects.md; the engine) */
        V_SHAPE,                          /* an oscillator's shape (17, 22) in words: its wave (byte + 2) at 0, the morph
                                           * to the saw (64), the square at 127 (value_text) */
+       V_PATCH,                          /* (1.19.11) PLAY mode's PRESET choice (app.c P_PRE): the patch's tag, "A001" */
        V_DRY,                            /* B 58, the dry path's level (0.84; the engine's HYB_OUT2, 0 = 0 dB, 127
                                           * silent, the delay's / reverb's wet path kept): 0-127, the knob the number,
                                           * the strip its dB (strip_text) */
@@ -159,10 +160,11 @@ enum { V_NUM, V_BI, V_SEMI, V_ENUM, V_BPM, V_OFFON,
 #else
 #define P_BYTE0(p) ((uint32_t)(p)->byte)
 #endif
-typedef struct u_param_s { uint8_t byte; uint8_t kind; uint8_t en; uint8_t max; char label[9]; char name[14]; } u_param_t;   /* (label:
-                                          * 8 letters at most, "CHO RATE"; max 0: the kind's own, 127 or the list's end;
-                                          * name: p_name) */
-typedef struct { char tag[10]; u_param_t p[4]; } u_row_t;   /* four knobs (an empty label: none) */
+typedef struct u_param_s { uint8_t byte; uint8_t kind; uint8_t en; uint8_t max; const char *label; const char *name; } u_param_t;
+                                          /* (label: 8 letters at most, "CHO RATE"; max 0: the kind's own, 127 or the
+                                          * list's end; name: p_name. 1.19.15: pointers, no longer char[9] / char[14]
+                                          * arrays: U_ROW 8,024 -> 3,536 B, the strings shared; an empty knob: label 0) */
+typedef struct { const char *tag; u_param_t p[4]; } u_row_t;   /* four knobs (an empty label: none) */
 typedef struct { char name[13]; uint8_t nr; } u_group_t;                   /* an EDIT group: nr rows */
 typedef struct { char name[8]; uint8_t btn, nb, ng; } u_menu_t;            /* a menu: nb blocks, ng groups */
 
@@ -208,11 +210,11 @@ static const char *const EN_KEYMODE[] = {"POLY", "MONO 1", "MONO 2", "MONO 3", "
 static const char *const EN_INMODE[] = {"OFF", "DYNAMIC", "STATIC", "TO FX", 0};
 static const char *const EN_SMOOTH[] = {"STEP", "GLIDE", "STEP 2", "GLIDE 2", 0};
 static const char *const EN_STAGES[] = {"1", "2", "3", "4", "5", "6", 0};
-static const char *const EN_FXSH[] = {"SINE", "TRI", "SAW", "SQUARE", "S&H", "S&G", 0};   /* (the chorus's; 6, 7 not
-                                          * analysed) */
-static const char *const EN_L3DST[] = {"OSC 1", "OSC 1 B", "OSC 2", "DEST 3", "DEST 4", "DEST 5", "DEST 6", 0};   /* (0
-                                          * and 1 measured on osc 1; ASSUMPTION 2 osc 2, 3-6 not known: the engine's
-                                          *) */
+#define EN_FXSH EN_LFOSH                 /* (the chorus's; 6, 7 not analysed. 1.19.53: the same list as the LFOs',
+                                          * one copy) */
+static const char *const EN_L3DST[] = {"OSC 1", "OSC 1+2", "OSC 2", "--", "--", "--", "--", 0};   /* (measured,
+                                          * 1.19.20: 0 osc 1, 1 osc 1 and osc 2, 2 osc 2, 3-6 neither; 1.19.37: 1 named
+                                          * OSC 1+2 (was OSC 1 B), 3-6 "--" (were DEST 3 .. 6) and hidden: rt_hid) */
 #ifdef HYB_SHIMMER
 static const char *const EN_SHLAY[] = {"OCT", "OCT+5TH", "2 OCT", "OCT+SUB", "5TH", 0};   /* (the engine's layer sets:
                                           * rv_shim.inc RVS_R, +12; +12 and +19; +12 and +24; +12 and -12; +7) */
@@ -301,35 +303,63 @@ static const u_row_t U_ROW[] = {
      * on EDIT > SHIMMER */
     {"SHIMMER", {{0, V_SXAMT, 0, 127, "AMOUNT", "Shim Amount"}, {1, V_SXEN, E_SHLAY, 0, "LAYERS", "Shim Layers"},
                  {4, V_SXAMT, 0, 127, "MOD DPTH", "Shim Mod"}, {3, V_SXKHZ, 0, 127, "TONE", "Shim Tone"}}},
-#define U_NBLK 25u
 #define ROW_SHIM 24u
-#else
-#define U_NBLK 24u
 #endif
+    /* (1.19.36) ENV's third block, after the others for the same reason (the quick-access list keeps the indices
+     * before it; ENV_BLK): the two envelopes' slopes, EDIT > SLOPES until 1.19.35 (ENV has no EDIT list now);
+     * 1.19.37: K1 the amp envelope's, K2 the filter envelope's (AMP ENV is ENV's first block; 1.19.36 the other way) */
+    {"SLOPES", {BI(62, "A SLOPE", "AEnv Slope"), BI(57, "F SLOPE", "FEnv Slope")}},
+    /* (1.19.37) SEL page 1's fourth block, after FLT MODES (SEL1_BLK), past the others for the same reason: the
+     * velocity amounts on the filters (their envelopes' amounts, their resonances), EDIT > VELOCITY until 1.19.36;
+     * named FILT VELO (tab FVEL) apart from SEL page 2's EDIT > VELOCITY (the oscillators', the amp's, the pan's) */
+    {"FILT VELO", {BI(PB_(54), "ENV 1", "Vel>FEnv 1"), BI(PB_(55), "ENV 2", "Vel>FEnv 2"),
+                     BI(PB_(56), "RESO 1", "Vel>Reso 1"), BI(PB_(57), "RESO 2", "Vel>Reso 2")}},
+    /* (1.19.37) SEL page 2's blocks 7 and 8, after FM/SYNC (SEL2_BLK), past the others for the same reason: EDIT >
+     * VOICE's two rows until 1.19.36; the second (the bend's range alone) named BEND */
+    {"VOICE", {EN(94, E_KEYMODE, 0, "KEYMODE", "Key Mode"), N_(5, "PORTA", "Portamento"),
+                  BI(93, "TRANSP", "Transpose"), EN(PB_(25), E_SMOOTH, 0, "SMOOTH", "Smooth Mode")}},
+    {"BEND", {{PB_(26), V_SEMI, 0, 0, "BEND UP", "Bend Up"}, {PB_(27), V_SEMI, 0, 0, "BEND DN", "Bend Down"}}},
+    /* (1.19.40) the LFO menu's blocks (LFO_BLK), past the others for the same reason, until 1.19.39 on EDIT > LFO n:
+     * after each LFO its SET block, the settings all three have at the same knobs (K1 MODE, K2 KEYFLW, K3 CLOCK) and
+     * K4 one more of its own (LFO 1 / 2: ENV, the envelope mode (1.19.41, was TRIGGER: the one of ENV, SYMM, TRIGGER
+     * the factory patches set most); LFO 3: FADE IN); after LFO 1's and LFO 2's SET their fixed routes (MOD: LFO 1 >PW, >RESO, >GAIN, >OSC 1 (the owner's choice; >OSC 2 on EDIT); LFO 2 >SHAPE, >FM,
+     * >CUT 1, >CUT 2 (>PAN on EDIT); LFO 3 has none) */
+    {"LFO 1 SET", {EN(70, E_POLY, 0, "MODE", "LFO1 Mode"), N_(72, "KEYFLW", "LFO1 Keyflw"),
+                     EN(PB_(18), E_CLOCK, 0, "CLOCK", "LFO1 Clock"), OO(69, "ENV", "LFO1 Env Mode")}},
+    {"LFO 1 MOD", {BI(76, ">PW", "LFO1>PW"), BI(77, ">RESO", "LFO1>Reso"), BI(78, ">GAIN", "LFO1>Filt Gain"),
+                     BI(74, ">OSC 1", "LFO1>Osc1")}},
+    {"LFO 2 SET", {EN(82, E_POLY, 0, "MODE", "LFO2 Mode"), N_(84, "KEYFLW", "LFO2 Keyflw"),
+                     EN(PB_(19), E_CLOCK, 0, "CLOCK", "LFO2 Clock"), OO(81, "ENV", "LFO2 Env Mode")}},
+    {"LFO 2 MOD", {BI(86, ">SHAPE", "LFO2>Shape"), BI(87, ">FM", "LFO2>FM"), BI(88, ">CUT 1", "LFO2>Cutoff 1"),
+                     BI(89, ">CUT 2", "LFO2>Cutoff 2")}},
+    {"LFO 3 SET", {EN(PB_(9), E_POLY, 0, "MODE", "LFO3 Mode"), N_(PB_(10), "KEYFLW", "LFO3 Keyflw"),
+                     EN(PB_(21), E_CLOCK, 0, "CLOCK", "LFO3 Clock"), N_(PB_(13), "FADE IN", "LFO3 Fade-In")}},
+#ifdef HYB_SHIMMER
+#define U_NBLK 34u
+#else
+#define U_NBLK 33u
+#endif
+#define ROW_SLOPE (U_NBLK - 9u)
+#define ROW_FVEL (U_NBLK - 8u)
+#define ROW_VOICE (U_NBLK - 7u)            /* (1.19.37: SEL page 2's VOICE, then BEND) */
+#define ROW_LSET (U_NBLK - 5u)             /* (1.19.40: LFO 1 SET, LFO 1 MOD, LFO 2 SET, LFO 2 MOD, LFO 3 SET) */
 #define ROW_GROOVE 22u
 #define ROW_LEVEL 23u
-    /* FX's EDIT groups */
-    {"DLY/REV", {EN(112, E_DLYMODE, 0, "MODE", "FX Mode"), EN(PB_(20), E_CLOCK, 0, "CLOCK", "Delay Clock"),
-                    N_(113, "SEND", "FX Send"), N_(114, "TIME", "Delay Time")}},
-    {"DLY/REV", {N_(115, "FEEDBK", "Delay Feedbk"), N_(116, "RATE", "Delay Rate"), N_(117, "DEPTH", "Delay Depth"),
-                    EN(118, E_FXSH, 7, "SHAPE", "Delay Shape")}},
-    {"DLY/REV", {BI(119, "COLOUR", "FX Colour")}},
+    /* FX's EDIT groups (1.19.42, the owner: "only additional parameters": what FX's blocks hold is gone from them;
+     * until 1.19.41 also DLY/REV's MODE, SEND, TIME, FEEDBK, RATE, DEPTH, SHAPE, COLOUR, PHASER's and CHORUS's MIX,
+     * RATE, DEPTH, FEEDBK, the groups DIST/BOOST (the DIST block) and OUTPUT (LEVEL's DRY, VOLUME, PAN)). DELAY/REVERB
+     * keeps the delay clock: in the reverb modes it sets the pre-delay and no block holds it (the DELAY block only in
+     * the delay modes) */
+    {"DLY/REV", {EN(PB_(20), E_CLOCK, 0, "CLOCK", "Delay Clock")}},
     {"PHASER", {EN(PB_(84), E_STAGES, 0, "STAGES", "Phaser Stages"), N_(PB_(88), "FREQ", "Phaser Freq"),
-                   N_(PB_(90), "SPREAD", "Phaser Spread"), N_(PB_(85), "MIX", "Phaser Mix")}},
-    {"PHASER", {N_(PB_(86), "RATE", "Phaser Rate"), N_(PB_(87), "DEPTH", "Phaser Depth"),
-                   BI(PB_(89), "FEEDBK", "Phaser Feedbk")}},
-    {"CHORUS", {N_(105, "MIX", "Chorus Mix"), N_(106, "RATE", "Chorus Rate"), N_(107, "DEPTH", "Chorus Depth"),
-                   N_(108, "DELAY", "Chorus Delay")}},
-    {"CHORUS", {BI(109, "FEEDBK", "Chorus Feedbk"), EN(110, E_FXSH, 7, "SHAPE", "Chorus Shape")}},
-    {"DIST/BST", {EN(PB_(100), E_DIST, 0, "TYPE", "Dist Type"), N_(PB_(101), "INTENS", "Dist Intens"),
-                     N_(PB_(97), "BOOST", "Boost"), N_(PB_(98), "TUNE", "Boost Tune")}},
+                   N_(PB_(90), "SPREAD", "Phaser Spread")}},
+    {"CHORUS", {N_(108, "DELAY", "Chorus Delay"), EN(110, E_FXSH, 7, "SHAPE", "Chorus Shape")}},
     {"EQ", {BI(PB_(95), "LO GAIN", "EQ Low Gain"), N_(PB_(45), "LO FREQ", "EQ Low Freq"),
                BI(PB_(92), "MID GAIN", "EQ Mid Gain"), N_(PB_(93), "MID FREQ", "EQ Mid Freq")}},
     {"EQ", {N_(PB_(94), "MID Q", "EQ Mid Q"), BI(PB_(96), "HI GAIN", "EQ High Gain"),
                N_(PB_(46), "HI FREQ", "EQ High Freq")}},
     {"INPUT", {EN(101, E_INMODE, 0, "MODE", "Input Mode"), N_(102, "SELECT", "Input Select"),
                   N_(PB_(99), "RING", "Input Ring")}},
-    {"OUTPUT", {DRY_P, N_(91, "VOLUME", "Patch Volume"), BI(10, "PAN", "Pan")}},
 #ifdef HYB_SHIMMER
     /* EDIT > SHIMMER (0.91): the extension's TAIL and SWELL (app.c SHX_TAIL, SHX_SWELL; FX > SHIMMER keeps K1-K4;
      * FX's last group: the others keep their places); (1.18C45) K3 GRAIN, off FX > SHIMMER; (1.18C47) K4 WIDTH (the
@@ -341,13 +371,10 @@ static const u_row_t U_ROW[] = {
 #else
 #define U_NSHG 0u
 #endif
-    /* SEL page 1's */
-    {"SATURAT", {EN(49, E_SAT, 14, "TYPE", "Satur Type")}},
+    /* SEL page 1's (1.19.42: SATURATION gone, SEL page 2's MIX 2 holds it: SATUR) */
     {"ENV POL", {EN(PB_(30), E_POL, 0, "FILT 1", "Env Pol 1"), EN(PB_(31), E_POL, 0, "FILT 2", "Env Pol 2")}},
     {"CUT LINK", {OO(PB_(32), "LINK", "Cutoff Link")}},
     {"KEY BASE", {{PB_(33), V_NOTE, 0, 0, "BASE", "Key Base"}}},
-    {"VELOCITY", {BI(PB_(54), "ENV 1", "Vel>FEnv 1"), BI(PB_(55), "ENV 2", "Vel>FEnv 2"),
-                     BI(PB_(56), "RESO 1", "Vel>Reso 1"), BI(PB_(57), "RESO 2", "Vel>Reso 2")}},
     /* SEL page 2's */
     {"OSC 2 +", {BI(31, "KEYFLW", "Osc2 Keyflw"), BI(29, "FE>PITCH", "FEnv>O2 Pitch"), BI(30, "FE>FM", "FEnv>FM")}},
     {"PH/PUNCH", {N_(PB_(35), "PHASE", "Osc Phase"), N_(PB_(36), "PUNCH", "Punch")}},
@@ -357,42 +384,52 @@ static const u_row_t U_ROW[] = {
     {"UNISON", {{97, V_UNI, 0, 15, "VOICES", "Unison"}, N_(98, "DETUNE", "Uni Detune"),
                    N_(99, "SPREAD", "Uni Spread"), BI(100, "LFO PH", "Uni LFO Phase")}},   /* (15: ASSUMPTION, the
                                           * voices there are) */
-    {"VOICE", {EN(94, E_KEYMODE, 0, "KEYMODE", "Key Mode"), N_(5, "PORTA", "Portamento"),
-                  BI(93, "TRANSP", "Transpose"), EN(PB_(25), E_SMOOTH, 0, "SMOOTH", "Smooth Mode")}},
-    {"VOICE", {{PB_(26), V_SEMI, 0, 0, "BEND UP", "Bend Up"}, {PB_(27), V_SEMI, 0, 0, "BEND DN", "Bend Down"}}},
-    /* ENV's */
-    {"SLOPES", {BI(57, "F SLOPE", "FEnv Slope"), BI(62, "A SLOPE", "AEnv Slope")}},
-    /* LFO's (the fixed routes) */
-    {"LFO 1", {OO(69, "ENV", "LFO1 Env Mode"), EN(70, E_POLY, 0, "MODE", "LFO1 Mode"), BI(71, "SYMM", "LFO1 Symm"),
-                  N_(72, "KEYFLW", "LFO1 Keyflw")}},
-    {"LFO 1", {OO(73, "TRIGGER", "LFO1 Trigger"), EN(PB_(18), E_CLOCK, 0, "CLOCK", "LFO1 Clock"),
-                  BI(74, ">OSC 1", "LFO1>Osc1"), BI(75, ">OSC 2", "LFO1>Osc2")}},
-    {"LFO 1", {BI(76, ">PW", "LFO1>PW"), BI(77, ">RESO", "LFO1>Reso"), BI(78, ">GAIN", "LFO1>Filt Gain")}},
-    {"LFO 2", {OO(81, "ENV", "LFO2 Env Mode"), EN(82, E_POLY, 0, "MODE", "LFO2 Mode"), BI(83, "SYMM", "LFO2 Symm"),
-                  N_(84, "KEYFLW", "LFO2 Keyflw")}},
-    {"LFO 2", {OO(85, "TRIGGER", "LFO2 Trigger"), EN(PB_(19), E_CLOCK, 0, "CLOCK", "LFO2 Clock"),
-                  BI(86, ">SHAPE", "LFO2>Shape"), BI(87, ">FM", "LFO2>FM")}},
-    {"LFO 2", {BI(88, ">CUT 1", "LFO2>Cutoff 1"), BI(89, ">CUT 2", "LFO2>Cutoff 2"), BI(90, ">PAN", "LFO2>Pan")}},
-    {"LFO 3", {EN(PB_(9), E_POLY, 0, "MODE", "LFO3 Mode"), N_(PB_(10), "KEYFLW", "LFO3 Keyflw"),
-                  N_(PB_(13), "FADE IN", "LFO3 Fade-In"), EN(PB_(21), E_CLOCK, 0, "CLOCK", "LFO3 Clock")}},
+    /* LFO's (1.19.40: what the blocks LFO n SET and LFO n MOD do not hold, one row each; LFO 3's all on its SET) */
+    {"LFO 1", {OO(73, "TRIGGER", "LFO1 Trigger"), BI(71, "SYMM", "LFO1 Symm"), BI(75, ">OSC 2", "LFO1>Osc2")}},
+    {"LFO 2", {OO(85, "TRIGGER", "LFO2 Trigger"), BI(83, "SYMM", "LFO2 Symm"), BI(90, ">PAN", "LFO2>Pan")}},
     /* EDIT: the matrix, the reference's six slots: 1 one destination, 2 two (2A, 2B on one source), 3 three (3A-3C on
      * one source), 4-6 one each (B 103-111, 0.86) */
     MX(1, 64, 65, 66), MX(2A, 67, 68, 69), MX(2B, 67, 70, 71), MX(3A, 72, 73, 74), MX(3B, 72, 75, 76), MX(3C, 72, 77, 78),
     MX(4, 103, 104, 105), MX(5, 106, 107, 108), MX(6, 109, 110, 111),
 };
+static const u_param_t P_VOL = {0, V_NUM, 0, 127, "VOLUME", "Part Volume"};   /* (1.19.11) PLAY mode's VOLUME choice:
+                                          * the part edited's volume (app.c pv_turn; not a patch byte: pv_v) */
+static const u_param_t P_MODW = {0, V_NUM, 0, 127, "MOD WH", "Mod Wheel"};
+static const u_param_t P_POV = {0, V_OFFON, 0, 1, "PLAY OV", "Play Over"};   /* (1.19.70) PLAY OVER on / off: the part
+                                          * edited's arp sequencer's (app.c sw_turn; not a patch byte: pov_get) */
+static const u_param_t P_ARP = {PB_(1), V_OFFON, 0, 1, "ARP", "Arp On/Off"};   /* (1.19.70) the arpeggiator on / off:
+                                          * the patch's Arp Mode (byte 129) OFF or back to its mode (app.c sw_turn);
+                                          * shown ON for any mode (V_OFFON: v != 0; the knob's arc held at 1, p_max) */
+#define P_VAL(p, patch) ((p) == &P_MODW ? mw_get() : (p) == &P_POV ? pov_get() : (patch)[p_byte(p)])   /* (1.19.68) a
+                                          * row's knob's value: MOD WHEEL's the addressed part's wheel (a USER knob on
+                                          * it), 1.19.70 PLAY OVER's its state, the rest the byte (ARP ON/OFF: 129) */   /* (1.19.67) PLAY mode's MOD WHEEL
+                                          * choice: CC 1 to the engine (app.c mw_turn; not a patch byte: pv_v) */
 #define U_NROW (sizeof U_ROW / sizeof U_ROW[0])
 #define MX_N 9u                          /* the matrix's rows, U_ROW's last (slots 1, 2A, 2B, 3A-3C, 4, 5, 6) */
-_Static_assert(U_NROW == 41u + U_NSHG + U_NBLK, "the blocks and the groups' rows (U_GRP)");
+_Static_assert(U_NROW == 25u + U_NSHG + U_NBLK, "the blocks and the groups' rows (U_GRP)");
 _Static_assert(U_NBLK == QA_NSEC, "the quick-access list's blocks (app.c QA_NSEC)");
+/* (1.19.29) the USER blocks: rows past U_ROW's (ROW_USER + n, a quick-access slot's QA_USER + n), their knobs the
+ * parameters the player gave them (app.c ub_fill: set.ub's codes as pointers to U_ROW's own parameters, ub_p; a knob
+ * with none: P_NONE, no label, drawn as a block's empty place). Every row's knob through row_par, its name row_tag */
+#define ROW_USER U_NROW
+static const u_param_t P_NONE = {0, V_NUM, 0, 0, 0, 0};
+static const u_param_t *ub_p[UB_NB][4] PLAT_POOL;
+static const char *const UB_TAG[UB_NB] = {"USER 1", "USER 2", "USER 3", "USER 4"};
+static const u_param_t *row_par(uint32_t r, uint32_t k)   /* row r's knob k */
+{
+    return r >= ROW_USER ? ub_p[r - ROW_USER][k] : &U_ROW[r].p[k];
+}
+static const char *row_tag(uint32_t r) { return r >= ROW_USER ? UB_TAG[r - ROW_USER] : U_ROW[r].tag; }
 static const u_group_t U_GRP[] = {
-    {"DELAY/REVERB", 3}, {"PHASER", 2}, {"CHORUS", 2}, {"DIST/BOOST", 1}, {"EQ", 2}, {"INPUT", 1}, {"OUTPUT", 1},
+    {"DELAY/REVERB", 1}, {"PHASER", 1}, {"CHORUS", 1}, {"EQ", 2}, {"INPUT", 1},   /* (1.19.42: what the blocks hold
+                                          * taken out; DIST/BOOST, OUTPUT gone) */
 #ifdef HYB_SHIMMER
     {"SHIMMER", 2},                      /* (0.91: TAIL, SWELL; 1.18C45: GRAIN; 1.18C47: WIDTH, W GLIDE) */
 #endif
-    {"SATURATION", 1}, {"ENV POLARITY", 1}, {"CUTOFF LINK", 1}, {"KEY BASE", 1}, {"VELOCITY", 1},
-    {"OSC 2 MORE", 1}, {"PHASE/PUNCH", 1}, {"VELOCITY", 2}, {"UNISON", 1}, {"VOICE", 2},
-    {"SLOPES", 1},
-    {"LFO 1", 3}, {"LFO 2", 3}, {"LFO 3", 1},
+    {"ENV POLARITY", 1}, {"CUTOFF LINK", 1}, {"KEY BASE", 1},   /* (1.19.37: VELOCITY a block; 1.19.42: SATURATION
+                                          * gone, MIX 2's SATUR) */
+    {"OSC 2 MORE", 1}, {"PHASE/PUNCH", 1}, {"VELOCITY", 2}, {"UNISON", 1},   /* (1.19.37: VOICE's two rows blocks) */
+    {"LFO 1", 1}, {"LFO 2", 1},          /* (1.19.40: the rest on LFO n SET / MOD; LFO 3 none left) */
     {"SLOT 1", 1}, {"SLOT 2A", 1}, {"SLOT 2B", 1}, {"SLOT 3A", 1}, {"SLOT 3B", 1}, {"SLOT 3C", 1},
     {"SLOT 4", 1}, {"SLOT 5", 1}, {"SLOT 6", 1},
 };
@@ -400,11 +437,11 @@ static const u_group_t U_GRP[] = {
 enum { M_FX, M_SEL1, M_SEL2, M_ENV, M_LFO, M_MTX, M_ARP, U_NMENU };
 _Static_assert(U_NMENU == sizeof ui.mpos, "a place a menu (app.c ui.mpos)");
 static const u_menu_t U_MENU[U_NMENU] = {
-    {"FX", B_FX, 7, 7 + (U_NSHG != 0u)},   /* (FX's nb: its blocks in U_ROW's run, menu_b0; LEVEL past ARP's, FX_BLK) */ {"FILTERS", B_SEL, 3, 5}, {"OSCS", B_SEL, 6, 5}, {"ENV", B_ENV, 2, 1}, {"LFO", B_LFO, 3, 3},
+    {"FX", B_FX, 7, 5 + (U_NSHG != 0u)},   /* (FX's nb: its blocks in U_ROW's run, menu_b0; LEVEL past ARP's, FX_BLK) */ {"FILTERS", B_SEL, 3, 3}, {"OSCS", B_SEL, 6, 4}, {"ENV", B_ENV, 2, 0}, {"LFO", B_LFO, 3, 2},
     {"MATRIX", B_EDIT, 0, MX_N}, {"ARP", B_ARP, 2, 0},
 };
 static uint32_t menu_b0(uint32_t m) { uint32_t i, n = 0; for (i = 0; i < m; i++) n += U_MENU[i].nb; return n; }
-static uint32_t menu_g0(uint32_t m) { uint32_t i, n = 0; for (i = 0; i < m; i++) n += U_MENU[i].ng; return n; }
+static __attribute__((noinline)) uint32_t menu_g0(uint32_t m) { uint32_t i, n = 0; for (i = 0; i < m; i++) n += U_MENU[i].ng; return n; }
 static uint32_t group_r0(uint32_t g) { uint32_t i, n = U_NBLK; for (i = 0; i < g; i++) n += U_GRP[i].nr; return n; }
 /* the delay / reverb mode (112): 0 off, 1 a delay (1, 5-25, 26+ as 1), 2 a reverb (2-4) */
 static uint32_t fx_class(const uint8_t *patch)
@@ -426,16 +463,24 @@ static const uint8_t FX_NB[3] = {5, 7, 7};
 static const uint8_t FX_BLK[3][7] = {{2, 4, 5, 6, ROW_LEVEL}, {2, 0, 3, 4, 5, 6, ROW_LEVEL}, {2, 1, 4, 5, 6, ROW_LEVEL}};
 static const uint8_t FX_NB[3] = {5, 7, 6};
 #endif
-static uint32_t menu_nb(uint32_t m, const uint8_t *patch)   /* the menu's blocks now */
-{
-    return m == M_FX ? FX_NB[fx_class(patch)] : U_MENU[m].nb;
-}
+/* (1.19.36) ENV's blocks: AMP ENV, FILT ENV (U_MENU's nb: its run in U_ROW), then SLOPES past the menus' runs */
+static const uint8_t ENV_BLK[3] = {16, 17, ROW_SLOPE};
+/* (1.19.37) SEL page 1's blocks: FILTER 1, FILTER 2, FLT MODES (its run in U_ROW), then FILT VELO past the runs */
+static const uint8_t SEL1_BLK[4] = {7, 8, 9, ROW_FVEL};
 /* SEL page 2's blocks in the player's order, the mixers before FM/SYNC (U_ROW keeps its order: the quick-access
  * list holds the indices) */
-static const uint8_t SEL2_BLK[6] = {10, 11, 12, 14, 15, 13};
-static uint32_t menu_blk(uint32_t m, uint32_t pos, const uint8_t *patch)   /* its block pos (< menu_nb): a U_ROW */
+static const uint8_t SEL2_BLK[8] = {10, 11, 12, 14, 15, 13, ROW_VOICE, ROW_VOICE + 1u};   /* (1.19.37: VOICE, BEND) */
+/* (1.19.40) the LFO menu's blocks: each LFO (its run in U_ROW), then its SET block and (LFO 1, 2) its MOD past the runs */
+static const uint8_t LFO_BLK[8] = {18, ROW_LSET, ROW_LSET + 1u, 19, ROW_LSET + 2u, ROW_LSET + 3u, 20, ROW_LSET + 4u};
+static __attribute__((noinline)) uint32_t menu_nb(uint32_t m, const uint8_t *patch)   /* the menu's blocks now */
 {
-    return m == M_FX ? FX_BLK[fx_class(patch)][pos] : m == M_SEL2 ? SEL2_BLK[pos] : menu_b0(m) + pos;
+    return m == M_FX ? FX_NB[fx_class(patch)] : m == M_ENV ? sizeof ENV_BLK : m == M_SEL1 ? sizeof SEL1_BLK
+         : m == M_SEL2 ? sizeof SEL2_BLK : m == M_LFO ? sizeof LFO_BLK : U_MENU[m].nb;
+}
+static __attribute__((noinline)) uint32_t menu_blk(uint32_t m, uint32_t pos, const uint8_t *patch)   /* its block pos (< menu_nb): a U_ROW */
+{
+    return m == M_FX ? FX_BLK[fx_class(patch)][pos] : m == M_SEL2 ? SEL2_BLK[pos] : m == M_ENV ? ENV_BLK[pos]
+         : m == M_SEL1 ? SEL1_BLK[pos] : m == M_LFO ? LFO_BLK[pos] : menu_b0(m) + pos;
 }
 static int p_idle(const u_param_t *p)    /* a knob that does nothing in the mode now (drawn dim, its value "--") */
 {
@@ -456,11 +501,12 @@ static int p_idle(const u_param_t *p)    /* a knob that does nothing in the mode
  * clock; the shimmer): B has none of its own (it sends into A's: SEND stays B's), its bytes do nothing. No knob: the
  * row says "CHANGE IN PART A" / "REC: GO TO PART A" over two or more such columns side by side (one alone: dim, "--");
  * REC goes to part A's same page (app.c pa_rec), a turn says so (pa_turn) */
-static int p_parta(const u_param_t *p)
+static int p_ofa(const u_param_t *p)     /* (1.19.55) a knob of part A's delay / reverb, whichever part is edited */
 {
     const uint32_t b = P_BYTE0(p);
-    return ed_part && p->label[0] && (b >= 256u || b == 112u || (b >= 114u && b <= 119u) || b == PB_(20));
+    return p->label && (b >= 256u || b == 112u || (b >= 114u && b <= 119u) || b == PB_(20));
 }
+#define p_parta(p) (ed_part && p_ofa(p))
 static UI_LATE void u_text_fit(int32_t cx, int32_t y, int32_t w, const char *s, uint16_t c)   /* centred on cx in w
                                           * pixels: FONT_M, else smaller */
 {
@@ -471,13 +517,14 @@ static UI_LATE void u_text_fit(int32_t cx, int32_t y, int32_t w, const char *s, 
 }
 #else
 #define p_parta(p) 0
+#define p_ofa(p) 0
 #endif
 #ifdef HYB_SHIM_LEND
 /* (1.04, the Bluetooth two-part build) the shimmer's knobs (FX > SHIMMER, EDIT > SHIMMER: the extension's) while
  * Bluetooth's memory is not lent (Bluetooth on at power-on): no shimmer then. As part B's of part A's (p_parta): no
  * knob, the row says "SHIMMER: BT OFF" over them ("--" for one alone), a turn says so (app.c param_turn); the values
  * kept as they are (loaded, saved with the patch) */
-#define P_BTOFF(p) (!bt_lent && (p)->label[0] && P_EXT(p))
+#define P_BTOFF(p) (!bt_lent && (p)->label && P_EXT(p))
 #else
 #define P_BTOFF(p) 0
 #endif
@@ -490,7 +537,7 @@ static uint32_t text_len(const char *s) { uint32_t n = 0; while (s[n]) n++; retu
 #define MXD_L 72u                        /* the destinations with a name of their own in EN_MXDST (0 .. 71) */
 #define MXD_N 128u                       /* the destinations (1.00: all of the reference's;
                                           * 72 .. 127 named by mx_short) */
-static uint32_t en_count(uint32_t e)
+static __attribute__((noinline)) uint32_t en_count(uint32_t e)
 {
     uint32_t n = 0;
     if (e == E_MXDST) return MXD_N;
@@ -523,6 +570,51 @@ static UI_LATE uint32_t rt_byte(const u_param_t *p, uint32_t i)   /* the list's 
     const uint32_t n = en_count(p->en);
     return i >= n ? SHX_VD + i - n : i;
 }
+/* (1.19.37) the destinations that do nothing, hidden in their lists: the matrix's (LFO 1's and 2's DEST share it) "--"
+ * entries, numbers the engine maps to no byte (synth.c DEST: 0, none in the reference: 59-61, 82-87, 89, 100, 101,
+ * 114-116, 120-127), LFO 3's 3-6 (moves neither pitch, measured in 1.19.20). A turn steps over them, the value list
+ * leaves them out; a patch that holds one keeps it (loads, plays, saves as it is: shown "--", in its list one "--"
+ * line where it is, while it is the value). Host check rthid: these are the lists' "--" entries */
+static uint32_t p_max(const u_param_t *p);
+static const uint32_t MXD_HID[4] = {0u, 0x38000000u, 0x02FC0000u, 0xFF1C0030u};
+#define L3D_HID 0x78u                    /* (LFO 3's DEST 3-6) */
+static UI_LATE int rt_hid(const u_param_t *p, uint32_t i)   /* the list's place i hidden */
+{
+    if (i >= en_count(p->en)) return 0;  /* (the shimmer's targets) */
+    return p->en == E_MXDST ? (int)(MXD_HID[i >> 5] >> (i & 31u) & 1u) : (int)(L3D_HID >> i & 1u);
+}
+static UI_LATE int rt_vis(const u_param_t *p, uint32_t i, uint32_t c)   /* place i a line of the list while the value
+                                          * is at place c */
+{
+    return i == c || !rt_hid(p, i);
+}
+static UI_LATE uint32_t rt_line(const u_param_t *p, uint32_t i, uint32_t c)   /* place i's line (the lines before it) */
+{
+    uint32_t k, n = 0;
+    for (k = 0; k < i; k++) n += (uint32_t)rt_vis(p, k, c);
+    return n;
+}
+static UI_LATE uint32_t rt_place(const u_param_t *p, uint32_t l, uint32_t c)   /* line l's place */
+{
+    uint32_t k;
+    for (k = 0; k <= p_max(p); k++)
+        if (rt_vis(p, k, c) && !l--) return k;
+    return p_max(p);
+}
+static UI_LATE uint32_t rt_step(const u_param_t *p, uint32_t i, int32_t s)   /* place i moved s places not hidden (the
+                                          * ends stop it) */
+{
+    const uint32_t mx = p_max(p);
+    while (s) {
+        const int32_t d = s > 0 ? 1 : -1;
+        int32_t q = (int32_t)i + d;
+        while (q >= 0 && q <= (int32_t)mx && rt_hid(p, (uint32_t)q)) q += d;
+        if (q < 0 || q > (int32_t)mx) break;
+        i = (uint32_t)q;
+        s -= d;
+    }
+    return i;
+}
 #endif
 static uint32_t p_max(const u_param_t *p)
 {
@@ -546,6 +638,36 @@ static const char *p_label(const u_param_t *p)
 {
     if (p->kind == V_FXT) return fx_class(shadow) == 2u ? "PREDLY" : "TIME";
     return p->kind == V_WPW ? (p_byte(p) == p->byte ? "WAVE" : "PW") : p->label;
+}
+/* (1.19.35) the menus' blocks show a knob's label in FONT_M on one line, so it must fit a column's inside (53 px, the
+ * frame of the knob turned last left free): a label wider than that has a short name here, full label then short,
+ * each NUL-terminated, the table ending in an empty label. The strip still shows the full name while a knob turns
+ * (p_name), PLAY mode's page the full label (p_label). Chosen with the owner: CUT, RES, ATK / DEC / SUS / REL
+ * everywhere (one name a parameter); the table with each name's width in docs/v1.19.35.md. A label not here is
+ * drawn as it is (all of those fit) */
+static const char LB_SHORT[] =
+    "CUTOFF\0CUT\0RESO\0RES\0RESO 1\0RES 1\0RESO 2\0RES 2\0>RESO\0>RES\0ATTACK\0ATK\0DECAY\0DEC\0SUSTAIN\0SUS\0"
+    "RELEASE\0REL\0ENV AMT\0ENV\0KEYFLW\0KEYF\0FEEDBK\0FDBK\0COLOUR\0COLR\0N COLOR\0NCOL\0DEPTH\0DPTH\0"
+    "MOD DPTH\0MOD\0SHAPE\0SHP\0SHAPE 1\0SHP 1\0SHAPE 2\0SHP 2\0>SHAPE\0>SHP\0SUB SHP\0SHP\0AMOUNT\0AMT\0"
+    "FM AMT\0FM\0FM MODE\0MODE\0KEYMODE\0MODE\0CLOCK\0CLK\0BALANCE\0BAL\0ROUTING\0ROUT\0DETUNE\0DTUN\0"
+    "VOLUME\0VOL\0OSC VOL\0OSC\0SATUR\0SAT\0NOISE\0NOIS\0INTENS\0DRIVE\0BOOST\0BST\0PREDLY\0PRE\0DELAY\0DLY\0"
+    "FILT 1\0FLT 1\0FILT 2\0FLT 2\0WAVE\0WAV\0PATTERN\0PTRN\0OCTAVES\0OCT\0LENGTH\0LEN\0SWING\0SWG\0TEMPO\0BPM\0"
+    "STAGES\0STG\0SPREAD\0SPRD\0LO GAIN\0LO G\0LO FREQ\0LO F\0MID GAIN\0MID G\0MID FREQ\0MID F\0HI GAIN\0HI G\0"
+    "HI FREQ\0HI F\0SELECT\0SEL\0LAYERS\0LAYR\0SWELL\0SWEL\0GRAIN\0GRN\0WIDTH\0WID\0W GLIDE\0GLIDE\0"
+    "FE>PITCH\0F>PIT\0FE>FM\0F>FM\0PHASE\0PHS\0PUNCH\0PNCH\0VOICES\0VOIC\0LFO PH\0LFO P\0PORTA\0PORT\0"
+    "MOD WH\0MWH\0PLAY OV\0P.OV\0TRANSP\0TRSP\0SMOOTH\0SMTH\0BEND UP\0B UP\0BEND DN\0B DN\0F SLOPE\0F SLP\0A SLOPE\0A SLP\0TRIGGER\0TRIG\0"
+    ">OSC 1\0>O1\0>OSC 2\0>O2\0>CUT 1\0>CT1\0>CUT 2\0>CT2\0>GAIN\0>GN\0FADE IN\0FADE\0SOURCE\0SRC\0";
+static UI_SMALL const char *p_short(const u_param_t *p)   /* a block's label for knob p: its short name, else its label */
+{
+    const char *l = p_label(p), *t = LB_SHORT;
+    while (*t) {
+        const char *a = l, *b = t;
+        while (*a && *a == *b) a++, b++;
+        while (*t++) ;                   /* (past the full label, t at its short name) */
+        if (!*a && !*b) return t;
+        while (*t++) ;
+    }
+    return l;
 }
 static void p_name(const u_param_t *p, char *s)   /* its name after s (wave / PW: the one the knob changes now) */
 {
@@ -580,6 +702,7 @@ static UI_LATE uint32_t shx_dkhz(uint32_t v)   /* (tenths of a kHz) */
     return (uint32_t)(15.f * sy_db2lin((float)v * (20.f * 0.82390874f / 127.f)) + 0.5f);
 }
 #endif
+static UI_LATE void note_text(uint32_t v, char *s);
 static uint8_t u_vraw;                   /* value_text: the value itself (a value's list: no "SEQ") */
 static UI_LATE void value_text(const u_param_t *p, uint32_t v, char *s)   /* (UI_LATE: the flash code before the engine short, app.c UI_LATE) */
 {
@@ -589,10 +712,12 @@ static UI_LATE void value_text(const u_param_t *p, uint32_t v, char *s)   /* (UI
     switch (p->kind) {
     case V_BI: put_sint(s, (int32_t)v - 64, 1); break;
     case V_SEMI: put_sint(s, (int32_t)v - 64, 1); break;
-    case V_BPM: put_sint(s, (int32_t)v + 63, 0); break;
+    case V_BPM: put_sint(s, (int32_t)(TP_EXT() ? tp_show() : v + 63u), 0); break;   /* (1.19.59: under an external
+                                          * clock its tempo, whatever the byte: app.c tp_show) */
     case V_OFFON: case V_O3ON: text_cat(s, v ? "ON" : "OFF"); break;
     case V_PLUS1: put_sint(s, (int32_t)v + 1, 0); break;
     case V_FXT: put_sint(s, (int32_t)v, 0); break;   /* (idle: "--", above) */
+    case V_PATCH: patch_tag(s, set.patch); break;   /* (1.19.11) */
     case V_SHAPE: {                      /* (0 the wave chosen: "SINE", "WAVE 5"; to 64 its morph to the saw, "TRI>SAW
                                           * 32", "W5>SAW 32"; "SAW 64"; the saw to the square, "SAW>SQR 96"; "SQUARE") */
         const uint32_t w = shadow[p->byte + 2u];
@@ -620,12 +745,7 @@ static UI_LATE void value_text(const u_param_t *p, uint32_t v, char *s)   /* (UI
 #else
     case V_UNI: if (v) put_sint(s, (int32_t)v + 1, 0); else text_cat(s, "OFF"); break;
 #endif
-    case V_NOTE: {                       /* (C4 = 60) */
-        static const char N[12][3] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-        text_cat(s, N[v % 12u]);
-        put_sint(s + (N[v % 12u][1] ? 2 : 1), (int32_t)(v / 12u) - 1, 0);
-        break;
-    }
+    case V_NOTE: note_text(v, s); break;   /* (C4 = 60; 1.19.15: note_text's one table, the same text) */
     case V_WPW:
         if (p_byte(p) == p->byte) wave_text(v, s);
         else put_sint(s, (int32_t)v, 0);
@@ -722,6 +842,12 @@ static void prof_end(uint32_t i)
 /* the LCD strip: the patch, then the parameter last turned and its value (or the section's name) */
 /* the LCD strip: one line in the full height, a (the patch, the module or a parameter's name) on the left and v (a
  * value, may be empty) on the right, each in the biggest font that fits beside the other and the battery */
+#define LCD_NUM_W 46                     /* (1.19.69, OFFSET's strip: the widest number "+48" in FONT_L, the widest note
+                                          * name "D#-1" in FONT_M, the gap between them, the name's drop to stand on the
+                                          * number's line) */
+#define LCD_NM_W 48
+#define LCD_NM_GAP 8
+#define LCD_NM_DY 0
 static char lcd_la[24];                          /* the strip's name as drawn (draw_lcd; empty: all of it again) */
 #define la lcd_la
 static void draw_lcd(const char *a, const char *v, int batt)   /* the same name and fonts as last time: the part right
@@ -731,11 +857,27 @@ static void draw_lcd(const char *a, const char *v, int batt)   /* the same name 
     static int lbatt = -9;
     int32_t w = 232, h = UI_LCD_H, room = w - 14 - (batt >= 0 ? 26 : 0), wv, b0, ox = 0, i;
     const felucca_font_t *fa = &FONT_L, *fv = &FONT_L;
+    char vn[8], nm[8];                           /* (1.19.69: the arp sequencer's OFFSET, its number and its note) */
+    const int off = a[0] == 'O' && a[1] == 'F' && a[2] == 'F' && a[3] == 'S' && a[4] == 'E' && a[5] == 'T' && !a[6];
     prof_begin();
+    if (off) {                                   /* (1.19.69, the owner: the fonts changed while turning, "+5 (F4)" FONT_L,
+                                          * "+13 (C#5)" FONT_M) "OFFSET" and the number always FONT_L, the number
+                                          * right-aligned as before; the note (sq_tt_text's " (C#5)") in FONT_M at a
+                                          * fixed place before the number: its field LCD_NM_W wide (the widest name,
+                                          * "D#-1" 48 px) ending LCD_NM_GAP before the widest number ("+48" 46 px), so
+                                          * neither moves: 7 + 95 + 21 + 48 + 8 + 46 = 225 of the strip's 225 */
+        int32_t k = 0, j = 0;
+        while (v[k] && v[k] != ' ' && k < 7) { vn[k] = v[k]; k++; }
+        vn[k] = 0;
+        if (v[k] == ' ' && v[k + 1] == '(')
+            for (k += 2; v[k] && v[k] != ')' && j < 7; k++) nm[j++] = v[k];
+        nm[j] = 0;
+        v = vn;
+    }
     wv = v[0] ? text_w(fv, v) + 10 : 0;
-    if (text_w(fa, a) + wv > room) fa = &FONT_M;
-    if (text_w(fa, a) + wv > room && v[0]) { fv = &FONT_M; wv = text_w(fv, v) + 10; }
-    if (text_w(fa, a) + wv > room && v[0]) { fv = &FONT_B; wv = text_w(fv, v) + 10; }   /* (a long value: "SAW>SQR 96") */
+    if (!off && text_w(fa, a) + wv > room) fa = &FONT_M;
+    if (!off && text_w(fa, a) + wv > room && v[0]) { fv = &FONT_M; wv = text_w(fv, v) + 10; }
+    if (!off && text_w(fa, a) + wv > room && v[0]) { fv = &FONT_B; wv = text_w(fv, v) + 10; }   /* (a long value: "SAW>SQR 96") */
     for (i = 0; a[i] && a[i] == la[i]; i++)
         ;
     if (!a[i] && !la[i] && fa == lfa && fv == lfv && batt == lbatt && a[0])
@@ -752,6 +894,8 @@ static void draw_lcd(const char *a, const char *v, int batt)   /* the same name 
         cv_rect(w - 1 - ox, 0, 1, h, U_LCDRIM);
         if (!ox) cv_text(7, (h - fa->h) / 2, fa, a, U_LCDTXT);
         if (v[0]) cv_text(7 + room - wv + 10 - ox, (h - fv->h) / 2, fv, v, U_LCDTXT);
+        if (off && nm[0]) cv_text(7 + room - LCD_NUM_W - LCD_NM_GAP - LCD_NM_W - ox, (h - FONT_M.h) / 2 + LCD_NM_DY, &FONT_M, nm,
+                                  U_LCDTXT);
         if (batt >= 0) {                         /* the battery, 15 x 8 (4: on USB power, shown full) */
             int32_t bx = w - 24 - ox, by = 7, f = batt > 3 ? 3 : batt;
             cv_rect(bx, by, 14, 1, U_LCDTXT); cv_rect(bx, by + 7, 14, 1, U_LCDTXT);
@@ -765,6 +909,74 @@ static void draw_lcd(const char *a, const char *v, int batt)   /* the same name 
     prof_end(0);
 }
 #undef la
+/* (1.19.48) the strip with two controls moved at the same time (app.c tw_draw): each half a short name at a fixed
+ * place (FONT_M, smaller where it is wider than its room) and its value as three digits right-aligned at a fixed
+ * place, so nothing moves while the values change. Drawn in full when a name or the colours change (lcd_la holds
+ * "\1" after it: the one-line strip draws all of itself next); else only a value that changed, its own box */
+#define L2_X(i) ((i) ? 116 : 0)          /* a half's left edge in the strip */
+#define L2_NX 7                          /* its name from here */
+#define L2_VX 68                         /* its value's box from here, L2_VW wide: the digits end at its right */
+#define L2_VW 42
+static char lcd2_n[2][8] PLAT_HIRAM;     /* the names as drawn */
+#ifdef APP_HOST_CMD
+static uint32_t lcd2_nfull, lcd2_nval;   /* (the host: draw_lcd2's full draws, its value boxes; hostcmd.c "lcd2is") */
+#endif
+static uint8_t lcd2_v[2] PLAT_HIRAM;     /* the values as drawn */
+static void lcd2_box(int32_t x, int32_t w, const char *const n[2], const uint8_t v[2])   /* columns x .. x + w - 1 of
+                                          * the strip (232 x UI_LCD_H at 4, 4) */
+{
+    const int32_t h = UI_LCD_H;
+    int32_t b0, i;
+    for (b0 = 0; b0 < h; b0 += UI_BAND) {
+        const int32_t bh = h - b0 < UI_BAND ? h - b0 : UI_BAND;
+        cv_begin((uint32_t)w, (uint32_t)bh, U_LCDBG);
+        cv_oy = -b0; cv_y0 = 0; cv_y1 = bh;
+        cv_rect(-x, 0, 232, 1, U_LCDRIM); cv_rect(-x, h - 1, 232, 1, U_LCDRIM);
+        cv_rect(-x, 0, 1, h, U_LCDRIM); cv_rect(231 - x, 0, 1, h, U_LCDRIM);
+        cv_rect(L2_X(1) - x, 12, 1, h - 24, U_LCDRIM);   /* (between the halves) */
+        for (i = 0; i < 2; i++) {
+            const felucca_font_t *f = &FONT_M;
+            char d[4];
+            d[0] = (char)('0' + v[i] / 100u); d[1] = (char)('0' + v[i] / 10u % 10u); d[2] = (char)('0' + v[i] % 10u); d[3] = 0;
+            if (text_w(f, n[i]) > L2_VX - L2_NX - 3) f = &FONT_B;
+            if (text_w(f, n[i]) > L2_VX - L2_NX - 3) f = &FONT_S;
+            cv_text(L2_X(i) + L2_NX - x, (h - f->h) / 2, f, n[i], U_LCDTXT);
+            cv_text(L2_X(i) + L2_VX + L2_VW - text_w(&FONT_M, d) - x, (h - FONT_M.h) / 2, &FONT_M, d, U_LCDTXT);
+        }
+        cv_oy = 0;
+        cv_blit((uint32_t)(4 + x), (uint32_t)(4 + b0));
+    }
+}
+static UI_SMALL void draw_lcd2(const char *n0, uint32_t v0, const char *n1, uint32_t v1)
+{
+    const char *const n[2] = {n0, n1};
+    const uint8_t v[2] = {(uint8_t)(v0 > 255u ? 255u : v0), (uint8_t)(v1 > 255u ? 255u : v1)};
+    uint32_t i, k;
+    int full = lcd_la[0] != 1 || lcd_la[1];
+    prof_begin();
+    for (i = 0; i < 2u; i++)
+        for (k = 0; k < 8u && !full; k++) {
+            if (lcd2_n[i][k] != n[i][k]) full = 1;
+            if (!n[i][k]) break;
+        }
+#ifdef APP_HOST_CMD
+    lcd2_nfull += (uint32_t)full;
+    for (i = 0; i < 2u; i++) lcd2_nval += (uint32_t)(!full && v[i] != lcd2_v[i]);
+#endif
+    if (full) lcd2_box(0, 232, n, v);
+    else
+        for (i = 0; i < 2u; i++)
+            if (v[i] != lcd2_v[i]) lcd2_box(L2_X(i) + L2_VX, L2_VW, n, v);
+    for (i = 0; i < 2u; i++) {
+        for (k = 0; k < 7u && n[i][k]; k++) lcd2_n[i][k] = n[i][k];
+        lcd2_n[i][k] = 0;
+        lcd2_v[i] = v[i];
+    }
+    lcd_la[0] = 1; lcd_la[1] = 0;
+    prof_end(0);
+}
+static const u_param_t *u_hp2 PLAT_HIRAM;   /* (1.19.48) the lit row's second framed knob's parameter (app.c tw_two:
+                                          * two knobs held), 0 none; set by draw before the rows */
 static void u_theme(uint32_t b)          /* the colours of part A (0), B (1, green) or the drums' pages (2, amber); the
                                           * screen is drawn again (the caller: view_reset) */
 {
@@ -780,19 +992,18 @@ static void u_theme(uint32_t b)          /* the colours of part A (0), B (1, gre
 #define UI_COL_C 28                      /* its middle from its left */
 #define UI_VAL_W 55                      /* a value's room in its column (and the label's) */
 #define UI_RKNOB 40                      /* the rows' knobs (34 up to 0.86; PLAY mode's boxes keep UI_KNOB) */
-static uint32_t row_big(uint32_t row, const uint8_t *patch)   /* bit k: value k in the big font (where it fits its
+static UI_SMALL uint32_t row_big(uint32_t row, const uint8_t *patch)   /* bit k: value k in the big font (where it fits its
                                                      * column, UI_VAL_W, and leaves room to the next one: of two
                                                      * neighbours too wide together, the wider takes the smaller font) */
 {
-    const u_row_t *R = &U_ROW[row];
     int32_t w[4];
     uint32_t k, big = 0;
     for (k = 0; k < 4u; k++) {
-        const u_param_t *p = &R->p[k];
+        const u_param_t *p = row_par(row, k);
         char t[16];
         w[k] = 0;
-        if (!p->label[0]) continue;
-        value_text(p, patch[p_byte(p)], t);
+        if (!p->label) continue;
+        value_text(p, P_VAL(p, patch), t);
         w[k] = text_w(&FONT_L, t);
         if (w[k] <= UI_VAL_W) big |= 1u << k;
     }
@@ -801,7 +1012,8 @@ static uint32_t row_big(uint32_t row, const uint8_t *patch)   /* bit k: value k 
             big &= ~(1u << (w[k] >= w[k + 1u] ? k : k + 1u));
     return big;
 }
-/* a column's knob, label and value (the menus' rows, the drum kit's): cx its middle, H the row's height; f the font
+/* a column's knob, label and value (the drum kit's; 1.19.35: the menus' blocks draw their own, row_body_col): cx its
+ * middle, H the row's height; f the font
  * the value wants (FONT_L or FONT_M), smaller ones where it is too wide: FONT_B, FONT_S (0.87), FONT_XS, cut */
 static void u_col_knob(int32_t cx, int32_t H, float v, int bi, int on, const char *lb, char *s,
                        const felucca_font_t *f, uint16_t vc)
@@ -814,14 +1026,56 @@ static void u_col_knob(int32_t cx, int32_t H, float v, int bi, int on, const cha
     while (text_w(f, s) > UI_VAL_W) s[text_len(s) - 1u] = 0;
     cv_text(cx - text_w(f, s) / 2, H - 2 - f->h + (f == &FONT_L ? 2 : f == &FONT_M ? -2 : -6), f, s, vc);
 }
-static void row_body_col(uint32_t row, int on, const uint8_t *patch, int32_t hl, int32_t col)   /* one row of knobs,
+/* (1.19.35) a menu's block: its knob, under it the label (FONT_M, one line: p_short) and under that the value (FONT_L
+ * where it fits, row_big), each at a fixed place a block's height (bl_geo). BLOCK VIEW TABS' lit block is taller (the
+ * knob as before, 40); STACK's two blocks keep 84 rows (knob 30); the matrix's assign keeps 84 under it in both.
+ * ky the knob's top, ly the label's capitals' top, vy the value's digits' top (a smaller font for a long value: its
+ * digits' middle where FONT_L's is) */
+typedef struct { uint8_t h, kd, ky, ly, vy; } bl_geo_t;
+#ifndef BL_TABS_H
+#define BL_TABS_H 136
+#endif
+#define BL_TABS_G ((BL_TABS_H - 79) / 4)     /* (the TABS block's room past its frame, knob 40, label 16 and value 21:
+                                          * above the knob, between the parts and under the value alike) */
+static const bl_geo_t BL_GEO[2] = {{UI_ROW_H, 30, 4, 38, 59},
+                                   {BL_TABS_H, UI_RKNOB, 1 + BL_TABS_G, 41 + 2 * BL_TABS_G, 57 + 3 * BL_TABS_G}};
+static const bl_geo_t *bl_g = &BL_GEO[0];        /* the block being drawn */
+static void ink_rows(const felucca_font_t *f, uint32_t ch, int32_t *top, int32_t *h)   /* a glyph's inked rows */
+{
+    const uint8_t *g = f->data + f->off[glyph(f, ch)];
+    *top = g[0];
+    *h = g[1];
+}
+static int32_t ink_w(const felucca_font_t *f, const char *s, int32_t *l)   /* s's inked width; l: its left from the pen */
+{
+    int32_t x = 0, a = 9999, b = -9999;
+    for (; *s; s++) {
+        const uint32_t gi = glyph(f, (uint8_t)*s);
+        if (f->bw[gi]) {
+            const int32_t x0 = x - f->pad + (f->data + f->off[gi])[2];
+            if (x0 < a) a = x0;
+            if (x0 + f->bw[gi] > b) b = x0 + f->bw[gi];
+        }
+        x += f->adv[gi];
+    }
+    *l = a < b ? a : 0;
+    return a < b ? b - a : 0;
+}
+static UI_SMALL void ink_text(int32_t cx, int32_t y, const felucca_font_t *f, const char *s, uint16_t c)   /* s centred on cx by
+                                          * its ink, the capitals' (digits') ink from row y */
+{
+    int32_t l, t, h;
+    const int32_t w = ink_w(f, s, &l);
+    ink_rows(f, '0', &t, &h);
+    cv_text(cx - w / 2 - l, y - t, f, s, c);
+}
+static UI_SMALL void row_body_col(uint32_t row, int on, const uint8_t *patch, int32_t hl, int32_t col)   /* one row of knobs,
                                                      * its own coordinates (draw_row draws it in bands); col >= 0: that
                                                      * column alone, in a canvas of its width */
 {
-    const u_row_t *R = &U_ROW[row];
     uint16_t bg, bd;
     uint32_t k, big = row_big(row, patch);
-    const int32_t H = UI_ROW_H, ox = col < 0 ? 0 : UI_COL_X(col);
+    const int32_t H = bl_g->h, ox = col < 0 ? 0 : UI_COL_X(col);
     bg = on ? mix565(U_BG, u_acc, 28u) : U_ROWOFF;
     bd = on ? u_acc : U_BORDER;
     if (col >= 0) {                              /* the column: the frame's top and bottom over it, its body */
@@ -837,11 +1091,11 @@ static void row_body_col(uint32_t row, int on, const uint8_t *patch, int32_t hl,
     uint32_t bo = 0;                     /* (1.04: the shimmer's with Bluetooth on, P_BTOFF: the same, its own text) */
 #endif
     for (k = 0; k < 4u; k++) {
-        if (p_parta(&R->p[k])) pa |= 1u << k;
+        if (p_parta(row_par(row, k))) pa |= 1u << k;
 #ifdef HYB_SHIM_LEND
-        if (P_BTOFF(&R->p[k])) bo |= 1u << k;
+        if (P_BTOFF(row_par(row, k))) bo |= 1u << k;
 #endif
-        if (R->p[k].label[0]) lb |= 1u << k;
+        if (row_par(row, k)->label) lb |= 1u << k;
     }
 #ifdef HYB_SHIM_LEND
     pa &= ~bo;
@@ -861,25 +1115,27 @@ static void row_body_col(uint32_t row, int on, const uint8_t *patch, int32_t hl,
                       b = (bo == lb ? 232 : UI_COL_X(32 - __builtin_clz(bo))) - ox;
         const uint16_t c = on ? U_VALON : RGB(176, 176, 182);
         u_text_fit((a + b) / 2, H / 2 - 22, b - a - 4, "SHIMMER: BT OFF", c);
-        u_text_fit((a + b) / 2, H / 2 + 6, b - a - 4, "GLO: BT OFF, SAVE, RESTART", c);
+        u_text_fit((a + b) / 2, H / 2 + 6, b - a - 4, "GLO: BT OFF, RESTART", c);
         pa |= bo;
     }
 #endif
 #endif
     for (k = 0; k < 4u; k++) {
-        const u_param_t *p = &R->p[k];
+        const u_param_t *p = row_par(row, k);
         const int pon = on && !p_idle(p) && !p_parta(p) && !P_BTOFF(p);   /* (the knob lit) */
         uint32_t v, mx;
         int32_t cx = UI_COL_X(k) + UI_COL_C - ox;   /* the column's middle */
         char s[16];
-        if (!p->label[0] || (col >= 0 && (int32_t)k != col))
+        if (!p->label || (col >= 0 && (int32_t)k != col))
             continue;
 #ifdef HYB_MULTI
         if (pa >> k & 1u) continue;
 #endif
-        v = patch[p_byte(p)];
+        v = P_VAL(p, patch);
+        if (p->kind == V_BPM) v = tp_kv(v);   /* (1.19.59: the arc at an external clock's tempo) */
         mx = p_max(p);
-        if ((int32_t)k == hl) {         /* the parameter turned last: a frame round its column */
+        if ((int32_t)k == hl || (hl >= 0 && on && p == u_hp2)) {   /* the parameter turned last: a frame
+                                          * round its column (1.19.48: the other one held too, u_hp2) */
             cv_rect(cx - 27, 2, 55, 1, U_LCDTXT); cv_rect(cx - 27, H - 3, 55, 1, U_LCDTXT);
             cv_rect(cx - 27, 2, 1, H - 4, U_LCDTXT); cv_rect(cx + 27, 2, 1, H - 4, U_LCDTXT);
         }
@@ -887,8 +1143,20 @@ static void row_body_col(uint32_t row, int on, const uint8_t *patch, int32_t hl,
         if (p_parta(p) || P_BTOFF(p)) { s[0] = s[1] = '-'; s[2] = 0; }
         if (p->kind == V_SHAPE && text_w(&FONT_XS, s) > UI_VAL_W) put_sint(s, (int32_t)v, 0);   /* (the words in the
                                                      * strip) */
-        u_col_knob(cx, H, (float)(v > mx ? mx : v) / (float)mx, p->kind == V_BI || p->kind == V_SEMI, pon, p_label(p), s,
-                   big >> k & 1u ? &FONT_L : &FONT_M, pon ? U_VALON : RGB(176, 176, 182));
+        knob(cx - bl_g->kd / 2, bl_g->ky, (float)(v > mx ? mx : v) / (float)mx, p->kind == V_BI || p->kind == V_SEMI, pon,
+             bl_g->kd);
+        ink_text(cx, bl_g->ly, &FONT_M, p_short(p), pon ? RGB(242, 242, 243) : RGB(150, 150, 156));
+        {                                /* the value: FONT_L where it fits, else smaller (as u_col_knob) */
+            const felucca_font_t *f = big >> k & 1u ? &FONT_L : &FONT_M;
+            int32_t t, h, tl, hl2;
+            if (text_w(f, s) > UI_VAL_W) f = &FONT_B;
+            if (text_w(f, s) > UI_VAL_W) f = &FONT_S;
+            if (text_w(f, s) > UI_VAL_W) f = &FONT_XS;
+            while (text_w(f, s) > UI_VAL_W) s[text_len(s) - 1u] = 0;
+            ink_rows(f, '0', &t, &h);
+            ink_rows(&FONT_L, '0', &tl, &hl2);
+            ink_text(cx, bl_g->vy + (hl2 - h) / 2, f, s, pon ? U_VALON : RGB(176, 176, 182));
+        }
     }
 }
 
@@ -902,9 +1170,10 @@ static void row_body(uint32_t row, int on, const uint8_t *patch, int32_t hl)
 static void draw_row(uint32_t sec, int on, const uint8_t *patch, int32_t y0, uint32_t slot, int32_t hl)
 {
     int32_t b0;
+    const int32_t H = bl_g->h;
     prof_begin();
-    for (b0 = 0; b0 < UI_ROW_H; b0 += UI_BAND) {
-        int32_t bh = UI_ROW_H - b0 < UI_BAND ? UI_ROW_H - b0 : UI_BAND;
+    for (b0 = 0; b0 < H; b0 += UI_BAND) {
+        int32_t bh = H - b0 < UI_BAND ? H - b0 : UI_BAND;
         cv_begin(232, (uint32_t)bh, U_BG);
         cv_oy = -b0;                     /* (the band's rows of the row: drawing below it and above it clips) */
         cv_y0 = 0;
@@ -920,8 +1189,9 @@ static void draw_row(uint32_t sec, int on, const uint8_t *patch, int32_t y0, uin
 static void draw_row_col(uint32_t sec, int on, const uint8_t *patch, int32_t y0, int32_t col, int32_t hl)
 {
     int32_t b0;
-    for (b0 = 0; b0 < UI_ROW_H; b0 += UI_BAND) {
-        int32_t bh = UI_ROW_H - b0 < UI_BAND ? UI_ROW_H - b0 : UI_BAND;
+    const int32_t H = bl_g->h;
+    for (b0 = 0; b0 < H; b0 += UI_BAND) {
+        int32_t bh = H - b0 < UI_BAND ? H - b0 : UI_BAND;
         cv_begin(UI_COL_W, (uint32_t)bh, U_BG);
         cv_oy = -b0;
         cv_y0 = 0;
@@ -972,7 +1242,21 @@ static void draw_body_part(int32_t y0, int32_t h, int32_t from, int32_t to, void
     }
 }
 #define UI_BODY_H (UI_ROW1_Y + UI_ROW_H - UI_ROW0_Y)   /* the two rows' space, 171 rows from UI_ROW0_Y */
-#define UI_HOME_A 76                     /* the HOME screen: its tiles, then its connections below */
+#define UI_HOME_A 84                     /* the HOME screen: its tiles (two rows of 40, 2 apart; 1.19.66, 80 before),
+                                          * then its connections below */
+#define HOME_TH 40                       /* (1.19.65) a tile's height; its row's top: 0, 42 (1.19.66: 40 for the labels
+                                          * in FONT_S, 38 before) */
+#define U_HLAB RGB(205, 205, 212)        /* (1.19.65, the owner's choice) HOME's labels and unlit texts, lighter than
+                                          * U_STATUS / U_DIMTXT (HOME only) */
+#define U_HOST RGB(60, 170, 255)         /* (1.19.65) LINK's USB square while the port is a USB MIDI host: filled with a
+                                          * device, a frame without (or waiting behind Bluetooth) */
+#define HOME_LINK "LINK"                 /* (1.19.65) the second line's label (USB and Bluetooth) */
+#define HM_OFF RGB(84, 86, 96)           /* (1.19.67, the owner on the device: "better only the LEDs lighter") an unlit
+                                          * square of the MIDI / LINK / PART lines, HOME only (U_TRACK 44, 44, 49 up to
+                                          * 1.19.66: near black on the panel, whose full voltage and gamma setup since
+                                          * 1.19.60 renders dark greys darker than the host's screenshot). A step
+                                          * lighter or darker: about +-12 a channel. The tiles, the meter's segments and
+                                          * the battery bar keep their greys */
 
 static void u_frame(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t rim, uint16_t bg)
 {
@@ -987,13 +1271,18 @@ static void u_text_c(int32_t y, const felucca_font_t *f, const char *s, uint16_t
 /* the HOME screen's figures, taken once a draw (a draw's bands all show the same) */
 typedef struct {
     uint8_t cpu, voices, maxv, lat, hold, bpm;   /* the tiles */
-    uint8_t pk, xr;                      /* the longest block of the last look (%), a dropout lately */
+    uint8_t pa, xr;                      /* (1.19.65) the parts sounding (bit 0 A, bit 1 B; the PART line's squares, in no
+                                          * signature: drawn by their band, app.c draw_home; the longest block's figure
+                                          * before); a dropout lately (the CPU figure red) */
 #ifdef HYB_MULTI
     uint8_t vb;                          /* two parts: part B's voices + 1 (0: SINGLE, A's in voices) */
-    uint8_t cap;                         /* MAX VOICES under the latency's (the LATENCY tile: "HIGH 14") */
+    uint8_t cap;                         /* MAX VOICES under the latency's (the LATENCY tile showed "HIGH 14" up to
+                                          * 1.19.64; the host's checks) */
 #endif
     int8_t oct, db, batt, tr;            /* (batt: the bar at the bottom; tr: the transpose tile) */
-    uint8_t usb, act;                    /* the connections: USB host; act bit PORT_*: MIDI came in lately */
+    uint8_t usb, act;                    /* the connections: USB's computer (1; 2 the port a USB MIDI host, 3 a device
+                                          * playing on it; 1.19.65 .. 1.19.68: 4 the host waiting behind Bluetooth); act bit
+                                          * PORT_*: MIDI came in lately */
     uint8_t bt_off, bt, bt_host, bt_dev; /* Bluetooth: switched off, plat_ble_state, the computer (2 listening, 1
                                           * linked), plat_ble_device */
     char dev[21];                        /* the device's name */
@@ -1003,153 +1292,194 @@ typedef struct {
 #endif
 } u_home_t;
 static u_home_t hm;
+#ifdef APP_HOST_CMD
+static char host_ht[8][28];              /* (1.19.65, the host: the tiles as last drawn, "LABEL=VALUE", hostcmd.c) */
+#endif
+static uint8_t hm_mt PLAT_POOL;          /* (1.19.65) the level meter: the segments lit (0..8, low nibble), the red one's
+                                          * hold in the meter's looks (high nibble; app.c draw_home). In the pool, not in
+                                          * hm: the RAM globals' layout as before; drawn alone (home_meter) */
 
-static void home_tile(int32_t i, const char *label, const char *v, uint16_t c, int32_t bar)   /* bar: % or -1 */
+#define HOME_VB_Y 22                     /* (1.19.67) FONT_B's top in a tile for its caps to stand on FONT_M's baseline
+                                          * (FONT_M at +16: caps' ink +19 .. +34) */
+static void home_tile(int32_t i, const char *label, const char *v, uint16_t c, int big)   /* (1.19.65) tile i: 0..3 the
+                                          * upper row, 4..7 the lower; the label in FONT_S (1.19.66; FONT_XS before), the
+                                          * value in FONT_M where it fits (big), else FONT_B, else FONT_XS */
 {
-    int32_t x = 1 + (i & 3) * 58, y = (i >> 2) * 38;
-    const felucca_font_t *f = text_w(&FONT_B, v) > 48 ? &FONT_XS : &FONT_B;
-    u_frame(x, y, 56, 35, U_BORDER, U_ROWOFF);
-    cv_text(x + 5, y + 2, &FONT_XS, label, U_DIMTXT);
-    cv_text(x + 5, y + 16 + (f == &FONT_XS), f, v, c);
-    if (bar >= 0) {
-        cv_rect(x + 5, y + 31, 46, 2, U_TRACK);
-        cv_rect(x + 5, y + 31, (bar > 100 ? 100 : bar) * 46 / 100, 2, u_acc);
-    }
+    const int32_t x = 1 + (i & 3) * 58, y = (i >> 2) * (HOME_TH + 2);
+    const felucca_font_t *f = big && text_w(&FONT_M, v) <= 50 ? &FONT_M : text_w(&FONT_B, v) <= 50 ? &FONT_B : &FONT_XS;
+#ifdef APP_HOST_CMD
+    snprintf(host_ht[i & 7], sizeof host_ht[0], "%s=%s%s%s", label, v, c == RGB(255, 60, 40) ? "(red)" : "",
+             f == &FONT_M ? "" : f == &FONT_B ? "(B)" : "(XS)");   /* (hostcmd.c "hometiles") */
+#endif
+    u_frame(x, y, 56, HOME_TH, U_BORDER, U_ROWOFF);
+    cv_text(x + 4, y + 2, &FONT_S, label, U_HLAB);   /* (1.19.66: 4 in, 5 before: "TRANSP" clear of the rim) */
+    cv_text(x + 4, y + (f == &FONT_M ? 16 : f == &FONT_B ? 20 : 21), f, v, c);
 }
-static UI_SMALL void home_tiles(int32_t h)        /* CPU (the core's total), voices, latency, BPM; HOLD, octave, battery, volume */
+/* (1.19.65) HOME's level meter, the lower row's first tile: 8 segments of the output's level (the synth's clip point
+ * 0 dB), green from -40 dB to -12, yellow -9, -6, -3, then a red one for a clip, held about a second. Thresholds in
+ * 1/65536 of the clip point (10^(dB/20) x 65536): app.c draw_home counts them */
+static const uint16_t MT_T[8] = {655, 2072, 4135, 8250, 16462, 23253, 32846, 46396};
+#define MT_W 44                          /* (9 segments of 4 px, 1 px apart; MT_H high) */
+#define MT_H 14
+#define MT_X (1 + 5)                     /* (its place in the body: the tile's value) */
+#define MT_Y (HOME_TH + 2 + 20)
+static void home_mbar(int32_t x, int32_t y)
 {
-    char s[12];
+    int32_t i;
+    for (i = 0; i < 9; i++)
+        cv_rect(x + i * 5, y, 4, MT_H, i == 8 ? (hm_mt >> 4 ? RGB(255, 40, 30) : U_TRACK)
+                                       : i >= (int32_t)(hm_mt & 15u) ? U_TRACK : i >= 5 ? RGB(240, 200, 40) : RGB(60, 200, 80));
+}
+static void home_meter(int32_t h)        /* the meter alone, in a canvas of its size (draw_home) */
+{
     (void)h;
-    {   /* the load, and the peak (the longest block) in the label, red after a dropout */
-        char lb[12] = "CPU  PK ";
-        int32_t x = 1 + 5;
-        put_sint(lb + 8, hm.pk, 0);
-        if (text_w(&FONT_XS, lb) > 50) {         /* (a peak of three digits: one space, from a pixel further left,
-                                                 * inside the tile's 56) */
-            lb[3] = 0; text_cat(lb, " PK"); put_sint(lb + 6, hm.pk, 0);
-            x = 1 + 3;
-        }
-        put_sint(s, hm.cpu, 0); text_cat(s, "%");
-        home_tile(0, "", s, U_TEXT, hm.cpu);
-        cv_text(x, 2, &FONT_XS, lb, hm.xr ? RGB(255, 60, 40) : U_DIMTXT);
-    }
-    if (!hm.maxv)                        /* (ENGINE without the synth: hm.voices its mode, app.c EN_*) */
-        home_tile(1, "ENGINE", hm.voices == 1u ? "DRUMS" : "MIDI", U_TEXT, -1);
-    else {
-        char t[6];
-        put_sint(s, hm.voices, 0); text_cat(s, "/"); put_sint(t, hm.maxv, 0); text_cat(s, t);
+    cv_rect(0, 0, MT_W, MT_H, U_ROWOFF);
+    home_mbar(0, 0);
+}
+static UI_SMALL void home_tiles(int32_t h)        /* (1.19.65, the owner's order) BPM, HOLD, OCTAVE, TRANSP; LEVEL, CPU,
+                                                  * VOICES, LATENCY */
+{
+    char s[16];
+    (void)h;
+    put_sint(s, (int32_t)tp_show(), 0);  /* (1.19.59: the clock's while one leads; hm.bpm its low byte, the signature) */
+    home_tile(0, "BPM", s, U_TEXT, 1);
 #ifdef HYB_MULTI
-        if (hm.vb) {                     /* (two parts: "A+B/MAX") */
-            put_sint(s, hm.voices, 0); text_cat(s, "+"); put_sint(t, hm.vb - 1, 0); text_cat(s, t);
-            text_cat(s, "/"); put_sint(t, hm.maxv, 0); text_cat(s, t);
-        }
-#endif
-        home_tile(1, "VOICES", s, U_TEXT, -1);
-    }
-#ifdef HYB_MULTI
-    s[0] = 0;
-    text_cat(s, hm.lat == 3u ? "HIGH " : hm.lat == 2u ? "MED " : "LOW ");
-    put_sint(s + text_len(s), hm.cap, 0);
-    home_tile(2, "LATENCY", s, U_TEXT, -1);
+    home_tile(1, "HOLD", hm.hold & 1u ? "ON" : hm.hold ? (ed_part ? "A ON" : "B ON") : "OFF", hm.hold & 1u ? u_acc : U_TEXT,
+              1);                        /* (1.15: the part edited's HOLD off, the other part's on: its letter) */
 #else
-    home_tile(2, "LATENCY", hm.lat == 3u ? "HIGH 16" : hm.lat == 2u ? "MED 14" : "LOW", U_TEXT, -1);   /* (app.c LAT_*) */
-#endif
-    put_sint(s, hm.bpm, 0);
-    home_tile(3, "BPM", s, U_TEXT, -1);
-#ifdef HYB_MULTI
-    home_tile(4, "HOLD", hm.hold & 1u ? "ON" : hm.hold ? (ed_part ? "A ON" : "B ON") : "OFF", hm.hold & 1u ? u_acc : U_TEXT,
-              -1);                       /* (1.15: the part edited's HOLD off, the other part's on: its letter) */
-#else
-    home_tile(4, "HOLD", hm.hold ? "ON" : "OFF", hm.hold ? u_acc : U_TEXT, -1);
+    home_tile(1, "HOLD", hm.hold ? "ON" : "OFF", hm.hold ? u_acc : U_TEXT, 1);
 #endif
     put_sint(s, hm.oct, 1);
-    home_tile(5, "OCTAVE", s, U_TEXT, -1);
+    home_tile(2, "OCTAVE", s, U_TEXT, 1);
     put_sint(s, hm.tr, 1);
-    home_tile(6, "TRANSP", s, U_TEXT, -1);
-    put_sint(s, hm.db, 0); text_cat(s, " dB");
-    home_tile(7, "VOLUME", s, U_TEXT, -1);
+    home_tile(3, "TRANSP", s, U_TEXT, 1);
+    home_tile(4, "LEVEL", "", U_TEXT, 0);
+    home_mbar(MT_X, MT_Y);
+    put_sint(s, hm.cpu, 0); text_cat(s, "%");   /* (red: a dropout in the last 5 s, the peak's red up to 1.19.64) */
+    home_tile(5, "CPU", s, hm.xr ? RGB(255, 60, 40) : U_TEXT, 1);
+    if (!hm.maxv)                        /* (ENGINE without the synth: hm.voices its mode, app.c EN_*) */
+        home_tile(6, "ENGINE", hm.voices == 1u ? "DRUMS" : "MIDI", U_TEXT, 1);
+    else {                               /* (1.19.67, the owner: "the voice count is very small on HOME; in MULTI not
+                                          * readable; only the total for A and B together") the voices sounding, both
+                                          * parts' sum, in FONT_M as the other values (two digits at most: "16" 24 px),
+                                          * then the cap small, "/14" in FONT_B on the same baseline ("16/16": 24 + 23 of
+                                          * the tile's 50 px). Up to 1.19.66 "4/14", in two parts "2+2/14", FONT_B. The
+                                          * parts' own counts are no longer on HOME (the PART squares say which sounds) */
+        char t[6];
+        int32_t n = hm.voices;
+#ifdef HYB_MULTI
+        if (hm.vb) n += hm.vb - 1;       /* (two parts: A's + B's of the same block) */
+#endif
+        put_sint(s, n, 0);
+        home_tile(6, "VOICES", s, U_TEXT, 1);
+        t[0] = '/'; put_sint(t + 1, hm.maxv, 0);
+        cv_text(1 + 2 * 58 + 4 + text_w(&FONT_M, s) + 1, HOME_TH + 2 + HOME_VB_Y, &FONT_B, t, U_HLAB);
+#ifdef APP_HOST_CMD
+        text_cat(host_ht[6], " ");       /* ("VOICES=4 /14(B)": the count in FONT_M, the cap after it in FONT_B) */
+        text_cat(host_ht[6], t);
+        text_cat(host_ht[6], "(B)");
+#endif
+    }
+    home_tile(7, "LAT", hm.lat == 3u ? "HIGH" : hm.lat == 2u ? "MED" : "LOW", U_TEXT, 1);   /* (app.c LAT_*; the
+                                          * voices' cap no longer here: AUDIO > MAX VOICES. 1.19.66: "LAT", LATENCY
+                                          * is wider than the tile in FONT_S) */
 }
-static void home_led(int32_t x, int32_t y, int on)   /* a light, 7 x 7, by a line of text at y */
+/* (1.19.65, the owner's layout) the three lines under the tiles: a label at the left (FONT_S, U_HLAB), the items in
+ * columns HOME_C1 .. HOME_C3, each a square and its name (white lit, U_HLAB not). Line 1 MIDI (USB, TRS, BT lit a
+ * moment when a message comes in), line 2 LINK (USB: the accent while a computer configured the port, the host's colour
+ * as a USB MIDI host; BT and its state), line 3 PART (A, B: lit while the part sounds), then the battery.
+ * (1.19.67, the owner's choice of 1.19.66's variant C) the items in FONT_M (caps 16 px; FONT_B before), the squares
+ * 14 x 14 (10 before), the labels 4 px lower so their caps stand on the items' line; LINK's Bluetooth states in short
+ * forms (BT CONN, BT WAIT, BT START: the owner's), the longest, "BT LINKED", ends at x 227 of 232 */
+#define HOME_LY(i) (4 + (i) * 23)        /* a line's top in the connections' space (spread evenly between the rule and the
+                                          * battery bar: 1.19.66 9 + 22 i in FONT_B, 1.19.65 5 + 22 i) */
+#define HOME_C1 46                       /* (1.19.67) the columns with even air of 10 px (ink to square, read off the
+                                          * screen: host homeline): "PART" (the widest label) to the first square, "USB"
+                                          * to the second, "TRS" to the third (the study's 44 / 104 / 166 left 8, 5, 9) */
+#define HOME_C2 111
+#define HOME_C3 174
+static void home_led(int32_t x, int32_t y, int on)   /* a square, 14 x 14, by a line of text at y */
 {
-    cv_rect(x, y + 4, 7, 7, on ? u_acc : U_TRACK);
+    cv_rect(x, y + 4, 14, 14, on ? u_acc : HM_OFF);
 }
-static void home_line(int32_t i, const char *label, const char *v, int on)   /* a connection: its light, its state */
+static int32_t home_item(int32_t x, int32_t y, int on, const char *v)   /* a square and its name: the x after it */
 {
-    int32_t y = 4 + i * 18;
-    home_led(4, y, on);
-    cv_text(16, y, &FONT_XS, label, U_STATUS);
-    cv_text(92, y, &FONT_XS, v, on ? U_TEXT : U_DIMTXT);
+    home_led(x, y, on);
+    return cv_text(x + 18, y, &FONT_M, v, on ? U_TEXT : U_HLAB);
 }
-static void home_conn(int32_t h)         /* MIDI in by port; USB, the computer and the device over Bluetooth */
+static void home_conn(int32_t h)         /* MIDI in by port; USB and Bluetooth; the parts */
 {
-    static const char *const P[NPORTS] = {"USB", "BT", "TRS"};   /* (PORT_*) */
     static const uint8_t ORDER[NPORTS] = {PORT_USB, PORT_TRS, PORT_BLE};
-    char nm[21];
-    int32_t i, x = 92;
+    static const char *const P[NPORTS] = {"USB", "BT", "TRS"};   /* (PORT_*) */
+    static const uint8_t COL[3] = {HOME_C1, HOME_C2, HOME_C3};
+    int32_t i, y;
     (void)h;
     cv_rect(0, 0, 232, 1, U_RULE);
-    cv_text(16, 4, &FONT_XS, "MIDI IN", U_STATUS);
-    for (i = 0; i < NPORTS; i++) {       /* a light a port, lit a moment when a message comes in */
-        uint32_t p = ORDER[i];
+    cv_text(4, HOME_LY(0) + 4, &FONT_S, "MIDI", U_HLAB);
+    for (i = 0; i < NPORTS; i++) {       /* a square a port, lit a moment when a message comes in */
+        const uint32_t p = ORDER[i];
 #if !FM1B_BLE
         if (p == PORT_BLE) continue;     /* (the USB build: no Bluetooth) */
 #endif
-        home_led(x, 4, hm.act >> p & 1u);
-        x = cv_text(x + 11, 4, &FONT_XS, P[p], hm.act >> p & 1u ? U_TEXT : U_DIMTXT) + 12;
+        home_item(COL[i], HOME_LY(0), hm.act >> p & 1u, P[p]);
     }
-#if FM1B_BLE && defined(HYB_MULTI)
-    {   /* (the Bluetooth build with two parts: USB and the computer over Bluetooth on one line, the
-         * parts below; the device over Bluetooth on GLO > BLUETOOTH) */
+    y = HOME_LY(1);
+    cv_text(4, y + 4, &FONT_S, HOME_LINK, U_HLAB);
+    if (hm.usb >= 2u) {                  /* (the port a USB MIDI host: its colour, a frame without a device, filled with
+                                          * one; 1.19.57's "HOST"; 1.19.65 .. 1.19.68 the frame also while it waited
+                                          * behind Bluetooth, which 1.19.69 no longer has) */
+        if (hm.usb == 3u) cv_rect(HOME_C1, y + 4, 14, 14, U_HOST);
+        else { cv_rect(HOME_C1, y + 4, 14, 14, U_HOST); cv_rect(HOME_C1 + 2, y + 6, 10, 10, U_BG); }
+        cv_text(HOME_C1 + 18, y, &FONT_M, "USB", U_HOST);   /* (the word in the host's colour too: the owner's idea) */
+    } else
+        home_item(HOME_C1, y, hm.usb, "USB");   /* (a computer: lit) */
+#if FM1B_BLE
+    {
         const int bt = !hm.bt_off && hm.bt == BLE_READY;
-        char u[28];
-        u[0] = 0;
-        text_cat(u, hm.usb ? "ON" : "OFF");
-        text_cat(u, "   BT ");
-        text_cat(u, hm.bt_off ? "OFF" : hm.bt == BLE_STARTING ? "STARTING" : hm.bt == BLE_FAILED ? "FAILED"
-                 : !bt ? "OFF" : hm.bt_host == 2u ? "CONNECTED" : hm.bt_host ? "LINKED" : "WAITING");
-        home_line(1, "USB", u, hm.usb || (bt && hm.bt_host == 2u));
+        char u[16] = "BT ";
+        text_cat(u, hm.bt_off ? "OFF" : hm.bt == BLE_STARTING ? "START" : hm.bt == BLE_FAILED ? "FAILED"
+                 : !bt ? "OFF" : hm.bt_host == 2u ? "CONN" : hm.bt_host ? "LINKED" : "WAIT");
+        home_item(HOME_C2, y, bt && hm.bt_host == 2u, u);
     }
-#else
-    home_line(1, "USB", hm.usb ? "CONNECTED" : "NOT CONNECTED", hm.usb);
 #endif
+    y = HOME_LY(2);
 #if defined(HYB_MULTI)
-    {   /* the two parts: each its patch, lit while it is edited; B's label the mode */
-        static const char *const MB[4] = {"PART B", "B LAYER", "B SPLIT", "B CH "};   /* (SY_M_*) */
-        char lb[12];
-        lb[0] = 0;
-        text_cat(lb, MB[hm.mx_mode & 3u]);
-        if (hm.mx_mode == 3u) { if (hm.mx_ch > 16u) text_cat(lb, "OMNI"); else if (hm.mx_ch) put_sint(lb + 5, hm.mx_ch, 0); else text_cat(lb, "OFF"); }   /* (1.19.4: B IN OMNI) */
-        (void)nm;
-        home_line(2, "PART A", hm.mx_a, hm.mx_mode && !hm.mx_ed);
-        home_line(3, lb, hm.mx_mode ? hm.mx_b : "OFF", hm.mx_mode && hm.mx_ed);
-        if (!hm.mx_mode) cv_text(92 + text_w(&FONT_XS, "OFF") + 8, 4 + 3 * 18, &FONT_XS, hm.mx_b, U_DIMTXT);   /* (B's
-                                                     * patch, waiting) */
+    {   /* the two parts: lit while each sounds; B's word the mode (OFF in SINGLE: grey, as B) */
+        char lb[12] = "";
+        cv_text(4, y + 4, &FONT_S, "PART", U_HLAB);
+        home_item(HOME_C1, y, hm.pa & 1u, "A");
+        i = home_item(HOME_C2, y, hm.pa >> 1 & 1u, "B");
+        if (hm.mx_mode == 3u) {          /* (CHANNELS: B's channel; 1.19.4: B IN OMNI) */
+            text_cat(lb, "CH ");
+            if (hm.mx_ch > 16u) text_cat(lb, "OMNI"); else if (hm.mx_ch) put_sint(lb + 3, hm.mx_ch, 0); else text_cat(lb, "OFF");
+        } else
+            text_cat(lb, hm.mx_mode == 1u ? "LAYER" : hm.mx_mode == 2u ? "SPLIT" : "OFF");
+        cv_text(i + 6, y, &FONT_M, lb, U_HLAB);   /* (1.19.69, the owner: FONT_M as the rest of the three lines, on
+                                          * their line, grey as before; FONT_S 4 px lower up to 1.19.68. The widest,
+                                          * "CH OMNI" 77 px from x 147, ends at 224 of the body's 232) */
     }
-#elif !FM1B_BLE
-    (void)nm;
-    home_line(2, "BLUETOOTH", "NOT IN THIS BUILD", 0);   /* (the USB build) */
-#else
-    home_line(2, "BT HOST", hm.bt_off ? "OFF" : hm.bt == BLE_STARTING ? "STARTING" : hm.bt == BLE_FAILED ? "FAILED"
-              : hm.bt != BLE_READY ? "OFF" : hm.bt_host == 2u ? "CONNECTED" : hm.bt_host ? "LINKED" : "WAITING",
-              !hm.bt_off && hm.bt == BLE_READY && hm.bt_host == 2u);
-    for (i = 0; i < 20 && hm.dev[i]; i++)
-        nm[i] = hm.dev[i];
-    nm[i] = 0;
-    while (i > 0 && text_w(&FONT_XS, nm) > 232 - 92 - 4)   /* (a long name: its end left out) */
-        nm[--i] = 0;
-    home_line(3, "BT DEVICE", hm.bt_off ? "OFF" : hm.bt_dev == BLE_DEV_READY ? nm
-              : hm.bt_dev == BLE_DEV_SCANNING ? "SCANNING" : hm.bt_dev != BLE_DEV_OFF ? "CONNECTING" : "NONE",
-              !hm.bt_off && hm.bt_dev == BLE_DEV_READY);
+#elif FM1B_BLE
+    {   /* (one part, Bluetooth: the device over Bluetooth, as before) */
+        char nm[21];
+        for (i = 0; i < 20 && hm.dev[i]; i++)
+            nm[i] = hm.dev[i];
+        nm[i] = 0;
+        while (i > 0 && text_w(&FONT_B, nm) > 232 - HOME_C1 - 4)   /* (a long name: its end left out) */
+            nm[--i] = 0;
+        cv_text(4, y + 4, &FONT_S, "DEV", U_HLAB);   /* (1.19.67: on the FONT_M lines' height) */
+        cv_text(HOME_C1, y + 4, &FONT_B, hm.bt_off ? "OFF" : hm.bt_dev == BLE_DEV_READY ? nm
+                : hm.bt_dev == BLE_DEV_SCANNING ? "SCANNING" : hm.bt_dev != BLE_DEV_OFF ? "CONNECTING" : "NONE",
+                !hm.bt_off && hm.bt_dev == BLE_DEV_READY ? U_TEXT : U_HLAB);
+    }
 #endif
-    {   /* the battery: a bar along the bottom, grey, filled red by the charge (on USB: full, "USB") */
-        const int32_t y = h - 18;
-        cv_rect(0, y, 232, 16, U_TRACK);
-        if (hm.batt > 3)
-            cv_rect(0, y, 232, 16, RGB(120, 120, 126));
-        else if (hm.batt > 0)
-            cv_rect(0, y, 232 * hm.batt / 3, 16, U_TH.batt);
-        if (hm.batt > 3 || hm.batt < 0)
-            u_text_c(y + 1, &FONT_XS, hm.batt > 3 ? "USB" : "BATTERY --", U_TEXT);
+    {   /* the battery: a bar along the bottom, grey, filled red by the charge (1.19.59: on USB too, the USB mark above
+         * says USB; up to 1.19.58 on USB full and "USB": plat_battery's 4, wrong with an FM-1 as the host) */
+        const int32_t yb = h - 10;       /* (1.19.66, the owner's wish: 8 px high, 16 before) */
+        cv_rect(0, yb, 232, 8, U_TRACK);
+        if (hm.batt > 0)
+            cv_rect(0, yb, 232 * (hm.batt > 3 ? 3 : hm.batt) / 3, 8, U_TH.batt);
+        if (hm.batt < 0)
+            u_text_c(yb - 2, &FONT_T, "BATTERY --", U_TEXT);   /* (FONT_T's ink, 8 rows, in the bar) */
     }
 }
 
@@ -1290,25 +1620,36 @@ static void ls_arrow(int32_t x, int32_t y, int32_t d)   /* an arrow of 16 x 8 pi
     cv_rect(x, y, 16, 2, u_acc);
     for (k = 0; k < 4; k++) cv_rect(d < 0 ? x + k : x + 15 - k, y - k, 1, 2 + 2 * k, u_acc);
 }
-static UI_LATE void ls_foot_draw(void)   /* the strip under the lines: "A <- OCT-" | "OCT+ -> C" (a side with no letter: blank) */
+static UI_LATE void ls_foot_side(int32_t x, int32_t x1, const char *a, const char *b, int32_t d)   /* (1.19.69) one
+                                          * half of the foot strip: a, the arrow (d < 0 left), b from x, within x1:
+                                          * FONT_M with 6 px on each side of the arrow; where that does not fit ("FAV
+                                          * <- OCT-": 117 of 113) from 4 px further left and 4 px each side; else FONT_B
+                                          * as before 1.19.69 */
+{
+    const int32_t y = (int32_t)(LS_N - 1u) * LS_H, w = text_w(&FONT_M, a) + text_w(&FONT_M, b) + 16;
+    const int32_t g = x + w + 12 <= x1 ? 6 : 4;
+    const felucca_font_t *f = x - (g == 4 ? 4 : 0) + w + 2 * g <= x1 ? &FONT_M : &FONT_B;
+    const int32_t ty = y + (LS_H - 1 - f->h) / 2;
+    if (g == 4 && f == &FONT_M) x -= 4;
+    x = cv_text(x, ty, f, a, U_TEXT) + (f == &FONT_M ? g : 6);
+    ls_arrow(x, y + LS_H / 2 - 2, d);
+    cv_text(x + 16 + (f == &FONT_M ? g : 6), ty, f, b, U_TEXT);
+}
+static UI_LATE void ls_foot_draw(void)   /* the strip under the lines: "A <- OCT-" | "OCT+ -> C" (a side with no letter:
+                                          * blank). 1.19.69 (the owner: "the characters are quite small; the space is
+                                          * not really used"): FONT_M (24 rows; FONT_B's 16 before) in the same box, each
+                                          * half's text in its room (8 .. 113, 124 .. 227: ls_foot_side); the box, the
+                                          * divider, the arrows and the lines above as they were. SAVE's slot list
+                                          * (sv_foot) draws its strip here too */
 {
     char l[4], r[4];
-    const int32_t y = (int32_t)(LS_N - 1u) * LS_H, ty = y + (LS_H - 1 - FONT_B.h) / 2, ay = y + LS_H / 2 - 2;
-    int32_t x;
+    const int32_t y = (int32_t)(LS_N - 1u) * LS_H;
     l[0] = r[0] = 0;
     ls_foot(l, r);
     u_frame(0, y, 232, LS_H - 1, u_acc, mix565(U_BG, u_acc, 40u));
     cv_rect(116, y + 4, 1, LS_H - 9, u_acc);
-    if (l[0]) {
-        x = cv_text(8, ty, &FONT_B, l, U_TEXT) + 6;
-        ls_arrow(x, ay, -1);
-        cv_text(x + 22, ty, &FONT_B, "OCT-", U_TEXT);
-    }
-    if (r[0]) {
-        x = cv_text(124, ty, &FONT_B, "OCT+", U_TEXT) + 6;
-        ls_arrow(x, ay, 1);
-        cv_text(x + 22, ty, &FONT_B, r, U_TEXT);
-    }
+    if (l[0]) ls_foot_side(8, 113, l, "OCT-", -1);
+    if (r[0]) ls_foot_side(124, 227, "OCT+", r, 1);
 }
 static void ls_body(int32_t h)
 {
@@ -1317,9 +1658,7 @@ static void ls_body(int32_t h)
     if (ls_foot) ls_foot_draw();
     for (i = top; i < ls.n && i < top + (ls_foot ? LS_N - 1u : LS_N); i++)
         ls_line(i, (int32_t)(i - top) * LS_H, i == ls.cur ? ls.mq : 0);
-    if (ui.rp_ask == 1u && ui.plist_until) ls_ask("RESET PATCH ?", "REC  RESET      HOME  BACK");   /* (0.96: the
-                                          * patch list's question, app.c rp_*) */
-    else if (fv.ask && ui.plist_until && !fv.ed) ls_ask("REMOVE FAV ?", "REC  REMOVE    HOME  BACK");   /* (1.18C33) */
+    if (fv.ask && ui.plist_until && !fv.ed) ls_ask("REMOVE FAV ?", "REC  REMOVE    HOME  BACK");   /* (1.18C33) */
 }
 static void ls_cur_body(int32_t h) { (void)h; ls_line(ls.cur, 0, ls.mq); }
 /* the cursor's text, too long for its line, runs along it: a few pixels every 150 ms, a pause at each end; only its
@@ -1445,14 +1784,6 @@ static void mx_body(int32_t h)
     cv_text(8, 47, &FONT_M, s, U_TEXT);
 }
 
-/* the quick-access list's EDIT entry (REC opens the list of its slots) */
-static void edit_entry_body(int32_t h)
-{
-    u_frame(0, 0, 232, h, U_BORDER, U_ROWOFF);
-    u_text_c(30, &FONT_L, "EDIT", U_TEXT);
-    u_text_c(74, &FONT_B, "QUICK ACCESS LIST", U_STATUS);
-    u_text_c(104, &FONT_B, "REC  OPEN", u_acc);
-}
 static struct { uint8_t cur, choosing; int8_t ch; } ul;
 
 /* SAVE's name editor (app.c sv_*): the slot over it, the ten letters large in their boxes (the cursor's lit), the
@@ -1495,103 +1826,37 @@ static UI_LATE void nm_body(int32_t h)
 }
 
 /* ------------------------------------------------------------ PLAY mode --- */
-/* PLAY mode's screen (app.c play_*): its seven controls, K1..K4 on top as a row of knobs (the parameter's name, or its
- * short label where the name is too wide; the value), SELECT, PRESET and ALGO below (the control, the parameter's
- * name, a small knob and the value; SMART where the control takes the smart choice). The control turned last is
- * framed. Drawn whole, or one control alone (a turn: its box, nothing else) */
+/* PLAY mode's screen: drawn in app.c (py_*, 1.19.34: bar cells and a status area; up to 1.19.33 here as knobs, pv_cell).
+ * Here the controls' parameters (pv, filled by app.c pv_fill) and their values */
 #define PC_N 7u                          /* the controls: K1..K4, SELECT, PRESET, ALGO */
-#define PV_GAP 3                         /* the rows between the two rows of boxes */
+static const char *const PM_FIX[PM_NL] = {"DEFAULT", "SMART", "PRESET", "TEMPO", "VOLUME", "MOD WHEEL", "PLAY OVER",
+                                          "ARP ON/OFF"};   /* (1.19.11) an assignment's fixed choices before the
+                                          * parameters (app.c PM_DEF + i; 1.19.70: the last two UB_POV, UB_ARP, pc_code) */
 static const char *const PC_NAME[PC_N] = {"K1", "K2", "K3", "K4", "SELECT", "PRESET", "ALGO"};
 static struct {
     const u_param_t *p[PC_N];            /* each control's parameter now (app.c pv_fill) */
     uint8_t smart[PC_N];                 /* it takes the smart choice */
-    int8_t hl;                           /* the control framed (turned last), -1 none */
-    int16_t ox;                          /* the canvas's left in the body (one box alone: its left) */
-} pv = {{0}, {0}, -1, 0};
-static UI_LATE void pv_box(uint32_t c, int32_t *x, int32_t *y, int32_t *w)   /* control c's box in the body (its height UI_ROW_H) */
+} pv PLAT_POOL;                         /* (1.19.34: in the pool) */
+static const u_param_t P_PRE;            /* (1.19.11, app.c) */
+static UI_LATE uint32_t pv_v(const u_param_t *p)   /* (1.19.11) a box's value: VOLUME the part edited's, PRESET the
+                                          * patch's place in its bank, else the patch byte */
 {
-    if (c < 4u) { *x = (int32_t)c * 58; *y = 0; *w = 58; }
-    else { *x = (int32_t)(c - 4u) * 77; *y = UI_ROW_H + PV_GAP; *w = c == 6u ? 78 : 77; }
+#ifdef HYB_MULTI
+    if (p == &P_VOL) return pv_vol[ed_part];
+#endif
+    if (p == &P_PRE) return set.patch & 127u;
+    if (p == &P_MODW) return mw_get();  /* (1.19.67: as turned, else the engine's; 1.19.68: the addressed part's) */
+    if (p == &P_POV) return pov_get();  /* (1.19.70; ARP ON/OFF: its byte, below) */
+    return shadow[p_byte(p)];
 }
-static UI_LATE void pv_cut(char *s, const felucca_font_t *f, int32_t w)   /* s cut to w pixels */
-{
-    uint32_t n = text_len(s);
-    while (n && text_w(f, s) > w) s[--n] = 0;
-}
-static UI_LATE const felucca_font_t *pv_font(const char *s, int32_t w, int big)   /* the biggest font s fits w in */
-{
-    if (big && text_w(&FONT_L, s) <= w) return &FONT_L;
-    if (text_w(&FONT_M, s) <= w) return &FONT_M;
-    return text_w(&FONT_B, s) <= w ? &FONT_B : &FONT_XS;
-}
-static UI_LATE void pv_name(const u_param_t *p, char *s, int32_t w)   /* its name, or its label when the name is too wide */
-{
-    s[0] = 0;
-    p_name(p, s);
-    if (text_w(&FONT_XS, s) > w) { s[0] = 0; text_cat(s, p_label(p)); }
-    pv_cut(s, &FONT_XS, w);
-}
-static UI_LATE void pv_cell(uint32_t c)
-{
-    const u_param_t *p = pv.p[c];
-    const int32_t H = UI_ROW_H;
-    const uint16_t lt = U_VALON;
-    int32_t x, y, w, cx, d;
-    uint32_t v, mx;
-    char s[24];
-    const felucca_font_t *f;
-    pv_box(c, &x, &y, &w);
-    x -= pv.ox;
-    w -= 2;                              /* (the gap to the next box) */
-    u_frame(x, y, w, H, (int32_t)c == pv.hl ? U_LCDTXT : U_BORDER, mix565(U_BG, u_acc, 28u));
-    if ((int32_t)c == pv.hl) u_frame(x + 1, y + 1, w - 2, H - 2, U_LCDTXT, mix565(U_BG, u_acc, 28u));
-    if (!p) return;
-    v = shadow[p_byte(p)];
-    mx = p_max(p);
-    if (v > mx) v = mx;
-    if (c < 4u) {                        /* K1..K4: as a row's knob */
-        cx = x + w / 2;
-        if (pv.smart[c]) cv_text(x + 4, y + 2, &FONT_XS, "S", u_acc);
-        knob(cx - UI_KNOB / 2, y + 3, (float)v / (float)mx, p->kind == V_BI || p->kind == V_SEMI, 1, UI_KNOB);
-        pv_name(p, s, w - 4);
-        cv_text(cx - text_w(&FONT_XS, s) / 2, y + UI_KNOB + 2, &FONT_XS, s, RGB(242, 242, 243));
-        value_text(p, v, s);
-        if (p->kind == V_SHAPE && text_w(&FONT_XS, s) > w - 4) put_sint(s, (int32_t)v, 0);   /* (too long: the number) */
-        f = pv_font(s, w - 4, 1);
-        pv_cut(s, f, w - 4);
-        cv_text(cx - text_w(f, s) / 2, y + H - 2 - f->h + (f == &FONT_L ? 2 : f == &FONT_M ? -2 : -6), f, s, lt);
-        return;
-    }
-    cv_text(x + 5, y + 2, &FONT_XS, PC_NAME[c], U_DIMTXT);   /* SELECT, PRESET, ALGO */
-    if (pv.smart[c]) cv_text(x + w - 5 - text_w(&FONT_XS, "S"), y + 2, &FONT_XS, "S", u_acc);   /* (SMART: an S, as
-                                                     * on top; the word does not fit beside SELECT) */
-    pv_name(p, s, w - 10);
-    cv_text(x + 5, y + 18, &FONT_XS, s, RGB(242, 242, 243));
-    d = 28;
-    knob(x + 4, y + 42, (float)v / (float)mx, p->kind == V_BI || p->kind == V_SEMI, 1, d);
-    value_text(p, v, s);
-    if (p->kind == V_SHAPE && text_w(&FONT_XS, s) > w - d - 10) put_sint(s, (int32_t)v, 0);
-    f = pv_font(s, w - d - 10, 0);
-    pv_cut(s, f, w - d - 10);
-    cx = x + d + 6 + (w - d - 10) / 2;
-    cv_text(cx - text_w(f, s) / 2, y + 42 + (d - f->h) / 2 + (f == &FONT_M ? 1 : 0), f, s, lt);
-}
-static UI_LATE void pv_body(int32_t h)           /* the whole screen */
-{
-    uint32_t c;
-    (void)h;
-    for (c = 0; c < PC_N; c++)
-        pv_cell(c);
-}
-static UI_LATE void draw_play(void) { pv.ox = 0; draw_body(UI_ROW0_Y, UI_BODY_H, pv_body); }
 #define PV_BATT_Y (UI_ROW0_Y + UI_BODY_H)   /* PLAY mode's battery: a thin bar in the 3 rows under the controls */
-static UI_LATE void pv_batt(int b)       /* b: plat_battery's (HOME's bar, thin: grey, filled red by the charge, on USB
-                                          * full and grey); -9: away (PLAY mode left) */
+static UI_LATE void pv_batt(int b)       /* b: plat_battery's (HOME's bar, thin: grey, filled red by the charge; 1.19.59:
+                                          * on USB too); -9: away (PLAY mode left) */
 {
     lcd_fill(4, PV_BATT_Y, 232, 240 - PV_BATT_Y, U_BG);
     if (b == -9) return;
-    lcd_fill(4, PV_BATT_Y + 1, 232, 2, b > 3 ? RGB(120, 120, 126) : U_TRACK);
-    if (b > 0 && b <= 3) lcd_fill(4, PV_BATT_Y + 1, (uint32_t)(232 * b / 3), 2, U_TH.batt);
+    lcd_fill(4, PV_BATT_Y + 1, 232, 2, U_TRACK);
+    if (b > 0) lcd_fill(4, PV_BATT_Y + 1, (uint32_t)(232 * (b > 3 ? 3 : b) / 3), 2, U_TH.batt);
 }
 
 /* ------------------------------------------------------ the sequencer --- */
@@ -1625,7 +1890,7 @@ static struct {
     uint8_t key;                         /* the step key held + 1 (its white key's index), 0 none */
     uint8_t sel;                         /* the step shown (0 .. 63): the one held, or the last held */
     uint8_t edited;                      /* the step held was changed (its release toggles nothing) */
-    uint8_t clr;                         /* CLEAR turned: REC clears (until clr_t + SQ_CLR_MS) */
+    uint8_t clr;                         /* CLEAR turned: REC clears (until clr_t + SQ_CLR_MS); 2 (1.19.62): turned left, REC undoes */
     uint8_t ins;                         /* the drums' page: the instrument shown */
     uint8_t rec, rec_run;                /* the drums' page: RECORD on (REC); the drums ran when last looked at */
     uint8_t arec, arec_run, arec_mi;     /* the arp sequencer's page: RECORD on (sq_arm); it ran when last looked at;
@@ -1683,49 +1948,28 @@ static struct {
 #define SQ_CECH (sqv.chn || (sqv.ce & SQ_CEE))   /* (1.07) CHORD ENTRY's choice stands (notes chosen or all out) */
 #define SQ_HELD (sqv.key && (!sqv.lin || SQ_CE))   /* (1.18C31) a step key held (or CHORD ENTRY's place kept),
                                           * not a step's view kept a while after it was let go (sqv.lin) */
-static UI_LATE void pv_one(int32_t h)    /* (a band of) the box drawn alone (sqv.what: the part being drawn, as on the
-                                          * sequencers' pages): its rows from its top (part_bands) */
-{
-    int32_t x, y, w;
-    (void)h;
-    pv_box(sqv.what, &x, &y, &w);
-    cv_oy -= y;
-    pv_cell(sqv.what);
-}
-static UI_LATE void draw_play_cell(uint32_t c)   /* one control's box alone, in a canvas of its width */
-{
-    int32_t x, y, w;
-    pv_box(c, &x, &y, &w);
-    pv.ox = (int16_t)x;
-    sqv.what = (uint8_t)c;
-    part_bands(x, y, w, UI_ROW_H, pv_one);
-    pv.ox = 0;
-}
 #define PL_T uint8_t                     /* (PLAY mode's list: a row x 4 + knob, PL_ENC) */
-/* (1.18C48) EDIT > OUTPUT (FX's last EDIT row) holds LEVEL's DRY, VOLUME and PAN again: it never adds to the list
- * (each byte once, LEVEL's block first), so it is skipped and not counted: 1.18C47's second EDIT > SHIMMER row made
- * 65 counted rows, MATRIX SLOT 6's entries 256 .. 258, which 8 bits wrapped onto the first row's (SLOT 6 could not be
- * assigned; host test play_mx6.txt) */
-#define ROW_OUT (U_NBLK + 11u)           /* (FX's twelve EDIT rows: DLY/REV x3, PHASER x2, CHORUS x2, DIST, EQ x2, INPUT, OUTPUT) */
+/* (1.18C48 .. 1.19.41: EDIT > OUTPUT, LEVEL's bytes again, was skipped and not counted here (ROW_OUT); 1.19.42: no such
+ * row any more, the EDIT groups hold only what no block does: 7 rows fewer to count) */
 #ifdef HYB_SHIMMER
 /* (1.04) the rows counted without the shimmer's (FX > SHIMMER, EDIT > SHIMMER's two (1.18C47): the extension's,
- * never in the list), so 8 bits hold all 68 rows' entries (0.89-1.03 took 16 bits: 260 B more of the pool) */
-#define ROW_SHTL 37u                     /* EDIT > SHIMMER's rows: U_NBLK and FX's twelve EDIT rows before them */
-#define PL_ENC(r, k) ((PL_T)(((r) - ((r) > ROW_SHIM) - ((r) > ROW_OUT) - ((r) > ROW_SHTL) - ((r) > ROW_SHTL + 1u)) * 4u + (k)))
-#define PL_NX 4u                         /* (the rows never in it) */
+ * never in the list), so 8 bits hold all rows' entries (0.89-1.03 took 16 bits: 260 B more of the pool) */
+#define ROW_SHTL (U_NBLK + 6u)           /* EDIT > SHIMMER's rows: U_NBLK and FX's six EDIT rows before them (1.19.42:
+                                          * DLY/REV, PHASER, CHORUS, EQ x2, INPUT; twelve until 1.19.41) */
+#define PL_ENC(r, k) ((PL_T)(((r) - ((r) > ROW_SHIM) - ((r) > ROW_SHTL) - ((r) > ROW_SHTL + 1u)) * 4u + (k)))
+#define PL_NX 3u                         /* (the rows never in it) */
 static uint32_t pl_row(uint32_t e)       /* an entry's row */
 {
     uint32_t r = e >> 2;
     if (r >= ROW_SHIM) r++;
-    if (r >= ROW_OUT) r++;
     if (r >= ROW_SHTL) r++;
     if (r >= ROW_SHTL + 1u) r++;
     return r;
 }
 #else
-#define PL_ENC(r, k) ((PL_T)(((r) - ((r) > ROW_OUT)) * 4u + (k)))
-#define PL_NX 1u
-#define pl_row(e) (((uint32_t)(e) >> 2) + (((uint32_t)(e) >> 2) >= ROW_OUT))
+#define PL_ENC(r, k) ((PL_T)((r) * 4u + (k)))
+#define PL_NX 0u
+#define pl_row(e) ((uint32_t)(e) >> 2)
 #endif
 _Static_assert((U_NROW - 1u - PL_NX) * 4u + 3u <= 255u, "PLAY mode's list: every row's entry in 8 bits");
 static union {                           /* (RAM is short: two buffers never in use at once share it) */
@@ -1800,6 +2044,7 @@ static UI_LATE void pg_part(uint32_t w, int32_t h)   /* field w alone (its signa
     part_bands(x, 0, wd, h, pg_body);
 }
 
+#define sq_evoff(ev) ((sqp.pad & SQ_POV) && ((ev) == SQ_POLY || (uint32_t)(ev) - SQ_FING < 8u))   /* (1.19.39) */
 static UI_LATE void sq_ev_text(uint32_t ev, char *s)   /* CHORD, NOTE, FING n, F POLY (1.02: FINGER POLY, the
                                           * column's room; POLY up to 1.01) */
 {
@@ -1829,7 +2074,7 @@ static UI_LATE uint32_t sq_live(void)   /* KEY LATCH (app.c sq_latch): the notes
     uint32_t w, n = 0;
     if (!sq.run || (sqp.pad & SQ_NLAT) || sq.ldn || sq.lclr) return 0;
     for (w = 0; w < 4u; w++)
-        if (sq.keys[w] | sq.midi[w]) return 0;
+        if (!(sqp.pad & SQ_POV) && (sq.keys[w] | sq.midi[w])) return 0;   /* (1.19.39: PLAY OVER, the keys no input) */
     for (w = 0; w < 128u; w++)
         if (sq.lat[w >> 5] >> (w & 31u) & 1u) {
             if (n) return n | 0x100u;
@@ -1857,15 +2102,16 @@ static UI_LATE uint32_t sq_cv(uint32_t w, char *s, uint32_t *mx, uint32_t *bi)  
     else if (w == 4u) { v = t->vel; *mx = 127u; put_sint(s, (int32_t)v, 0); }
     else if (w == 5u) {                  /* (a CHORD step's off its chord: "--", 1.02; 1.18C31: OFFSET NOTE's alone,
                                           * FING 1-8 and FING POLY "--" too, the bar at 0) */
-        v = (uint32_t)(t->off + 24); *mx = 48u; *bi = 1;
-        if (!SQ_OFS(t->ev & 15u)) { v = 24u; text_cat(s, "--"); } else put_sint(s, t->off, 1);
+        v = (uint32_t)(t->off + SQ_OMAX); *mx = 2u * SQ_OMAX; *bi = 1;   /* (keyrange: SQ_OMAX, 24 up to 1.19.56) */
+        if (!SQ_OFS(t->ev & 15u)) { v = SQ_OMAX; text_cat(s, "--"); } else put_sint(s, t->off, 1);
     }
     else if (w == 7u) { v = sqp.lc; *mx = SQ_NLC - 1u; put_sint(s, (int32_t)SQ_STEPS(v), 0); }
     else if (w == 8u) { v = sqp.div; *mx = SQ_NDIV - 1u; *bi = 1; text_cat(s, SQ_DIVT[v]); }
     else if (w == 9u) {                  /* (NONE: no pattern, PLAY leaves the sequencer out) */
         v = (uint32_t)(SQ_QPAT(UN_SQI, SQ_PATSH) + 1); *mx = SQ_PATS;   /* (0.96: the one waiting for the line) */
         if (v) put_sint(s, (int32_t)v, 0); else text_cat(s, "NONE");
-    } else if (w == 10u) text_cat(s, sqv.clr ? "REC?" : "--");
+    } else if (w == 10u) { s[0] = '\x01'; s[1] = (char)('0' + sqv.clr); s[2] = 0; }   /* (1.19.62: the undo arrow and
+                                          * the X, sq_colbox; up to 1.19.61 "--" / "REC?") */
     else {                               /* (the base note: OFF, C1 .. C7; KEY LATCH: the note latched, "E3*", a
                                           * chord its lowest, "E3+", the knob at the setting) */
         const uint32_t l = sq_live();
@@ -1883,8 +2129,8 @@ static UI_LATE uint32_t sq_sig(uint32_t w)       /* what part w shows (never 0) 
     if (w == 0u) return 1u;              /* (unused: nothing drawn; the info box in 0.94-0.95) */
     if (w <= 5u) {
         const sq_step_t *t = &sqp.st[sqv.sel];
-        const uint32_t v = w == 1u ? t->ev & 15u : w == 2u ? t->la & 31u : w == 3u ? (uint32_t)(SQ_AL(t) + 7)
-                         : w == 4u ? t->vel : (uint32_t)(t->off + 24) | (t->ev & 15u) << 6;
+        const uint32_t v = w == 1u ? (t->ev & 15u) | (sqp.pad & SQ_POV) << 1 : w == 2u ? t->la & 31u : w == 3u ? (uint32_t)(SQ_AL(t) + 7)
+                         : w == 4u ? t->vel : (uint32_t)(t->off + SQ_OMAX) | (t->ev & 15u) << 7;
         return 1u | k << 1 | (uint32_t)sqv.sel << 2 | v << 8;
     }
     if (w == 6u) return 1u;              /* (unused: nothing drawn) */
@@ -1919,13 +2165,52 @@ static UI_LATE void sq_colbox(int32_t wd, int32_t H, int on, int ed, uint32_t v,
     if (a > b) cv_rect(sx + b, y + 5, a - b, 3, ac);
     if (bi) cv_rect(sx + sw / 2, y + 3, 1, 7, on ? C_WHITE : RGB(142, 142, 148));   /* (the centre's tick) */
     cv_text(cx - text_w(lf, lb) / 2, y + 9, lf, lb, on ? RGB(242, 242, 243) : RGB(150, 150, 156));
+    if (s[0] == '\x01') {               /* (1.19.62) CLEAR's column (s[1]: sqv.clr): K4 turned left offers UNDO, right
+                                          * CLEAR; the undo arrow on the left, the X on the right, the one asked (REC
+                                          * takes it) in the accent */
+        static const uint32_t UNDO_BM[18] = {0x01C00, 0x03C00, 0x0FC00, 0x1FFF0, 0x3FFF8, 0x1FFFE, 0x0FFFE, 0x07C1F,
+                                             0x03C0F, 0x01C07, 0x00C07, 0x00407, 0x0000F, 0x0001F, 0x03FFE, 0x03FFC,
+                                             0x03FF8, 0x03FE0};
+        static const uint32_t CLR_BM[18] = {0x00000, 0x1C00E, 0x1E01E, 0x1F03E, 0x0F87C, 0x07CF8, 0x03FF0, 0x01FE0,
+                                            0x00FC0, 0x00FC0, 0x01FE0, 0x03FF0, 0x07CF8, 0x0F87C, 0x1F03E, 0x1E01E,
+                                            0x1C00E, 0x00000};
+        const uint16_t dim = on ? U_VALON : RGB(176, 176, 182);
+        const uint16_t cu = s[1] == '2' ? u_acc : dim, cc = s[1] == '1' ? u_acc : dim;
+        const int32_t yb = y + H - 7, xu = x + wd / 4 - 9, xc = x + 3 * wd / 4 - 9;   /* (1.19.68, the owner after the
+                                          * device: "the symbol shall fill the space better": 18 x 18 with 3-4 px
+                                          * strokes, each centred in its half of the cell, 6 px apart in a 48-px cell;
+                                          * 1.19.62 .. 1.19.67: 12 x 12 and 10 x 10, 1-2 px strokes. 1.19.69, the owner:
+                                          * "their bottom edge is below the baseline of the characters next to them";
+                                          * 1.19.68 drew them from y + H - 22, the bottom 2 px under it) yb: the
+                                          * neighbours' digits' bottom row (the baseline: the value below drawn at
+                                          * H - 3 - f->h + 4 in FONT_L, its digits' ink rows 4 .. 24, 21 rows; + 2 in
+                                          * FONT_M, rows 6 .. 21, 16 rows: both end at y + H - 7). Each symbol's ink
+                                          * rows stand on yb, 18 rows tall but no taller than the digits (nearest row:
+                                          * the arp sequencer's page, FONT_L, the arrow 18, the X's 16 ink rows 18, the
+                                          * tops 3 rows under the digits' 21; the drums' page, FONT_M, both 16, the
+                                          * digits' band exactly) */
+        const uint32_t hd = H >= SQ_B_H ? 21u : 16u;
+        uint32_t k, c;
+        for (k = 0; k < 2u; k++) {
+            const uint32_t *bm = k ? CLR_BM : UNDO_BM, r0 = k ? 1u : 0u, ni = k ? 16u : 18u, n = 18u < hd ? 18u : hd;
+            const int32_t x0 = k ? xc : xu;
+            const uint16_t col = k ? cc : cu;
+            uint32_t i;
+            for (i = 0; i < n; i++) {
+                const uint32_t r = r0 + (i * ni + ni / 2u) / n;   /* (the source row, nearest) */
+                for (c = 0; c < 18u; c++)
+                    if (bm[r] >> (17u - c) & 1u) cv_rect(x0 + (int32_t)c, yb - (int32_t)(n - 1u - i), 1, 1, col);
+            }
+        }
+        return;
+    }
     cv_text(cx - text_w(f, s) / 2, y + H - 3 - f->h + (f == &FONT_L ? 4 : f == &FONT_M ? 2 : 0), f, s,
             hot ? u_acc : on ? U_VALON : RGB(176, 176, 182));
 }
 /* the piano roll (0.78): a step held and turned (sqv.edited), the whole body shows 8 steps
  * around it (3 before, 4 after, wrapping at the pattern's LENGTH; earlier steps long enough reach in), a bar per step
  * on: x its place + ALIGN, its width LENGTH (cut at the right with an arrow), y its pitch (the base note, KEY LATCH's
- * note or C4 with BASE NOTE OFF, + OFFSET; POLY and FING at the base, marked "P", "F2"), 25 semitones (the view
+ * note or C4 with BASE NOTE OFF, + OFFSET; POLY and FING at the base, marked "P", "F2"), RL_NR semitones (the view
  * centred on the other steps', following the step held when it leaves it), the octaves' C ruled; under them the
  * steps' numbers and their velocities; the playing position a thin line. The step held: the accent, a light rim
  * (off: hollow). Its signature and time in SQ_PART's room past the drums' parts (sq_ush). Drawn again whole when what
@@ -1933,9 +2218,17 @@ static UI_LATE void sq_colbox(int32_t wd, int32_t H, int on, int ed, uint32_t v,
  * grid, the bars, the lane and the drawing shared (rl_grid, rl_bar, rl_lane, rl_draw) */
 #define RL_X0 23                         /* the steps' left, a step's width, the pitch rows' top and height */
 #define RL_CW 26
-#define RL_PY 2
-#define RL_RH 5
-#define RL_GH (RL_PY + 25 * RL_RH)       /* the grid's height (the steps' numbers under it) */
+#define RL_RH 10                         /* (1.19.64, the owner's request) the pitch rows' height: 10 px (12 rows, about
+                                          * an octave), the keys 18 px long, the names on the C keys; a step held whose
+                                          * chord does not fit into 12 rows: 5 px (25 rows, two octaves, the keys 9 px,
+                                          * the names left of the grid: 1.19.63's roll exactly). The rows, their top,
+                                          * the keys' strip's width for height rh: */
+#define RL_RH2 5
+#define RL_GH 127                        /* the grid's height (the steps' numbers under it; kept: the numbers, the lane
+                                          * and the drums' roll, which shares the grid, unchanged) */
+#define RL_NR(rh) ((RL_GH - 2) / (rh))   /* (12, 25) */
+#define RL_PY(rh) (RL_GH - RL_NR(rh) * (rh))   /* (7, 2) */
+#define RL_KW(rh) ((rh) * 9 / 5)         /* (18, 9) */
 #define RL_MS 40u
 #define RL_SIG SQ_PART[DR_NPART]
 #define RL_T SQ_PART[DR_NPART + 1u]
@@ -1947,7 +2240,7 @@ static UI_LATE uint32_t rl_play(uint32_t st, uint32_t run, uint32_t n)   /* the 
     const uint32_t c = (st + 3u - sqv.sel) % n;
     return run && c < 8u ? c : 8u;
 }
-static UI_LATE void rl_grid(uint32_t n, uint32_t pl)   /* the steps' lines, their numbers, the playing position */
+static UI_SMALL UI_LATE void rl_grid(uint32_t n, uint32_t pl)   /* the steps' lines, their numbers, the playing position */
 {
     int32_t i;
     char s[4];
@@ -2002,10 +2295,55 @@ static UI_LATE uint32_t rl_notes(const sq_step_t *t, int32_t *p)   /* (1.02) the
     for (i = 0; i < n; i++) p[i] = rl_base() + o[i];
     return n;
 }
+/* (1.19.63, the owner's request) the piano roll's keys: a strip RL_KW(rh) wide at the body's left edge, a key a pitch
+ * row of rh px (row i: pitch lo + RL_NR(rh) - 1 - i, as the bars), white keys light (each C a little darker: the
+ * octave found at a glance; a 1-pixel line where two white keys meet, E-F and B-C), black keys dark from the edge over
+ * two thirds of the width (the white behind them), the keys of the step held's notes (hm: bit i row i; a CHORD step's
+ * each) in the accent; each C named. 1.19.64, the rows of RL_RH: the keys twice as high and long (10 x 18 px); a
+ * 1-pixel line in the white beside each black key, at its middle (where the two white keys meet on a piano: every white
+ * key has its edges); the C's name on its key ("C4", right-aligned, dark; on the accent when lit). The rows of RL_RH2
+ * (a wide chord): 1.19.63's keys (9 x 5 px, no middle lines, the names right-aligned against the grid). Drawn with the
+ * body (rl_body: the whole roll again when its signature changes, as the bar moves with them), only the rows the
+ * canvas's band holds (the body is drawn band by band; 1.19.64: the names with their keys, a C's name drawn only in
+ * the bands its row meets, no longer in every band) */
+static UI_LATE void rl_keys(int32_t lo, uint32_t hm, int32_t rh)
+{
+    const uint32_t black = 0x054Au;      /* (bit k: semitone k of the octave is a black key: 1 3 6 8 10) */
+    const int32_t nr = RL_NR(rh), py = RL_PY(rh), kw = RL_KW(rh), big = rh == RL_RH;
+    int32_t i = (cv_y0 - cv_oy - py) / rh - 2 + big * 2, e = (cv_y1 - cv_oy - py - 1) / rh + 2 - big * 2;   /* (the
+                                          * band's rows; on the small scale two more each side: a name, 15 px high,
+                                          * reaches over its 5-px row into the next band) */
+    char s[8];
+    if (i < 0) i = 0;
+    if (e > nr - 1) e = nr - 1;
+    for (; i <= e; i++) {
+        const int32_t pt = lo + nr - 1 - i, y = py + i * rh;
+        const uint32_t sm = (uint32_t)pt % 12u, lit = hm >> i & 1u;
+        if (lit) cv_rect(0, y, kw, rh, u_acc);
+        else {
+            cv_rect(0, y, kw, rh, sm ? RGB(212, 212, 218) : RGB(168, 170, 182));
+            if (black >> sm & 1u) {
+                cv_rect(0, y, kw * 2 / 3, rh, RGB(36, 36, 40));
+                if (big) cv_rect(kw * 2 / 3, y + rh / 2, kw - kw * 2 / 3, 1, RGB(150, 150, 158));   /* (1.19.64: the
+                                          * two white keys' edge behind it) */
+            } else if (sm == 0u || sm == 5u) cv_rect(0, y + rh - 1, kw, 1, RGB(110, 110, 118));   /* (C over B, F
+                                          * over E: the line between them) */
+        }
+        if (!sm) {                       /* the octave's name: on its C key (1.19.64), left of the grid (two octaves) */
+            s[0] = 0;
+            note_text((uint32_t)pt, s);
+            cv_text((big ? kw : RL_X0) - 1 - text_w(&FONT_XS, s), y + rh / 2 - 7, &FONT_XS, s,
+                    !big ? U_DIMTXT : lit ? U_ONACC : RGB(36, 36, 40));
+        }
+    }
+}
+#ifdef APP_HOST_CMD
+static int32_t rl_rh_host;
+#endif
 static UI_LATE void rl_body(int32_t h)
 {
     const uint32_t n = SQ_STEPS(sqp.lc);
-    int32_t hp, hx, i, j, mn = 999, mx = -999, lo, y, p[SQ_CHV];
+    int32_t hp, hx, i, j, mn = 999, mx = -999, lo, y, rh, nr, p[SQ_CHV];
     const uint16_t dim = mix565(RGB(60, 60, 64), u_acc, 128u);
     char s[8];
     (void)h;
@@ -2020,20 +2358,28 @@ static UI_LATE void rl_body(int32_t h)
         if (p[0] < mn) mn = p[0];
         if (p[k - 1u] > mx) mx = p[k - 1u];
     }
-    lo = (mn > mx ? (hp + hx) / 2 : (mn + mx) / 2) - 12;
-    if (hx > lo + 24) lo = hx - 24;
+    rh = hx - hp < RL_NR(RL_RH) ? RL_RH : RL_RH2;   /* (1.19.64, the owner's decision) the scale: the large rows
+                                          * while the step held's notes fit in them; a chord wider than that the small
+                                          * ones (1.19.63's two octaves). The held step's notes alone choose it: OFFSET
+                                          * (NOTE, FING n: one note) only scrolls; a chord's notes change with the
+                                          * chord alone */
+    nr = RL_NR(rh);
+#ifdef APP_HOST_CMD
+    rl_rh_host = rh;                     /* (the host's checks: the scale drawn last) */
+#endif
+    lo = (mn > mx ? (hp + hx) / 2 : (mn + mx) / 2) - nr / 2;
+    if (hx > lo + nr - 1) lo = hx - (nr - 1);
     if (hp < lo) lo = hp;                /* (a chord wider than the view: its lowest) */
     if (lo < 0) lo = 0;
-    rl_grid(n, rl_play(sq.step, sq.run, n));
-    for (i = 0; i < 25; i++) {           /* the octaves' C: ruled, named */
-        const int32_t p = lo + 24 - i;
-        if (p % 12) continue;
-        y = RL_PY + i * RL_RH + RL_RH / 2;
-        cv_rect(RL_X0, y, 232 - RL_X0, 1, U_KNOBRIM);
-        s[0] = 0;
-        note_text((uint32_t)p, s);
-        cv_text(0, y - 7, &FONT_XS, s, U_DIMTXT);
+    {   /* (1.19.63) the keys, the step held's notes lit */
+        uint32_t hm = 0;
+        for (j = (int32_t)rl_notes(&sqp.st[sqv.sel], p); j--; )
+            if (p[j] >= lo && p[j] <= lo + nr - 1) hm |= 1u << (lo + nr - 1 - p[j]);
+        rl_keys(lo, hm, rh);
     }
+    rl_grid(n, rl_play(sq.step, sq.run, n));
+    for (i = 0; i < nr; i++)             /* the octaves' C ruled (named by rl_keys) */
+        if (!((lo + nr - 1 - i) % 12)) cv_rect(RL_X0, RL_PY(rh) + i * rh + rh / 2, 232 - RL_X0, 1, U_KNOBRIM);
     for (i = -15; i <= 4; i++) {         /* the bars (earlier steps too: a long one reaches in), the velocities */
         const sq_step_t *t = &sqp.st[(sqv.sel + (uint32_t)i) % n];
         const uint32_t ev = t->ev & 15u, on = t->ev & SQ_ON, k = rl_notes(t, p);
@@ -2041,10 +2387,11 @@ static UI_LATE void rl_body(int32_t h)
         int32_t x = -1;
         if (!on && i) continue;
         for (j = (int32_t)k; j--; ) {    /* (a CHORD step: a bar a note, at its pitch; 1.02) */
-            const int32_t q = p[j] < lo ? lo : p[j] > lo + 24 ? lo + 24 : p[j];
-            y = RL_PY + (lo + 24 - q) * RL_RH;
+            const int32_t q = p[j] < lo ? lo : p[j] > lo + nr - 1 ? lo + nr - 1 : p[j];   /* (out of the view: on
+                                          * its edge row, as ever) */
+            y = RL_PY(rh) + (lo + nr - 1 - q) * rh;
             x = rl_bar(RL_X0 + (i + 3) * RL_CW + SQ_AL(t) * RL_CW / 8, (int32_t)SQ_LEN(t->la & 31u) * RL_CW / 8, y,
-                       RL_RH, c, i ? 0 : on ? 1 : 2);
+                       rh, c, i ? 0 : on ? 1 : 2);
         }
         if (x < 0) continue;
         if (ev != SQ_NOTE && ev != SQ_CHORD) {   /* (FING POLY "P", FING n "F2") */
@@ -2129,7 +2476,7 @@ static UI_LATE uint32_t dr_cv(uint32_t w, char *s, uint32_t *mx, uint32_t *bi)  
     else if (w == 8u) {                  /* (NONE: no pattern) */
         v = (uint32_t)(SQ_QPAT(2u, DR_PATSH) + 1); *mx = DR_PATS;   /* (0.96: the one waiting for the line) */
         if (v) put_sint(s, (int32_t)v, 0); else text_cat(s, "NONE");
-    } else if (w == 9u) text_cat(s, sqv.clr ? "REC?" : "--");
+    } else if (w == 9u) { s[0] = '\x01'; s[1] = (char)('0' + sqv.clr); s[2] = 0; }   /* (1.19.62: as sq_cv's CLEAR) */
     else { v = set.dr_lev; *mx = DR_LMAX; put_sint(s, (int32_t)v, 0); }   /* (above 100: the drive, dr_level) */
     return v;
 }
@@ -2209,6 +2556,8 @@ static UI_LATE void seq_part_body(int32_t hh)   /* a sequencer's page's part sqv
     v = d ? dr_cv(w, s, &mx, &bi) : sq_cv(w, s, &mx, &bi);
     on = w <= 4u + e ? sqv.key != 0 : !sqv.key;
     if (e && w == 5u && !SQ_OFS(sqp.st[sqv.sel].ev & 15u)) on = 0;   /* (OFFSET: NOTE's and FING n's, 1.18C31) */
+    if (e && w == 1u && sq_evoff(sqp.st[sqv.sel].ev & 15u)) on = 0;   /* (1.19.39: a fingers' event, PLAY OVER ON:
+                                          * dim, played as NOTE) */
     sq_colbox(sqv.ox, d ? DR_B_H : SQ_B_H, on, (w == 1u || w == 6u + e) | (w == (d ? 9u : 11u)) << 1,
               v, mx, (int)bi, d ? DR_SH[w] : SQ_SH[w], s,
               (w == 9u + e && sqv.clr) || (w == 8u + e && sq_qt[d ? 2u : UN_SQI]));   /* (0.96: a pattern waiting,
@@ -2475,7 +2824,7 @@ static UI_LATE void ln_knob1(int32_t h)  /* part ln_dc's volume as a knob (muted
 }
 static UI_LATE uint32_t ln_bpm(void)     /* the tempo as the transport runs it: an external MIDI clock's, else the one set (HOME's tile: tp_run) */
 {
-    return S.xclk_on && S.bpm_now > 1.f ? (uint32_t)(S.bpm_now + 0.5f) : (uint32_t)(tp_run ? tp_run - 1u : shadow[TP_BYTE]) + 63u;
+    return tp_show();                    /* (1.19.59: app.c tp_show, the clock's held against its jitter) */
 }
 static UI_LATE void ln_tempo(int32_t h)  /* the tempo, left of the knobs under the row numbers: the biggest font that fits the column */
 {
@@ -2488,11 +2837,11 @@ static UI_LATE void ln_tempo(int32_t h)  /* the tempo, left of the knobs under t
     cv_text((LN_X0 - text_w(f, s)) / 2, (h - f->h) / 2, f, s, U_DIMTXT);
 }
 /* the battery under the mode column: an outline with a tip at its right, filled from the left by the charge (green over
- * 40 %, yellow 15-40 %, red under 15 %), on USB full with a white bolt; not read yet: the outline only. plat_battery's
- * levels 0..3 are bars of the divider's reading: 10, 35, 65 and 100 % */
+ * 40 %, yellow 15-40 %, red under 15 %); not read yet: the outline only. plat_battery's levels 0..3 are bars of the
+ * divider's reading: 10, 35, 65 and 100 %. 1.19.59: on USB too (up to 1.19.58 on USB full with a white bolt:
+ * plat_battery's 4, wrong with an FM-1 as the host; no charger line tells power) */
 static UI_LATE void ln_batt(int32_t h)
 {
-    static const uint8_t BOLT[9][2] = {{5, 3}, {4, 3}, {3, 3}, {1, 6}, {3, 6}, {4, 3}, {3, 3}, {2, 3}, {1, 3}};   /* (x, width) a row */
     const int b = (int)(ln_sg[LN_SHOW * 5u + 4u] & 0xFFu) - 2;   /* (the signature's level: -1 .. 4) */
     const int32_t bx = 3, by = 5, bw = 46, bh = h - 10, iw = bw - 6;
     const uint16_t grey = RGB(190, 190, 196), col = b >= 2 ? RGB(70, 200, 95) : b == 1 ? RGB(235, 180, 30) : RGB(230, 60, 45);
@@ -2503,15 +2852,6 @@ static UI_LATE void ln_batt(int32_t h)
     cv_rect(bx + bw - 2, by, 2, bh, grey);
     cv_rect(bx + bw, by + 6, 3, bh - 12, grey);
     if (w > 0) cv_rect(bx + 3, by + 3, w, bh - 6, col);
-    if (b > 3) {                         /* (on USB: a bolt, black round it, white) */
-        const int32_t x0 = bx + 3 + (iw - 8) / 2, y0 = by + (bh - 9) / 2;
-        uint32_t k, r;
-        for (k = 0; k < 5u; k++)         /* (k 0..3: the black copies a pixel off, 4: the white one) */
-            for (r = 0; r < 9u; r++) {
-                const int32_t dx = k == 0u ? -1 : k == 1u ? 1 : 0, dy = k == 2u ? -1 : k == 3u ? 1 : 0;
-                cv_rect(x0 + BOLT[r][0] + dx, y0 + (int32_t)r + dy, BOLT[r][1], 1, k == 4u ? RGB(255, 255, 255) : RGB(0, 0, 0));
-            }
-    }
 }
 static UI_LATE void ln_draw(int all)     /* the page: all of it, or the cells that changed (1.18C11: each alone) */
 {
@@ -2752,7 +3092,14 @@ static void draw_prof(const float *t, uint32_t cpu, uint32_t n0, uint32_t nv)   
         char u[8];
         put_sint(s, (int32_t)n0, 0); text_cat(s, "/"); put_sint(u, (int32_t)nv, 0); text_cat(s, u);
     }
-    cv_text(x, 1, &FONT_XS, s, U_DIMTXT);
+    x = cv_text(x, 1, &FONT_XS, s, U_DIMTXT) + 4;
+    {   /* (1.19.44) part A's effects: R at rest, else the letter of what kept them awake last (synth.h sy_fx_why), then
+         * the times they woke since power-on, up to 99 ("R3", "V1", "S57") */
+        const uint32_t w = sy_fx_why;
+        s[0] = (char)(w >= 'A' && w <= 'Z' ? w : '-');
+        put_sint(s + 1, (int32_t)(sy_fx_wakes > 99u ? 99u : sy_fx_wakes), 0);
+        cv_text(x, 1, &FONT_XS, s, w == 'R' ? U_DIMTXT : U_STATUS);
+    }
     cv_blit(4, 220);
     prof_end(4);
 }

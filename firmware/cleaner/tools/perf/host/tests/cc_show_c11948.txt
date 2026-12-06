@@ -1,0 +1,256 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# (1.19.48) GLO > MIDI > CC SHOW (app.c cs_run): a controller on the fixed map that the engine takes shows its
+# parameter and the value the engine took in the strip's parameter display, as the panel's knob shows it; in CHANNELS
+# the part first. ON as shipped (the settings' byte 0, as every older object holds it). At most one update every CS_MS
+# (80 ms); the last of a sweep is always shown (stripis: the strip as drawn; csmsg: CC SHOW's updates). Two controls
+# held: both (tw_*, two_controls_c11948). Learned / moved lines: since ccshow-learned (cc_show_learned_c11950). Not CC 7, VOL A / B
+# CC, the mod wheel, the pedal, a byte without a parameter, part A's effects on part B alone; not over SAVE's lists or a
+# question (dropped); a message shows over it. Stored without SAVE (glo_touch), as every GLO setting since 1.19.46
+wait 1500
+pw46
+csis 0 -
+echo == 1: the fixed map: CC 40 (Cutoff) and CC 42 (Resonance), name and value as the knob shows them
+csmsg clr
+midi B0 28 64
+wait 50
+stripis Cutoff 100
+csmsg 1
+shot cc_single.png
+wait 100
+echo == two controllers held (the parameter display's LCD_EDIT_MS, 10 s): both, short names and three digits
+midi B0 2A 7F
+wait 100
+stripis CUT_100_|_RES_127 -
+shot cc_two.png
+wait 10100
+echo == list values: the engine's byte past the list's end shown as its last (Unison, CC 97 = 127)
+midi B0 61 7F
+wait 100
+stripis Unison -
+echo == wave and PW share a knob: each byte its own (CC 19 the wave, CC 18 the PW)
+wait 10100
+midi B0 13 10
+wait 100
+stripis Osc1_Wave WAVE_16
+wait 10100
+midi B0 12 50
+wait 100
+stripis Osc1_PW 80
+wait 10100
+echo == 2: the rate limit: a sweep of 40 values 2 ms apart (80 ms): a few messages, the last value said at its end
+wait 1500
+csmsg clr
+midi B0 28 00
+midi B0 28 01
+midi B0 28 02
+midi B0 28 03
+midi B0 28 04
+midi B0 28 05
+midi B0 28 06
+midi B0 28 07
+midi B0 28 08
+midi B0 28 09
+midi B0 28 0A
+midi B0 28 0B
+midi B0 28 0C
+midi B0 28 0D
+midi B0 28 0E
+midi B0 28 0F
+midi B0 28 10
+midi B0 28 11
+midi B0 28 12
+midi B0 28 13
+midi B0 28 14
+midi B0 28 15
+midi B0 28 16
+midi B0 28 17
+midi B0 28 18
+midi B0 28 19
+midi B0 28 1A
+midi B0 28 1B
+midi B0 28 1C
+midi B0 28 1D
+midi B0 28 1E
+midi B0 28 1F
+midi B0 28 20
+midi B0 28 21
+midi B0 28 22
+midi B0 28 23
+midi B0 28 24
+midi B0 28 25
+midi B0 28 26
+midi B0 28 27
+csmsg <3
+wait 100
+stripis Cutoff 39
+wait 10100
+csmsg <4
+echo == 3: not shown: the mod wheel, the pedal, CC 7 (SYNTH VOL), VOL A CC (103), VOL B CC (104), a byte without a parameter (CC 3)
+wait 1500
+csmsg clr
+midi B0 01 40
+midi B0 40 7F
+midi B0 07 40
+midi B0 67 40
+midi B0 68 40
+midi B0 03 40
+wait 200
+msgis none
+csmsg 0
+midi B0 40 00
+echo == 4: CHANNELS, B CHANNEL 2: part B's "B Cutoff", part A's "A Cutoff"; part A's effects (FX MODE) on B alone: none
+mxmode 3
+chb 2
+wait 200
+midi B1 28 10
+wait 100
+stripis B_Cutoff 16
+midi B0 28 11
+wait 100
+stripis A_Cutoff 17
+wait 10100
+wait 1500
+csmsg clr
+midi B1 70 7F
+wait 100
+csmsg 0
+msgis none
+mxmode 0
+wait 200
+echo == 5: a moved line (CC 20 given to Cutoff's line): the patch byte through edit_set (cm_run); shown since
+echo == ccshow-learned (1.19.48 .. 1.19.50: nothing; cc_show_learned_c11950)
+cmraw 20 41
+cmraw 40 255
+wait 1500
+csmsg clr
+midi B0 14 10
+wait 100
+csmsg 1
+stripis Cutoff 16
+byteis 40 16
+cmraw 20 0
+cmraw 40 0
+echo == 6: SAVE's slot list owns the strip: nothing shown, and nothing after it either (dropped)
+wait 1500
+csmsg clr
+tap SAVE
+wait 200
+midi B0 28 30
+wait 200
+csmsg 0
+tap HOME
+wait 300
+csmsg 0
+echo == 7: another message up: it stays over CC SHOW, the controller shown after its end
+wait 1500
+tap GLO
+wait 200
+csmsg clr
+tap SAVE
+wait 100
+msgis Settings -
+midi B0 28 30
+wait 200
+msgis Settings -
+stripis Settings -
+csmsg 1
+wait 1300
+stripis Cutoff 48
+tap HOME
+wait 200
+echo == 8: GLO > MIDI > CC SHOW OFF: nothing shown; stored without SAVE; kept over a reboot
+wait 10100
+wrmark
+tap GLO
+wait 200
+glopos MIDI
+tap REC
+wait 200
+glopos CC_SHOW
+glolcdhas ON OFF
+tap REC
+wait 200
+glolcdhas OFF -
+shot cc_glo_line.png
+csis 1 -
+tap HOME
+wait 200
+tap HOME
+wait 200
+csmsg clr
+midi B0 28 40
+wait 200
+csmsg 0
+msgis none
+wait 2500
+wris 1
+csis 1 1
+edzero
+reboot
+wait 1500
+csis 1 1
+midi B0 28 41
+wait 200
+csmsg 0
+echo == 9: an older object (0 in the map's padding: 1.19.6 .. 1.19.47): ON; a damaged byte: ON
+setpoke cs_off 0
+reboot
+wait 1500
+csis 0 0
+wait 10100
+midi B0 28 42
+wait 100
+stripis Cutoff 66
+setpoke cs_off 9
+reboot
+wait 1500
+csis 0 9
+echo == 10: the reader: a sweep is said once it settles, not each update
+listen
+said_none
+midi B0 2A 10
+wait 100
+midi B0 2A 20
+wait 100
+midi B0 2A 30
+wait 100
+said_none
+wait 600
+said Resonance 48
+echo == 11: CC SHOW is no activity: a GLO setting changed, then controllers every 250 ms (nothing sounding): the settings
+echo == are written 2 s after the last touch all the same
+wait 10100
+wrmark
+tap GLO
+wait 200
+glopos MIDI
+tap REC
+wait 200
+glopos THRU
+tap REC
+wait 200
+tap HOME
+wait 200
+tap HOME
+wait 100
+csmsg clr
+midi B0 2A 10
+wait 250
+midi B0 2A 20
+wait 250
+midi B0 2A 30
+wait 250
+midi B0 2A 40
+wait 250
+midi B0 2A 50
+wait 250
+midi B0 2A 60
+wait 250
+midi B0 2A 70
+wait 250
+midi B0 2A 7F
+wait 300
+csmsg 8
+wris 1

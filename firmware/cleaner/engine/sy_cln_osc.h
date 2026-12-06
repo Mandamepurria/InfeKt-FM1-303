@@ -48,6 +48,27 @@ static const float CO_FIR[CO_FIR_N][4] = {
     {0.6461843f, 0.1879983f, -0.0153340f, 0.0042435f},
     {0.6581412f, 0.1826459f, -0.0160534f, 0.0043370f},
     {0.6696266f, 0.1774073f, -0.0166277f, 0.0044071f}};
+/* osc 2's own step response on the clock (1.19.56; osc_top.py fit: black-box renders of the reference, osc 2 alone
+ * read 0.1 / 0.3 / 0.5 / 0.8 / 1.3 / 2.2 dB brighter at 4 / 8 / 10 / 12.8 / 16 / 20 kHz with osc 1's response, at
+ * every key and semitone), outside the 6-voice state, and the tables' filter for it (co_design.py taps) */
+#ifndef CO_O2_C1
+#define CO_O2_C1 0.1f
+#define CO_O2_C2 0.326f
+#endif
+static const float CO_FIR2[CO_FIR_N][4] = {
+    {0.4706105f, 0.2465420f, 0.0193040f, -0.0011513f},
+    {0.4858186f, 0.2435025f, 0.0140095f, -0.0004213f},
+    {0.5009292f, 0.2399629f, 0.0093200f, 0.0002524f},
+    {0.5158742f, 0.2360053f, 0.0051918f, 0.0008658f},
+    {0.5305951f, 0.2317075f, 0.0015769f, 0.0014181f},
+    {0.5450433f, 0.2271415f, -0.0015734f, 0.0019102f},
+    {0.5591793f, 0.2223720f, -0.0043064f, 0.0023448f},
+    {0.5729720f, 0.2174559f, -0.0066668f, 0.0027250f},
+    {0.5863977f, 0.2124425f, -0.0086961f, 0.0030547f},
+    {0.5994393f, 0.2073745f, -0.0104321f, 0.0033380f},
+    {0.6120854f, 0.2022875f, -0.0119093f, 0.0035791f},
+    {0.6243294f, 0.1972118f, -0.0131585f, 0.0037820f},
+    {0.6361688f, 0.1921723f, -0.0142074f, 0.0039507f}};
 /* the 6-voice state (v6.py, v6load.py taps; synth.c CO_V6): osc 2's step response at half the ticks (osc 1: a straight line over
  * a tick, C1 = C2 = 0), and the tables' filter for that line (co_design.py taps(0, 0), 0.75-1.05 ticks a sample) */
 #ifndef CO_V6_C1

@@ -42,10 +42,65 @@ bud: host/bud_test.c $(ENGINE) engine/*.h engine/*.inc engine/sy_cln_rv.c
 	$(CC) $(CFLAGS) -Iengine -DSY_MAX_VOICES=16 -DHYB_MULTI -DSY_UNI_CAP -o build/bud_test host/bud_test.c $(ENGINE) engine/sy_cln_rv.c -lm
 	build/bud_test -v
 
+# make trsclk: host/trs_clk_test.c (1.19.13: a MIDI clock on the TRS jack read by the UART's count and by the ring's
+# content; the patch's arpeggiator's steps)
+trsclk: host/trs_clk_test.c $(ENGINE) engine/*.h engine/*.inc engine/sy_cln_rv.c
+	@mkdir -p build
+	$(CC) $(CFLAGS) -Iengine -DSY_MAX_VOICES=16 -DHYB_MULTI -DSY_UNI_CAP -o build/trs_clk_test host/trs_clk_test.c $(ENGINE) engine/sy_cln_rv.c -lm
+	build/trs_clk_test
+
+# make xclk: host/xclk_test.c (1.19.10: the MIDI clock's tempo over whole windows of ticks, synth.c sy_xclk_tick;
+# the delay's own tempo, sy_fx.c fx_vals; 1.19.14 host/xclk_lock_test.c: the arpeggiator locked to the ticks, the
+# tempo's recovery), the plain engine and the firmware's (two parts)
+xclk: host/xclk_test.c host/xclk_lock_test.c $(ENGINE) engine/*.h engine/*.inc engine/sy_cln_rv.c
+	@mkdir -p build
+	$(CC) $(CFLAGS) -Iengine -o build/xclk_test host/xclk_test.c $(ENGINE) engine/sy_cln_rv.c -lm
+	$(CC) $(CFLAGS) -Iengine -DSY_MAX_VOICES=16 -DHYB_MULTI -DSY_UNI_CAP -o build/xclk_test_m host/xclk_test.c $(ENGINE) engine/sy_cln_rv.c -lm
+	$(CC) $(CFLAGS) -Iengine -o build/xclk_lock_test host/xclk_lock_test.c $(ENGINE) engine/sy_cln_rv.c -lm
+	$(CC) $(CFLAGS) -Iengine -DSY_MAX_VOICES=16 -DHYB_MULTI -DSY_UNI_CAP -o build/xclk_lock_test_m host/xclk_lock_test.c $(ENGINE) engine/sy_cln_rv.c -lm
+	build/xclk_test && build/xclk_test_m && build/xclk_lock_test && build/xclk_lock_test_m
+
+# make xclktempo: host/xclk_tempo_test.c (docs/extclock-tempo.md): the real periods of the arpeggiator's step, a clocked
+# delay and a clocked LFO, internal and under an external clock (exact, +-1 ms jitter, 1 ms USB frames; the unit's tempo
+# 120 / 128 / 131), the firmware's engine (two parts) at the FM-1's I2S rate: the rule up to 1.19.57 (XCLK_DL_GLIDE=0,
+# build/xclk_tempo_test) and the delay-tempo glide, the default since 1.19.58 (build/xclk_tempo_test_g)
+xclktempo: host/xclk_tempo_test.c $(ENGINE) engine/*.h engine/*.inc engine/sy_cln_rv.c
+	@mkdir -p build
+	$(CC) $(CFLAGS) -Iengine -Ifm1 -DSY_MAX_VOICES=16 -DHYB_MULTI -DSY_UNI_CAP -DXCLK_DL_GLIDE=0 -o build/xclk_tempo_test host/xclk_tempo_test.c $(ENGINE) engine/sy_cln_rv.c -lm
+	$(CC) $(CFLAGS) -Iengine -Ifm1 -DSY_MAX_VOICES=16 -DHYB_MULTI -DSY_UNI_CAP -o build/xclk_tempo_test_g host/xclk_tempo_test.c $(ENGINE) engine/sy_cln_rv.c -lm
+	sh tools/measure/xclk_tempo.sh build/xclk_tempo_test
+	sh tools/measure/xclk_tempo.sh build/xclk_tempo_test_g
+
+# make arphold: 1.19.15 ARP HOLD (host/arphold_test.c), plain and as the firmware's two parts
+arphold: host/arphold_test.c $(ENGINE) engine/*.h engine/*.inc engine/sy_cln_rv.c
+	@mkdir -p build
+	$(CC) $(CFLAGS) -Iengine -o build/arphold_test host/arphold_test.c $(ENGINE) engine/sy_cln_rv.c -lm
+	$(CC) $(CFLAGS) -Iengine -DSY_MAX_VOICES=16 -DHYB_MULTI -DSY_UNI_CAP -o build/arphold_test_m host/arphold_test.c $(ENGINE) engine/sy_cln_rv.c -lm
+	build/arphold_test && build/arphold_test_m
+
+# make fmfuzz: host/fm_fuzz.c (1.19.53): the oscillators' FM paths (the crash report's mono FM patch family: the filter
+# envelope on the FM amount through the matrix, every FM mode byte, legato streams) and every matrix destination 0-127
+# at extreme amounts, with ASan + UBSan (float-cast-overflow too), the plain engine and the firmware's two parts
+FZ = -O1 -g -std=c99 -ffp-contract=off -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all -Iengine
+fmfuzz: host/fm_fuzz.c $(ENGINE) engine/*.h engine/*.inc engine/sy_cln_rv.c
+	@mkdir -p build
+	gcc $(FZ) -o build/fm_fuzz host/fm_fuzz.c $(ENGINE) engine/sy_cln_rv.c -lm
+	gcc $(FZ) -DSY_MAX_VOICES=16 -DHYB_MULTI -DSY_UNI_CAP -o build/fm_fuzz_m host/fm_fuzz.c $(ENGINE) engine/sy_cln_rv.c -lm
+	ASAN_OPTIONS=detect_leaks=0 build/fm_fuzz && ASAN_OPTIONS=detect_leaks=0 build/fm_fuzz_m -s 2
+
 clean:
 	rm -rf build
 
-.PHONY: clean sweep spread shed bud fknob rvlf tail shimtest shimwidth
+# make fifogov: host/fifo_gov_test.c (1.19.42): the render FIFO at 1, 2, 3 blocks ahead (LATENCY LOW, MED, HIGH) with
+# the overload guard, the governor's dropout step and the budget, fed with load patterns (a model: the xruns each
+# pattern gives; the FM-1 emulator is not real-time). The constants read from fm1/app.c (host/fifo_gov_const.sh)
+fifogov: host/fifo_gov_test.c host/fifo_gov_const.sh fm1/app.c
+	@mkdir -p build
+	sh host/fifo_gov_const.sh fm1/app.c > build/fifo_gov_const.h
+	$(CC) $(CFLAGS) -Ibuild -o build/fifo_gov_test host/fifo_gov_test.c -lm
+	build/fifo_gov_test
+
+.PHONY: clean sweep spread shed bud fknob xclk xclktempo trsclk rvlf tail shimtest shimwidth fifogov fmfuzz
 
 # make rvlf: the reverb LF path's interpolation images (sy_cln_rv.c RVLF_SPLINE) on build/engine, FULL and HALF at
 # 44.1 and 46.875 kHz (tools/measure/reverb/rvlf_images.py: fails on a line above the tail's floor)

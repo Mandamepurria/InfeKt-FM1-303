@@ -1,0 +1,371 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# (1.19.54, the owner's decision) every external controller on a patch parameter the panel can edit acts as the panel's
+# knob: the engine takes it in the audio interrupt (the fixed map as ever; a learned / moved line resolved there, cm_in),
+# the edit buffer follows from the main loop (cx_drain: the knob cell, the edited mark, one undo step a gesture), SAVE
+# stores it, a patch change discards it. Performance controllers (the mod wheel, the pedal, CC 7, VOL A / B CC, the
+# matrix's CC sources without a panel byte) touch neither the buffer nor the edited mark. Two parts: a controller for
+# part B edits part B's buffer (kept for its SAVE) while the panel edits A; LAYER / SPLIT: both parts (as the engine).
+wait 1500
+pw46
+cxpais
+listen
+ubput C001 Alpha 10
+spin PRESET 1
+wait 100
+spin PRESET 1
+wait 100
+patchis A001 0 1
+wait 3500
+echo == 1: a fixed-map controller (CC 40 Cutoff) on SEL's FILTER 1 block: buffer and engine, the cell follows, framed
+tap SEL
+wait 300
+rowis FILTER_1
+editedis 0
+csmsg clr
+midi B0 28 64
+wait 100
+byteis 40 100
+knobis 1 CUTOFF 100
+editedis 1
+undois 1
+stripis Cutoff 100
+frameis 0 -1
+shot fixed_cell.png
+echo == a fixed-map sweep (40 values 2 ms apart): one undo step, at most a few strip updates, the last value everywhere
+csmsg clr
+midi B0 28 00
+midi B0 28 01
+midi B0 28 02
+midi B0 28 03
+midi B0 28 04
+midi B0 28 05
+midi B0 28 06
+midi B0 28 07
+midi B0 28 08
+midi B0 28 09
+midi B0 28 0A
+midi B0 28 0B
+midi B0 28 0C
+midi B0 28 0D
+midi B0 28 0E
+midi B0 28 0F
+midi B0 28 10
+midi B0 28 11
+midi B0 28 12
+midi B0 28 13
+midi B0 28 14
+midi B0 28 15
+midi B0 28 16
+midi B0 28 17
+midi B0 28 18
+midi B0 28 19
+midi B0 28 1A
+midi B0 28 1B
+midi B0 28 1C
+midi B0 28 1D
+midi B0 28 1E
+midi B0 28 1F
+midi B0 28 20
+midi B0 28 21
+midi B0 28 22
+midi B0 28 23
+midi B0 28 24
+midi B0 28 25
+midi B0 28 26
+midi B0 28 27
+csmsg <3
+wait 100
+byteis 40 39
+knobis 1 CUTOFF 39
+stripis Cutoff 39
+undois 1
+echo == UNDO after the sweep: the value before the gesture (the stored 10; the sweep began within UNDO_GAP_MS of the first: one step)
+press OCT-
+wait 600
+tap HOME
+wait 300
+release OCT-
+wait 300
+said UNDO
+byteis 40 10
+undois 0
+wait 2000
+echo == 2: SAVE keeps a fixed-map controller's value; reboot: as saved
+tap SEL
+wait 300
+midi B0 2A 55
+wait 100
+byteis 42 85
+editedis 1
+tap SAVE
+wait 300
+tap REC
+wait 300
+tap REC
+wait 300
+tap REC
+wait 600
+tap HOME
+wait 300
+editedis 0
+edzero
+reboot
+wait 1500
+patchis A001 0 0
+byteis 42 85
+storedis 1
+echo == 3: a learned line (CC 74 to Cutoff's line): the same; SAVE and reboot keep it
+cmraw 74 41
+cmraw 40 255
+midi B0 4A 21
+wait 100
+byteis 40 33
+editedis 1
+undois 1
+tap SAVE
+wait 300
+tap REC
+wait 300
+tap REC
+wait 300
+tap REC
+wait 600
+tap HOME
+wait 300
+edzero
+reboot
+wait 1500
+patchis A001 0 0
+byteis 40 33
+storedis 1
+cmraw 74 0
+cmraw 40 0
+wait 2000
+echo == 4: a patch change without SAVE discards a controller's edit (as a knob's)
+midi B0 2C 0B
+wait 100
+byteis 44 11
+editedis 1
+spin PRESET 1
+wait 100
+spin PRESET 1
+wait 100
+wait 3500
+spin PRESET -1
+wait 100
+spin PRESET -1
+wait 100
+patchis A001 0 1
+wait 3500
+editedis 0
+storedis 1
+echo == 5: performance controllers: neither the buffer nor the edited mark (mod wheel, pedal, CC 7, VOL A / B CC, CC 2, 11, 66, a byte without a parameter)
+midi B0 01 40
+midi B0 40 7F
+midi B0 07 40
+midi B0 67 40
+midi B0 68 40
+midi B0 02 40
+midi B0 0B 40
+midi B0 42 40
+midi B0 03 40
+midi B0 20 40
+wait 200
+midi B0 40 00
+wait 100
+editedis 0
+pstoredis 1
+ebyteis 2 64
+ebyteis 11 64
+echo == 6: a knob and a controller on the same parameter: the last one wins (buffer and engine)
+tap SEL
+wait 300
+turn K1 -1
+wait 100
+midi B0 28 50
+wait 100
+byteis 40 80
+knobis 1 CUTOFF 80
+turn K1 1
+wait 100
+byteis 40 81
+midi B0 28 10
+wait 100
+byteis 40 16
+knobis 1 CUTOFF 16
+echo == two fixed-map controllers held (Cutoff, Resonance): two-up, both cells framed (as two knobs)
+wait 10100
+midi B0 28 11
+wait 100
+midi B0 2A 22
+wait 100
+stripis CUT_017_|_RES_034 -
+frameis 1 0
+knobis 2 RESO 34
+shot fixed_two.png
+wait 10100
+echo == 7: a controller during SAVE's slot list: the sound and the buffer take it, the strip does not (dropped)
+tap SAVE
+wait 300
+csmsg clr
+midi B0 28 30
+wait 200
+csmsg 0
+byteis 40 48
+tap HOME
+wait 300
+csmsg 0
+wait 10100
+echo == 8: LEARN waiting (GLO > MIDI > MIDI CC, REC on a line): the number is learnt, nothing set
+tap GLO
+wait 200
+glopos MIDI
+tap REC
+wait 200
+glopos MIDI_CC
+tap REC
+wait 300
+ccpos 42
+tap REC
+wait 300
+midi B0 55 77
+wait 300
+cmis 42 85
+byteis 42 34
+byteis 85 0
+tap HOME
+wait 200
+tap HOME
+wait 200
+tap HOME
+wait 200
+echo == the learnt number then: Resonance, scaled as its knob (0..127)
+midi B0 55 30
+wait 100
+byteis 42 48
+cmraw 85 0
+cmraw 42 0
+wait 2000
+echo == 9: two parts, CHANNELS (B CHANNEL 2), part A edited: a controller for part B edits part B's buffer (its mark), A's untouched
+spin PRESET 1
+wait 100
+spin PRESET 1
+wait 100
+wait 3500
+spin PRESET -1
+wait 100
+spin PRESET -1
+wait 100
+wait 3500
+mxmode 3
+chb 2
+wait 10100
+editedis 0
+oeditedis 0
+csmsg clr
+midi B1 28 22
+wait 100
+byteis 40 33 34
+bebyteis 40 34
+editedis 0
+oeditedis 1
+stripis B_Cutoff 34
+echo == part B's effects bytes of part A's (FX MODE on B alone): the engine's, not B's buffer
+midi B1 70 03
+wait 100
+byteis 112 0 0
+bebyteis 112 3
+echo == the panel to part B: its buffer holds the value, SAVE stores it; reboot: part B plays it
+partedit 1
+wait 300
+byteis 40 34 33
+editedis 1
+oeditedis 0
+pstoredis 0
+echo == 10: part B edited, a controller for part A (channel 1): part A's buffer
+midi B0 2A 0C
+wait 100
+byteis 42 85 12
+oeditedis 1
+echo == a learned line on channel 1 (part A's) while B is edited: 1.19.55, CHANNELS: the channel's part, A (1.19.54: the part edited, B)
+cmraw 74 41
+cmraw 40 255
+midi B0 4A 2C
+wait 100
+byteis 40 34 44
+cmraw 74 0
+cmraw 40 0
+partedit 0
+wait 300
+byteis 42 12 85
+editedis 1
+oeditedis 1
+mxmode 0
+wait 300
+echo == 11: LAYER: a fixed-map controller sets both parts (as the engine): both buffers
+mxmode 1
+wait 300
+midi B0 2E 50
+wait 100
+byteis 46 80 80
+bebyteis 46 80
+ebyteis 46 80
+mxmode 0
+wait 300
+echo == 12: the synth off (GLO > AUDIO > ENGINE MIDI ONLY): the patch byte still set, buffer and engine
+tap GLO
+wait 200
+glopos AUDIO
+tap REC
+wait 200
+glopos ENGINE
+tap REC
+wait 100
+turn SELECT 2
+wait 100
+tap REC
+wait 400
+midi B0 2D 07
+wait 100
+byteis 45 7
+glopos ENGINE
+tap REC
+wait 100
+turn SELECT -2
+wait 100
+tap REC
+wait 400
+tap HOME
+wait 200
+tap HOME
+wait 200
+echo == 13: the remote editor: the controller's chunk as 49, no 4A any more
+re hello
+re dump
+wait 200
+remirror
+reclr
+midi B0 2C 6F
+wait 100
+ren 4A 0
+renle 49 1
+remirror
+re bye
+wait 200
+echo == 14: HOME's status page (no parameter cells: no rows redrawn for a controller): its BPM follows a learned tempo line; a controller's edit lights SAVE
+tap HOME
+wait 300
+tap HOME
+wait 300
+cmraw 77 145
+midi B0 4D 40
+wait 400
+tpis 127
+hmbpmis 127
+cmraw 77 0
+midi B0 28 05
+wait 400
+editedis 1
+shot home_edited.png

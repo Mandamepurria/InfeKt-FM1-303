@@ -7,7 +7,7 @@
 #   the wave core (WAVES_DIR: ../waves/test_host.sh's output; skipped without it), and the page under jsdom with a
 #   simulated FM-1, its Editor tab with a simulated remote edit (test_editor.mjs), its port detection among MIDI keyboards
 #   that do not answer (test_ports.mjs), the patch manager in Chromium (test_organizer.mjs), the patch export with a simulated dump (test_export.mjs),
-#   the Installation tab's "?" tooltips and its layout in Chromium (test_install_view.mjs), the factory banks'
+#   the Program Change test dialog of the Patches tab (test_pc.mjs: the bytes sent to a simulated output), the Installation tab's "?" tooltips and its layout in Chromium (test_install_view.mjs), the factory banks'
 #   option and their write after an install, the wait display over it (test_factory.mjs: made-up banks) (FIRMWARE: a release package
 #   FM-1_49xxxxxx or a former FM-1_13xxxxxx, embedded by make_page.py; jsdom from the working directory's node_modules: run it where
 #   `npm install jsdom` was done)
@@ -86,9 +86,12 @@ for P in $PAGES; do
     run node "$T/test_editor.mjs" "$O/$P.html"
     run node "$T/test_export.mjs" "$O/$P.html"
     run node "$T/test_ports.mjs" "$O/$P.html"
+    run node "$T/test_pc.mjs" "$O/$P.html"
     # the patch manager in Chromium (Playwright from the working directory's node_modules or the global ones; skipped
     # without it)
     if [ -n "$PW" ]; then run node "$T/test_organizer.mjs" "$O/$P.html"; else echo "organizer: skipped (no playwright)"; fi
+    # "Restore all banks" (test_restore.mjs: a backup written back, old backups, wrong files, a cable pulled midway)
+    if [ -n "$PW" ]; then run node "$T/test_restore.mjs" "$O/$P.html"; else echo "restore: skipped (no playwright)"; fi
     if [ -n "$PW" ]; then run node "$T/test_install_view.mjs" "$O/$P.html"; else echo "install view: skipped (no playwright)"; fi
 done
 if [ -n "$WSOK" ]; then

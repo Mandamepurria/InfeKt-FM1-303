@@ -1,0 +1,200 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.31: GLO > TEMPO (app.c G_TEMPO, gv_* G_TEMPO): a line on GLO's first page, before ALGO KNOB. Its value is the
+# tempo running as HOME's BPM tile shows it ("120 BPM"); REC opens its list (63 .. 190 BPM), SELECT or K1 turn it by
+# ALGO's steps (knob_steps), taken at once (edit_set, as ALGO: the global tempo, no undo step, no edited mark), REC
+# keeps it, HOME returns to the value before. Always there, whatever ALGO KNOB is set to. Saved with GLO's settings
+# (SAVE), as before. With a MIDI clock coming in, the line shows what HOME shows: up to 1.19.58 the internal tempo, a
+# turn changing it as ALGO did; 1.19.59 (the owner's request, tempo_ext_c11959) the clock's tempo marked EXT, REC says
+# TEMPO / EXT CLOCK (no list) and the internal tempo stays
+wait 1500
+listen
+echo == as shipped: 120 BPM, the line on GLO's first page
+tpis 120
+tap GLO
+wait 200
+glopos TEMPO
+glolcdis GLOBAL 120_BPM
+glofit
+echo == REC: its list; SELECT 3 detents: 123 at once, REC keeps it; no undo step, no edited mark
+tap REC
+wait 100
+spin SELECT 3
+wait 100
+tpis 123
+tap REC
+wait 200
+glolcdis GLOBAL 123_BPM
+stripfit glo
+undois 0
+editedis 0
+echo == K1 in the list: 121; HOME in the list: back to 123
+tap REC
+wait 100
+spin K1 -2
+wait 100
+tpis 121
+tap HOME
+wait 200
+tpis 123
+glolcdis GLOBAL 123_BPM
+echo == the list's ends: 190 and 63
+tap REC
+wait 100
+turn SELECT 200
+wait 300
+tpis 190
+turn SELECT -200
+wait 300
+tpis 63
+tap HOME
+wait 200
+tpis 123
+echo == a fast turn: the steps grow as ALGO's (both knob_steps): 3 detents 80 ms apart, +11 on either
+tap REC
+wait 100
+turn SELECT 3
+wait 300
+tpis 134
+tap REC
+wait 200
+tap HOME
+wait 300
+turn ALGO 3
+wait 300
+tpis 145
+spin ALGO -22
+wait 200
+tpis 123
+tap GLO
+wait 200
+glopos TEMPO
+echo == HOME's BPM tile the same
+tap HOME
+wait 300
+tap HOME
+wait 300
+hmbpmis 123
+echo == ALGO KNOB on FX Mode: ALGO turns FX Mode, GLO > TEMPO still the tempo
+tap GLO
+wait 200
+glopos ALGO_KNOB
+tap REC
+wait 100
+lsgo FX_Mode
+wait 100
+tap REC
+wait 200
+akis FX_Mode
+glopos TEMPO
+glolcdis GLOBAL 123_BPM
+tap REC
+wait 100
+spin SELECT 2
+wait 100
+tap REC
+wait 200
+tpis 125
+byteis 112 0
+tap HOME
+wait 300
+tap HOME
+wait 300
+hmbpmis 125
+spin ALGO 2
+wait 200
+byteis 112 1
+tpis 125
+echo == SAVE in GLO: kept over a reboot; 1.19.70: a change by its list (REC) written at once, kept too (130)
+tap GLO
+wait 200
+tap SAVE
+wait 500
+tpsaved 125
+tap HOME
+wait 300
+edzero
+reboot
+wait 1500
+tpis 125
+akis FX_Mode 112
+tap GLO
+wait 200
+glopos TEMPO
+tap REC
+wait 100
+spin SELECT 5
+wait 100
+tap REC
+wait 200
+tpis 130
+tap HOME
+wait 300
+edzero
+reboot
+wait 1500
+tpis 130
+echo == a MIDI clock coming in (CLOCK EXTERNAL, as shipped): it leads; the line shows its tempo as HOME does (1.19.59)
+midi FA
+clock 72 21
+xbpmis 118.8 119.3
+tap GLO
+wait 200
+glopos TEMPO
+glolcdis GLOBAL 119_BPM_EXT
+tap REC
+wait 100
+said TEMPO EXT CLOCK
+tpis 130
+glolcdis GLOBAL 119_BPM_EXT
+clock 48 21
+xbpmis 118.5 120.5
+tap HOME
+wait 300
+tap HOME
+wait 300
+hmbpmis 119
+spin ALGO 3
+wait 100
+tpis 130
+echo == the clock gone (1 s): the internal tempo again (HOME's tile drawn again ~3 s after the knob's turn); GLO > TEMPO turns it (133)
+wait 1200
+tpshowis 130
+wait 2500
+hmbpmis 130
+tap GLO
+wait 200
+glopos TEMPO
+glolcdis GLOBAL 130_BPM
+tap REC
+wait 100
+spin SELECT 3
+wait 100
+tap REC
+wait 200
+tpis 133
+tap HOME
+wait 300
+echo == ALGO KNOB back to TEMPO (the list's top; 1.19.37: FX Mode no longer its second line): ALGO the same tempo, also with the clock
+tap GLO
+wait 200
+glopos ALGO_KNOB
+tap REC
+wait 100
+spin SELECT -400
+wait 100
+tap REC
+wait 200
+akis TEMPO
+tap HOME
+wait 300
+spin ALGO 1
+wait 200
+tpis 134
+clock 48 21
+xbpmis 118.5 120.5
+echo == STOP, the clock gone: the internal tempo runs (134)
+midi FC
+wait 1500
+tpis 134

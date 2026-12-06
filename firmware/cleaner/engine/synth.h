@@ -29,6 +29,9 @@
 #define SY_DELAY_FRAMES 65536           /* delay line per channel (frames, int16): 1.4 s at 46.9 kHz */
 #endif
 #define SY_EV_PARAM 0xF4              /* an internal event: set patch byte d1 to d2 at the block's start */
+#define SY_PLAIN 0x80                 /* (1.19.39) a note-on / note-off's d1 bit 7: a plain note, never the patch's
+                                         * arpeggiator's key (the app's PLAY OVER: a solo over an arp sequencer feeding
+                                         * the arpeggiator). MIDI data bytes never have it: nothing else changes */
 #define SY_EVQ 64                       /* queued MIDI events (the 2-block latency) */
 #define SY_WAVE_N 256                   /* samples per wave table */
 #define SY_WAVE_LEVELS 7                /* band-limited levels: 64, 32, 16, 8, 4, 2, 1 harmonics */
@@ -37,6 +40,12 @@
 #define SY_OPT_LATENCY 1u               /* faithful: note on -> sound after 2 blocks, the input route after 3 */
 #define SY_OPT_CLEAN_PITCH 2u           /* clean: the pitch interpolated per sample instead of held per block */
 #define SY_OPT_SOFTCLIP 4u              /* clean: a soft limiter instead of the hard clip at full scale */
+#ifndef SY_OSC_CLEAN
+#define SY_OSC_CLEAN 1                  /* (1.19.28) osc 1 and 2's CLEAN mode (osc_clean, sy_cln_osc.inc's co_q blend) built
+                                         * in: the host renderer, the measurement tools and their cases keep it. 0 (the
+                                         * firmware builds, -DSY_OSC_CLEAN=0): ORIGINAL alone, the CLEAN share read as a
+                                         * constant 0 and its code left out by the compiler (the sources stay) */
+#endif
 #if defined(HYB_MULTI) && !defined(SY_UNI_CAP)
 #define SY_UNI_CAP                      /* (the unison caps: synth.c uni_cap) */
 #endif
@@ -112,8 +121,9 @@ typedef struct {
     uint32_t lad_rng;                   /* mode 7's noise */
     float afl, afr;                     /* the amp x pan without the envelope at the end of the last block (the attack's level) */
     float g1, h1, g2, h2;               /* filter coefficients at the end of the last block */
-    float k1, k2, pg1, pg2;             /* resonance (2R) and passband gains (pg1, pg2: the last block's, sy_voice.c
-                                         * vr_filt; k1, k2 unused) */
+    float glo, k2, pg1, pg2;            /* glo: the glide's interval at its start (synth.c porta_step); pg1, pg2:
+                                         * the passband gains, the last block's (sy_voice.c vr_filt); k2: the split's
+                                         * pan at the last block (synth.c split_pan) */
     float inc1f, inc2f;                 /* clean pitch: the increments of the last block */
     uint8_t started;                    /* the interpolation endpoints are valid */
     uint8_t used;                       /* the voice has sounded (free-running phases continue from its last) */
@@ -184,8 +194,10 @@ typedef struct sy_synth {
     uint32_t arp_mark;                  /* the block whose phases the arp's release hands over */
     float fs, ifs, bdt;                 /* rate, 1/rate, seconds per block */
     uint32_t opt;
+#if SY_OSC_CLEAN
     float osc_clean;                    /* osc 1 and 2: 0 ORIGINAL (the default: as measured) .. 1 CLEAN (steps at their own
                                          * time, less aliasing; sy_cln_osc.inc) */
+#endif
     int max_voices;                     /* voice limit (<= SY_MAX_VOICES); a governor may lower it */
     uint8_t patch[256];
     float pv[256];                      /* parameter values as the engine sees them (controller smoothing) */
@@ -235,8 +247,18 @@ typedef struct sy_synth {
     float xclk_arp;                     /* the arpeggiator's own frames per tick (gliding in after a start) */
     uint32_t xclk_n;                    /* ticks measured since the start */
     float bpm_now;                      /* this block's tempo (the clock's or the patch's) */
+    float xclk_wf;                      /* (1.19.10) frames since the tick window began (counted a block at a time;
+                                         * < 0: none yet, the next tick starts one; synth.c sy_xclk_tick) */
+    float xclk_pw;                      /* (1.19.10) frames per tick over whole windows (0: none yet) */
+    float dl_bpm;                       /* (1.19.10) the delay's own tempo (sy_fx.c fx_vals: under a MIDI clock it
+                                         * holds until a window is full and moves only by more than XCLK_DB) */
     uint8_t arp_vel[128];               /* the keys the arpeggiator holds (velocity) */
     uint8_t arp_ord[16], arp_n;         /* the same in the order played */
+    uint8_t xclk_wk, xclk_wl;           /* (1.19.10) the tick window: its ticks so far, its length (6, 12, 24) */
+    uint8_t xclk_lf, xclk_lw, xclk_lp, xclk_ls;   /* (1.19.14) ticks maybe lost in the last gaps (2 .. 5 periods each: counted in
+                                         * at the next normal spacing); the ticks counted in so far in this window, in
+                                         * the last (taken out again at a new tempo); 1: the last window held (a
+                                         * quarter of its ticks counted in; synth.c sy_xclk_tick) */
     uint8_t arp_chord_k[128];           /* the chord mode's sounding keys */
 #ifndef HYB_MULTI
     sy_voice_t v[SY_MAX_VOICES];
@@ -372,6 +394,9 @@ typedef struct sy_synth {
     float dw_w[2];                      /* (their values this block, of the nominal amount) */
     uint8_t ped_k[16];                  /* (1.19.2, at the end too) the arpeggiator's keys let go under the sustain
                                          * pedal (a bit each; synth.c sustain) */
+    uint32_t fx_age;                    /* (1.19.50, at the end too: in the middle it moved fx_vals' and the chorus's
+                                         * offsets, +27 / -385 instructions a block on the device) the ended voice's
+                                         * start stamp for fx_tail (the matrix's random source 27+; fx_vel, fx_key) */
 } sy_synth;
 
 void sy_init(sy_synth *s, float fs);
@@ -382,12 +407,18 @@ void sy_set_param_queued(sy_synth *s, int index, int value);   /* the same throu
 void sy_midi(sy_synth *s, uint8_t status, uint8_t d1, uint8_t d2);
 void sy_render(sy_synth *s, float *out_l, float *out_r, const float *in_l, const float *in_r);
 void sy_all_off(sy_synth *s);
+void sy_clock(sy_synth *s, int st);     /* (1.19.14) a MIDI clock or transport message (0xF8 .. 0xFF) on the clock's fields */
+extern uint8_t sy_xclk_ul;              /* (1.19.14) 1: the arpeggiator not locked to the MIDI clock's ticks (the app's
+                                         * GLO > MIDI > CLK LOCK OFF; 0, locked, as shipped) */
 int sy_voices_active(const sy_synth *s);
 int sy_note_voices(const sy_synth *s);   /* (after 1.18C34) the voices a note struck alone takes now (the patch's unison,
                                          * the caps: UNISON MAX / MONO UNI MAX), for a firmware's governor floor */
 int sy_shed(sy_synth *s, int n, int nb);   /* (the overload guard's: n voices faded out over nb blocks, the released
                                                  * ones first, the quietest first; the count taken) */
 extern volatile uint8_t sy_bud;           /* (synth.c, 1.18C49) a firmware's budget acts: no voice over the cap */
+extern volatile uint8_t sy_fx_why;        /* (sy_fx.c, 1.19.44) part A's effects: 'R' at rest, else the letter of what
+                                           * kept them awake last (0: nothing seen yet; sy_fx.c lists them) */
+extern volatile uint16_t sy_fx_wakes;     /* (the same) the times they left the rest since power-on */
 extern volatile uint8_t sy_start_budget;   /* (synth.c START_SPREAD) the voice starts a block takes before its further
                                             * note-ons wait for the next block (both parts together; 0: no limit) */
 /* user waves: the app's bank replaces factory waves 2-63. sy_user_wave(id) gives id's record or 0

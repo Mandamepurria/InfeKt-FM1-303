@@ -132,6 +132,14 @@ static inline __attribute__((always_inline)) float lad_st(float v, float sk, flo
 #ifndef BLEPX_SIGN
 #define BLEPX_SIGN -2.f
 #endif
+/* the step shape's weight (sy_hyb_blepx.h) for the oscillator being rendered: BLEPX_SIGN for osc 1 and 2, 0 while osc 3
+ * runs (1.19.22, MEASURED, tools/measure/o3_top.py: the reference's osc 3, modes 1-3, saw and square, keys 36-84, is
+ * the naive wave with the 2-point polyBLEP alone, within 0.1 dB of that model up to 16 kHz; with the step shape it was
+ * +1.0 / +1.9 / +1.4 dB at 5 / 8-12 / 14 kHz re its fundamental). Set around osc 3's osc_run only */
+static float blepx_k = BLEPX_SIGN;
+/* O3_POST (1.19.22, MEASURED with the above): osc 3 joins the mix after its top roll-off (the 18 kHz bilinear low pass
+ * of osc 1, 2 and the sub, synth.c blk_cache olp_a): the reference's osc 3 shows the polyBLEP's droop alone (through the
+ * low pass it read -0.25 / -0.7 / -2.0 / -5.0 dB at 8 / 12 / 16 / 20 kHz under it) */
 static inline __attribute__((always_inline)) float blepx_at(float tau)        /* tau: samples from the jump, -1.5 .. 8 */
 {
     float x = (tau + 1.5f) * 16.f, f;
@@ -157,7 +165,7 @@ static inline __attribute__((always_inline)) float blep_in(float t, float dt, fl
         int k;
         if (t > 1.f - 1.5f * dt) c += blepx_at((t - 1.f) * idt);
         for (k = 0, tau = t * idt; tau < 8.f && k < 16; k++, tau += idt) c += blepx_at(tau);
-        r += BLEPX_SIGN * c;
+        r += blepx_k * c;
     }
     return r;
 }
@@ -354,7 +362,7 @@ static inline __attribute__((always_inline)) float blep_wi(float t, const blk_t 
         tau = t * idt;
         if (tau < 8.f) c += blepx_at(tau);
     } else return 0.f;
-    return r + BLEPX_SIGN * c;
+    return r + blepx_k * c;
 }
 #if P3_BLEPW == 1
 static SY_HOT __attribute__((noinline)) float blepw(float t, const blk_t *k) { return blep_wi(t, k); }
@@ -393,7 +401,7 @@ static SY_HOT __attribute__((noinline)) float osc_evt(uint32_t f, uint32_t d, in
 static SY_HOT __attribute__((noinline)) void osc_saw2(float *out, uint32_t ph, uint32_t inc, uint32_t d, float A, float C,
                                                     const blk_t *k, int half, int stride)
 {
-    const float sl = -2.f * (float)inc * U2F * (A + C), dt = k->dt, idt = k->idt;
+    const float sl = -2.f * (float)inc * U2F * (A + C), dt = k->dt, idt = k->idt, bk = blepx_k;
     const int ns = C != 0.f ? 2 : 1;
     uint32_t p = ph;
     int i = 0, s;
@@ -425,7 +433,7 @@ static SY_HOT __attribute__((noinline)) void osc_saw2(float *out, uint32_t ph, u
                 float r = 0.f;
                 if (!(t > k->e15)) continue;
                 if (t > k->e1) { float u = (t - 1.f) / dt; r = u * u + u + u + 1.f; }
-                out[j0 + m] += g * (r + BLEPX_SIGN * blepx_at((t - 1.f) * idt));
+                out[j0 + m] += g * (r + blepx_k * blepx_at((t - 1.f) * idt));
             }
             if (j0 + m < SY_BLOCK) {                    /* after it: the table read at the first sample's fraction,
                                          * STRIDE points (16 a sample: 1 / dt a cycle) on per sample, while t idt < 8 */
@@ -434,7 +442,7 @@ static SY_HOT __attribute__((noinline)) void osc_saw2(float *out, uint32_t ph, u
                 const float f = x0 - (float)i0;
                 int ix = i0 + stride * m;
                 for (; j0 + m < SY_BLOCK && ix < BLEPX_N - 1; m++, ix += stride) {
-                    float r = BLEPX_SIGN * (BLEPX[ix] + f * (BLEPX[ix + 1] - BLEPX[ix]));
+                    float r = bk * (BLEPX[ix] + f * (BLEPX[ix + 1] - BLEPX[ix]));
                     if (ix < 40) {                      /* (t < dt: the 2-point polyBLEP, its phase read as before) */
                         const float t = osc_evt(fj + (uint32_t)m * inc, d, hf);
                         if (t < dt) { float u = t / dt; r += u + u - u * u - 1.f; }
@@ -1048,6 +1056,15 @@ static SY_HOT __attribute__((noinline)) void osc_ph2(sy_voice_t *v, const sy_vbl
  * clock's oscillators show it (CO_P6_1: osc 1's, CO_P6_2: osc 2's), the VC6 gain apart. Fitted, not exact: the ratio
  * moves with the clock's rate by the key (+-1 dB at 6-12 kHz, more towards 20 kHz); the fit within 0.35 dB below
  * 12 kHz on the keys' mean. Off the state, the last two samples only (no step when it starts) */
+#ifndef SY_O2_TOP
+#define SY_O2_TOP 0                     /* (the treble survey's prototype, host only: bit 1 the plain path's osc 2 FIR,
+                                         * vr_osc; off, a known deviation, docs/open-sound.md. Bit 0, osc 2's own step
+                                         * response on the tick path, is the law since 1.19.56, sy_cln_osc.inc: no switch) */
+#endif
+#ifndef O2P_FM
+#define O2P_FM 0.7930f, 0.2461f, -0.0391f   /* (SY_O2_TOP & 2: osc 2 under FM, the plain path) */
+#define O2P_SY 0.8627f, 0.1736f, -0.0362f   /* (SY_O2_TOP & 2: osc 2 synced or otherwise plain) */
+#endif
 static SY_HOT void pl6(float *restrict x, float *st, const float *h, int on)
 {
     float x1 = st[0], x2 = st[1];
@@ -1121,9 +1138,8 @@ static inline __attribute__((always_inline)) void mix_sum_k(float *restrict xo, 
 static SY_HOT __attribute__((noinline)) void mix_sum(float *restrict xo, const float *xs, const float *o1b, const float *o2b,
                                                    const float *o3b, const float *k, int f)
 {
-    if (f == 3) mix_sum_k(xo, xs, o1b, o2b, o3b, k, 1, 1);
-    else if (f == 2) mix_sum_k(xo, xs, o1b, o2b, o3b, k, 0, 1);
-    else mix_sum_k(xo, xs, o1b, o2b, o3b, k, 1, 0);
+    if (f == 2) mix_sum_k(xo, xs, o1b, o2b, o3b, k, 0, 1);
+    else mix_sum_k(xo, xs, o1b, o2b, o3b, k, 0, 0);   /* (1.19.22: osc 3 no longer summed here, O3_POST) */
 }
 #endif
 #if P3_LPN
@@ -1470,7 +1486,9 @@ static SY_HOT __attribute__((noinline)) void vr_osc(sy_voice_t *v, const sy_vblk
             if (sy) { v->sync_hold = shold; v->sync_lag = slag; }
         } else o2b = (float *)sy_zero_blk;
         if (b->o3_on) {
+            blepx_k = 0.f;              /* (osc 3: the 2-point polyBLEP alone, 1.19.22) */
             osc_run(&b->o3, ph3, o3b, b->tk);    /* (P3_EVTK: osc 3 on the tick path) */
+            blepx_k = BLEPX_SIGN;
             ph3 += b->o3.inc * (uint32_t)SY_BLOCK;
         }
         if (!b->tk) {                   /* (the plain oscillators: the 6-voice state's FIR, or its history) */
@@ -1481,7 +1499,20 @@ static SY_HOT __attribute__((noinline)) void vr_osc(sy_voice_t *v, const sy_vblk
 #endif
             {
             if (o1b != sy_zero_blk) pl6(o1b, v->p6, H1, b->pl_v6);
+#if SY_O2_TOP & 2
+            /* (SY_O2_TOP bit 1, PROTOTYPE, docs/treble-survey.md part 2: osc 2 on the plain path, outside the 6-voice
+             * state, through a 3-tap FIR (its last two inputs: the history pl6 keeps anyway). Fitted
+             * (tools/measure/osc_top.py, black-box renders of the reference): osc 2 alone read +0.7 / 1.7 / 3.4 /
+             * 4.9 dB at 10 / 12.8 / 16 / 20 kHz under FM and +0.5 / 0.6 / 1.8 / 3.4 synced, every key; osc 1 on this
+             * path within 0.2 dB. ~0.1-0.17 samples of delay at 1 kHz) */
+            if (o2b != sy_zero_blk) {
+                static const float HF[3] = {O2P_FM}, HS[3] = {O2P_SY};
+                if (b->pl_v6) pl6(o2b, v->p6 + 2, H2, 1);
+                else pl6(o2b, v->p6 + 2, b->fm_i != 0.f ? HF : HS, 1);
+            }
+#else
             if (o2b != sy_zero_blk) pl6(o2b, v->p6 + 2, H2, b->pl_v6);
+#endif
             }
         }
 #if P3_MIX2
@@ -1504,21 +1535,20 @@ static SY_HOT __attribute__((noinline)) void vr_osc(sy_voice_t *v, const sy_vblk
                 float lp2 = v->lp_osc2, xp2 = v->lp_x2;
                 for (i = 0; i < SY_BLOCK; i++) {
                     float x = xs[i] + g1 * o1b[i], x2 = g2 * o2b[i], y;
-                    if (o3) x2 += g3 * o3b[i];
                     y = oa * (x + xp) - ob * lp; xp = x; lp = y; xo[i] = lp;
-                    y = oa * (x2 + xp2) - ob * lp2; xp2 = x2; lp2 = y; xo2[i] = lp2;
+                    y = oa * (x2 + xp2) - ob * lp2; xp2 = x2; lp2 = y; xo2[i] = o3 ? lp2 + g3 * o3b[i] : lp2;
                 }
                 v->lp_osc2 = lp2; v->lp_x2 = xp2;
             } else
             if (tk_only) ;
             else
-            if (b->tk) for (i = 0; i < SY_BLOCK; i++) {    /* the sub and osc 3 as before, osc 1 and 2 from the ticks */
+            if (b->tk) for (i = 0; i < SY_BLOCK; i++) {    /* the sub as before, osc 1 and 2 from the ticks, osc 3
+                                         * after the low pass (O3_POST) */
                 float x = xs[i], y;
-                if (o3) x += g3 * o3b[i];
                 y = oa * (x + xp) - ob * lp;
                 xp = x;
                 lp = y;
-                xo[i] = lp + xt[i];
+                xo[i] = o3 ? lp + xt[i] + g3 * o3b[i] : lp + xt[i];
             } else
             if (!o3 && rg == 0.f)       /* (the common mix: no osc 3, no ring; the same sums) */
             for (i = 0; i < SY_BLOCK; i++) {
@@ -1539,7 +1569,7 @@ static SY_HOT __attribute__((noinline)) void vr_osc(sy_voice_t *v, const sy_vblk
 #else
                 const float k[8] = {rsub ? b->sub_gb : 1.f, rsub ? b->ring_s : 0.f, g1, g2, g3, rg, r1, r2};
 #endif
-                mix_sum(xo, xs, o1b, o2b, o3b, k, (o3 ? 1 : 0) | (rg != 0.f ? 2 : 0));
+                mix_sum(xo, xs, o1b, o2b, o3b, k, rg != 0.f ? 2 : 0);   /* (osc 3 after the low pass, O3_POST) */
 #if P3_LPN
                 if (b->noise_g != 0.f && !nzpost && b->f1x == 0.f && !b->dip
                     && !(v->click < (float)(CLKTAB_N - 1) && b->clk_g != 0.f)) {   /* (the noise straight into the mix) */
@@ -1554,6 +1584,7 @@ static SY_HOT __attribute__((noinline)) void vr_osc(sy_voice_t *v, const sy_vblk
                     lp = y;
                     xo[i] = lp;
                 }
+                if (o3) for (i = 0; i < SY_BLOCK; i++) xo[i] += g3 * o3b[i];   /* (O3_POST) */
             }
 #else
 #if P3_MIX
@@ -1575,12 +1606,11 @@ static SY_HOT __attribute__((noinline)) void vr_osc(sy_voice_t *v, const sy_vblk
             for (i = 0; i < SY_BLOCK; i++) {
                 float x = xs[i], y;
                 x += g1 * o1b[i] + g2 * o2b[i];
-                if (o3) x += g3 * o3b[i];
                 if (rg != 0.f) x -= rg * (o1b[i] * r1) * (o2b[i] * r2);     /* the ring enters inverted against the mix */
                 y = oa * (x + xp) - ob * lp;    /* the top roll-off of the partly band-limited oscillators (bilinear) */
                 xp = x;
                 lp = y;
-                xo[i] = lp;
+                xo[i] = o3 ? lp + g3 * o3b[i] : lp;   /* (O3_POST) */
             }
 #endif
         }
@@ -2277,6 +2307,23 @@ static SY_HOT __attribute__((noinline)) void vr_amp(sy_voice_t *v, const sy_vblk
     }
 }
 
+/* the split routing's sides into the channels (synth.c split_pan): left = filter 2 + lambda (filter 1 - filter 2), right
+ * = filter 1 + mu (filter 2 - filter 1), lambda and mu across the block from the last block's; the channels' gains
+ * then as any voice's (vr_amp). Only where a side reaches the other channel (b->sx). In the flash, as sub_ring (only
+ * split voices whose sides reach both channels run it): called from the RAM code through SY_FAR */
+static __attribute__((noinline)) void split_mix(const sy_vblk_t *b, float *restrict yl, float *restrict yr)
+{
+    float l = b->sx0[0], r = b->sx0[1];
+    const float dl = (b->sx1[0] - l) * (1.f / (float)SY_BLOCK), dr = (b->sx1[1] - r) * (1.f / (float)SY_BLOCK);
+    int i;
+    for (i = 0; i < SY_BLOCK; i++) {
+        const float y1 = yl[i], y2 = yr[i], d = y1 - y2;
+        l += dl; r += dr;
+        yl[i] = y2 + l * d;
+        yr[i] = y1 - r * d;
+    }
+}
+
 SY_HOT void sy_voice_render_w(sy_synth *s, sy_voice_t *v, const sy_vblk_t *b, float *out_l, float *out_r, const float *in, int core)
 {
     sy_vwork_t *w = &sy_work.vw[core];
@@ -2295,6 +2342,9 @@ SY_HOT void sy_voice_render_w(sy_synth *s, sy_voice_t *v, const sy_vblk_t *b, fl
                                          * loops keep their pointers) */
 #ifdef SY_PROF
     t2 = core == 0 && sy_prof_clock ? sy_prof_clock() : 0u;
+#endif
+#if SPLIT_PAN
+    if (stereo && b->sx) SY_FAR(split_mix)(b, w->yl, w->yr);
 #endif
     vr_amp(v, b, w->yl, w->yr, stereo, out_l, out_r);
 #ifdef SY_PROF

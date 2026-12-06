@@ -1,0 +1,109 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.29: settings saved by 1.19.28 (an object of SET_LEN_V19 bytes, no USER blocks) keep their quick-access slots as
+# they are, the USER blocks take their defaults; but a list exactly as 1.19.28 shipped it (FILTER 1, AMP ENV, LFO 1,
+# LFO 2, the rest empty) becomes the new one (USER 1 first), in RAM only (stored with the next save of the settings;
+# SAVE not lit). An object of this version with that list keeps it.
+# K1..K4 on HOME go to slot 1's page whatever block it holds; slot 1 empty: they do nothing (as before). A code no
+# parameter has: the knob empty (NONE). A damaged USER block record (ub_ok): the defaults
+wait 1500
+pw46
+# (1.19.47: the power-on patch is favorite 1 or A001; pw46 numbers the patches up as before, INIT, as this script expects)
+listen
+echo == a 1.19.28 object with 1.19.28's shipped list: the new list (USER 1 first) in RAM, the store as it was
+setsave INIT INIT
+settrunc 348
+setpoke qa0 7
+setpoke qa1 16
+setpoke qa2 18
+setpoke qa3 19
+setpoke qa4 255
+edzero
+reboot
+wait 1500
+qais USER_1,FILTER_1,AMP_ENV,LFO_1,LFO_2 0
+wait 200
+btnis SAVE 0
+ukis 1 1 Cutoff -1
+spin K1 -2
+wait 200
+rowis USER_1
+byteis 40 125
+echo (stored by the next save of the settings: a patch saved, SAVE REC REC)
+tap HOME
+wait 300
+tap SAVE
+wait 300
+tap REC
+wait 300
+tap REC
+wait 500
+qais USER_1,FILTER_1,AMP_ENV,LFO_1,LFO_2 1
+ukis 1 1 Cutoff 40
+echo == a 1.19.28 object with a list of the player's (FILTER 1, AMP ENV, LFO 1, LFO 2 in another order): kept as it is
+setsave INIT INIT
+settrunc 348
+setpoke qa0 7
+setpoke qa1 16
+setpoke qa2 19
+setpoke qa3 18
+setpoke qa4 255
+edzero
+reboot
+wait 1500
+qais FILTER_1,AMP_ENV,LFO_2,LFO_1 1
+ukis 1 1 Cutoff -1
+ukis 1 4 Amp_Release -1
+ukis 2 1 Filt_Env_Amt -1
+ukis 4 4 Sub_Volume -1
+echo (K1 on HOME: slot 1's page, FILTER 1)
+qposis 0 4
+spin K1 -2
+wait 200
+qposis 1 4
+rowis FILTER_1
+# (1.19.47: after the reboot A001 is up, saved above with Cutoff 125, not the INIT setsave stored)
+byteis 40 123
+echo == this version's object with 1.19.28's shipped list (chosen by the player): kept
+setsave INIT INIT
+setpoke qa0 7
+setpoke qa1 16
+setpoke qa2 18
+setpoke qa3 19
+setpoke qa4 255
+edzero
+reboot
+wait 1500
+qais FILTER_1,AMP_ENV,LFO_1,LFO_2 1
+echo == slot 1 empty: K1..K4 on HOME nothing; SELECT right the first filled slot
+setpoke qa0 255
+edzero
+reboot
+wait 1500
+qais -,AMP_ENV,LFO_1,LFO_2 1
+spin K1 -2
+wait 200
+qposis 0 3
+rowis -
+# (1.19.47: A001 as saved above, 125)
+byteis 40 125
+spin SELECT 1
+wait 200
+rowis AMP_ENV
+echo == a full object: a code no parameter has (7: no knob) is NONE; a damaged record: the defaults
+setsave INIT INIT
+setpoke ub0 7
+setpoke ub5 248
+edzero
+reboot
+wait 1500
+ukis 1 1 NONE 7
+ukis 2 2 Shim_W_Glide 248
+ukis 1 2 Resonance 42
+setpoke ub_ok 9
+edzero
+reboot
+wait 1500
+ukis 1 1 Cutoff -1
+ukis 2 2 Filt_Attack -1

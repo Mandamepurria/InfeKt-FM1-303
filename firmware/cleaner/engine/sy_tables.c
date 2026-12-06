@@ -43,10 +43,14 @@ static const pt SLOPE_UP[] = {{72, 0.0314f}, {80, 0.0948f}, {88, 0.2324f}, {96, 
 static const pt ATK_T90[] = {{0, 0.f}, {8, 0.45f}, {16, 0.85f}, {32, 5.0f}, {40, 9.8f}, {48, 19.6f}, {56, 39.3f}, {64, 78.6f},
     {72, 157}, {80, 314}, {88, 629}, {96, 1258}, {104, 2515}, {112, 5031}, {120, 10061}, {127, 31800}};
 /* envelopes.md: -60 dB time (s) of decay and release (release table minus its 5.5 ms latency at 0); above 96 from
- * the -20 dB times, 120 and 127 extrapolated by x sqrt 2 per 8 steps (ASSUMPTION) */
+ * the -20 dB times. CLEANER (1.19.20): 114-127 MEASURED (black box: tools/measure/env_decay.py, the amp level's
+ * straight dB slope over 6.5 s, decay and release alike; the reference's T60 x 1.008, the engine's own offset at 112),
+ * replacing the extrapolation by x sqrt 2 per 8 steps (31.2 s at 120, 42.3 s at 127); the filter envelope's decay
+ * follows it (fenv_decay.py: a low pass's 1.5-6 kHz band at decay 120 / 127 within 0.5 dB over 7 s, was 9-10 dB) */
 static const pt T60[] = {{0, 0.00884f}, {8, 0.037f}, {16, 0.150f}, {24, 0.301f}, {32, 0.524f}, {40, 0.795f},
     {48, 1.20f}, {56, 1.70f}, {64, 2.41f}, {72, 3.41f}, {80, 4.82f}, {88, 6.82f}, {96, 9.64f}, {104, 14.58f},
-    {112, 22.08f}, {120, 31.2f}, {127, 42.3f}};
+    {112, 22.08f}, {114, 25.4f}, {116, 29.4f}, {118, 33.7f}, {120, 38.9f}, {122, 44.5f}, {124, 51.3f}, {126, 58.6f},
+    {127, 63.0f}};
 /* envelopes.md: amp sustain level, dB (0 = off) */
 static const pt SUS_DB[] = {{8, -29.7f}, {16, -23.4f}, {24, -19.6f}, {32, -16.9f}, {40, -14.6f}, {48, -12.4f},
     {56, -10.9f}, {64, -9.6f}, {72, -8.3f}, {80, -7.1f}, {88, -5.9f}, {96, -4.7f}, {104, -3.5f}, {112, -2.3f},
@@ -105,9 +109,11 @@ static const pt FADE_D[] = {{0, 0}, {64, 0.f}, {96, 0.3f}, {127, 2.0f}};
 static const pt FADE_R[] = {{0, 0}, {32, 0.1f}, {64, 0.5f}, {96, 1.3f}, {127, 75.f}};
 /* modulation.md: portamento, the 90 % time minus the block latency over ln 10 (a one-pole lag; ASSUMPTION: the
  * measured 50 / 99 % times are not exactly one-pole) */
-/* mod.json portamento (key mode 1): the glide's time constant (s), fitted with the 1-semitone floor of synth.c */
-static const pt PORTA_TAU[] = {{0, 0}, {16, 0.0037f}, {32, 0.0189f}, {48, 0.0297f}, {64, 0.0517f}, {80, 0.0777f},
-    {96, 0.1557f}, {112, 0.3124f}, {127, 0.5955f}};
+/* portamento: the glide's time constant (s) under synth.c porta_step's law. MEASURED 1.19.26 (tools/measure/glide_law.py:
+ * second notes 12 and 36 semitones up and 12 down to keys 72 and 96, the curve fitted per value at 32-127; 12-24 set
+ * to the remaining interval read at 8-30 ms (glide_law.py short), 0-10 no glide (the first note's low band as at 0) */
+static const pt PORTA_TAU[] = {{0, 0}, {10, 0}, {12, 0.0025f}, {16, 0.0070f}, {24, 0.0125f}, {32, 0.0278f}, {48, 0.0420f},
+    {64, 0.0658f}, {80, 0.0957f}, {90, 0.1362f}, {100, 0.2095f}, {110, 0.3210f}, {120, 0.4760f}, {127, 0.6660f}};
 /* modulation.md: unison detune of the outer voices (two voices), cents */
 static const pt UNI_DET[] = {{0, 0}, {16, 0.2f}, {24, 0.98f}, {32, 1.4f}, {40, 2.36f}, {48, 3.16f}, {56, 3.95f},
     {64, 4.77f}, {72, 5.55f}, {80, 6.33f}, {88, 8.34f}, {96, 10.31f}, {104, 13.1f}, {112, 15.87f}, {120, 20.63f},
@@ -118,8 +124,12 @@ static const pt DET2[] = {{0, 0.07f}, {4, 0.29f}, {8, 0.53f}, {12, 0.78f}, {16, 
      * 4 steps (12 s sines, the line's peak); an osc init phase scales it (synth.c, DET2_K). CLEANER: 90 and 92 the
      * mean over 30 s (MEASURED, PROVENANCE 9e: at 1-92 the detune wanders, synth.c DET_WANDER, the line's peak there
      * a chance one; 89-93 now 21.04 .. 23.42 above 0, the reference's 20.97 .. 23.49) */
-static const pt DET3[] = {{0, 0.41f}, {8, 0.94f}, {16, 1.43f}, {32, 4.45f}, {48, 8.49f}, {64, 12.53f}, {80, 16.58f},
-    {96, 26.31f}, {112, 39.84f}, {127, 61.74f}};   /* cents down at key 60, read osc 3 against osc 1 per value */   /* cents down at key 60 (osc 3 sine, re-read) */
+static const pt DET3[] = {{0, 0.494f}, {8, 1.006f}, {16, 1.481f}, {32, 4.442f}, {48, 8.355f}, {64, 12.297f},
+    {80, 16.268f}, {96, 25.796f}, {112, 38.971f}, {127, 60.312f}};   /* 1.19.25 (MEASURED, tune_law.py o3): modes 2-5 x
+    * the tuning step's factor as osc 2's (synth.c DET2_K: 0.8 + 0.2 u), as at u = 1; read regressing 17 notes on u (osc 2
+    * at 100: still), the cents at det 0 taken constant (0.41); within 0.06 cent rms of the reference's notes. Before: the
+    * factor was 1 (the earlier instrument's first note, u = 1), the values the same at u = 1 within 2 %; cents down
+    * at key 60, read osc 3 (a sine) against osc 1 per value */
 /* filters.md: filter env amount g (cutoff steps at level 1); 127 extrapolated at 1.25 per step */
 static const pt FENV_G[] = {{0, 0}, {8, 4.3f}, {16, 7.8f}, {24, 12.2f}, {32, 16.0f}, {40, 24.2f}, {48, 31.6f},
     {56, 39.7f}, {64, 47.6f}, {72, 57.7f}, {80, 67.3f}, {88, 77.3f}, {96, 87.6f}, {104, 98.2f}, {112, 107.8f},
@@ -153,9 +163,11 @@ static const pt PAN_LFO[] = {{0, 0}, {8, 2}, {16, 4}, {32, 16}, {48, 32}, {63, 6
 /* oscillators.md: FM amount -> phase modulation index, fitted to the 2nd harmonic of two sines (-11.5 dB at 16,
  * -2.2 at 32, +3 at 64; mode 0) */
 static const pt FM_I[] = {{0, 0}, {16, 0.5f}, {32, 1.05f}, {64, 2.5f}, {96, 4.0f}, {127, 5.5f}};
-/* oscillators.md: the tuning stretch, cents by note */
-static const pt STRETCH[] = {{24, 5.10f}, {36, 4.33f}, {48, 3.74f}, {60, 3.16f}, {69, 2.84f}, {72, 2.77f},
-    {84, 2.34f}, {96, 2.05f}, {108, 1.75f}};
+/* oscillators.md: the tuning stretch, cents by note. 1.19.25: re-read on the booting instrument (MEASURED,
+ * tools/measure/tune_law.py: a sine, 17 notes a key on keys 24-108, the cents regressed on the note's tuning step;
+ * the reference's slope per key, the table corrected by this engine's own reading; within 0.01 cent at keys 24-108) */
+static const pt STRETCH[] = {{24, 5.207f}, {36, 4.387f}, {48, 3.774f}, {60, 3.161f}, {69, 2.830f}, {72, 2.726f},
+    {84, 2.286f}, {96, 1.965f}, {108, 1.659f}};
 /* filters.md: the cutoff map, the resonance peak (Hz) by cutoff step */
 static const pt CUTOFF_HZ[] = {{0, 24.75f}, {2, 28.44f}, {4, 31.18f}, {6, 34.97f}, {8, 38.57f}, {10, 43.44f},
     {12, 48.08f}, {14, 53.65f}, {16, 59.64f}, {18, 66.45f}, {20, 74.13f}, {22, 82.37f}, {24, 92.16f}, {28, 114.49f}, {32, 142.2f}, {36, 176.62f},
@@ -164,15 +176,24 @@ static const pt CUTOFF_HZ[] = {{0, 24.75f}, {2, 28.44f}, {4, 31.18f}, {6, 34.97f
     {96, 4545.97f}, {100, 5642.88f}, {104, 6998.23f}, {108, 8675.13f}, {112, 10739.95f}, {116, 13283.39f},
     {120, 16409.36f}, {124, 20262.f}, {127, 21807.f}};   /* 24-127 re-read as the ringing pole at reso 127 */
 
+#ifndef LFO_STEP
+#define LFO_STEP 1
+#endif
+#if LFO_STEP
+#define LFO_TB (1.f / 1.0293f)          /* the booting instrument's part LFOs (mode mono) against LFO_RATE_HZ; a voice's: x its
+                                         * note's step factor (synth.c lfo_hz, LFO_STEP; MEASURED 1.19.27) */
+#else
+#define LFO_TB (1.f / 1.0235f)          /* the booting instrument's LFO 2 / 3 time base against LFO_RATE_HZ (synth.c lfo_hz) */
+#endif
 float sy_stretch_cents(float note)
 {
     /* linear beyond the table's ends, with the slope of its last segments */
-    if (note < 24.f) return 5.10f + (24.f - note) * (0.77f / 12.f);
-    if (note > 108.f) return 1.75f - (note - 108.f) * (0.30f / 12.f);
+    if (note < 24.f) return 5.207f + (24.f - note) * (0.77f / 12.f);
+    if (note > 108.f) return 1.659f - (note - 108.f) * (0.32f / 12.f);
     return interp(STRETCH, N(STRETCH), note, 0);
 }
 
-static float atk_node(int v)             /* frames of the full attack ramp at a multiple of 4 */
+SY_COLD __attribute__((noinline)) static float atk_node(int v)             /* frames of the full attack ramp at a multiple of 4 */
 {
     return v <= 24 ? 128.f * FEXP2((float)(v - 24) * 0.25f) : 128.f * FEXP2((float)(v - 24) * 0.125f);
 }
@@ -198,7 +219,8 @@ SY_COLD void sy_tables_init(sy_synth *s)
          * rates given them) */
         if (v < 64) s->tables[T_SLOPE][v] = v >= 56 ? -0.51f * (64.f - x) / 8.f : -interp(SLOPE_DN, N(SLOPE_DN), x, 1);
         else s->tables[T_SLOPE][v] = v <= 72 ? 0.0314f * (x - 64.f) / 8.f : interp(SLOPE_UP, N(SLOPE_UP), x, 1);
-        s->tables[T_LFO_HZ][v] = LFO_RATE_HZ[v];   /* read per rate (each LFO's phase step per block) */
+        s->tables[T_LFO_HZ][v] = LFO_RATE_HZ[v] * (v < 127 ? LFO_TB : 1.f);   /* read per rate (each LFO's phase
+                                         * step per block); LFO_TB: MEASURED 1.19.25, synth.c lfo_hz */
         (void)LFO_HZ;
         s->tables[T_CH_HZ][v] = interp(CH_HZ, N(CH_HZ), x, 1);
         s->tables[T_LFO_CENTS][v] = interp(LFO_CENTS, N(LFO_CENTS), x, x > 32.f);

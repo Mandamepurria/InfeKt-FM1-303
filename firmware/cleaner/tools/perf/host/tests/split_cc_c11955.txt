@@ -1,0 +1,440 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# (1.19.55, the owner's decisions) 1. GLO > MULTI > SPLIT CC (BOTH / PART A / PART B, BOTH as shipped and for every
+# older settings object): where a fixed-map controller on a patch parameter goes in LAYER and SPLIT, the engine, the
+# edit buffer and the edited mark alike; no effect in SINGLE and CHANNELS, none on performance controllers; stored by
+# itself (glo_idle), survives a reboot. 2. CHANNELS: a learned / moved line follows the message's channel (its part),
+# not the part edited; the other modes as before. 3. A controller on a block page draws the cells that show its byte
+# alone (cx_cols): the screen equals a whole redraw's (fbcmp), one cell, two-up, after a page change.
+wait 1500
+pw46
+listen
+wait 3500
+echo == 1: SPLIT CC: BOTH as shipped; GLO > MULTI shows it; PART A chosen there, written by itself, once
+sccis 0 -
+wrmark
+tap GLO
+wait 200
+glopos MULTI
+tap REC
+wait 200
+glopos SPLIT_CC
+glolcdhas BOTH -
+tap REC
+wait 200
+turn SELECT 1
+wait 200
+tap REC
+wait 200
+glolcdhas PART_A -
+shot glo_split_cc.png
+sccis 1 -
+tap HOME
+wait 200
+tap HOME
+wait 200
+wait 2500
+wris 1
+sccis 1 1
+echo == 2: LAYER, part A edited, SPLIT CC PART A: a fixed-map controller (CC 46) sets part A alone (engine, buffer, mark)
+mxmode 1
+wait 300
+byteis 46 64 64
+editedis 0
+oeditedis 0
+midi B0 2E 50
+wait 100
+byteis 46 80 64
+ebyteis 46 80
+bebyteis 46 64
+editedis 1
+oeditedis 0
+echo == SPLIT CC PART B: part B alone, while A is edited (B's buffer and its mark; A's as it was)
+scc 2
+midi B0 2E 30
+wait 100
+byteis 46 80 48
+ebyteis 46 80
+bebyteis 46 48
+editedis 1
+oeditedis 1
+echo == CC SHOW names the part when it is not the part edited ("B ...", B's value), as in CHANNELS
+wait 10100
+midi B0 2E 31
+wait 100
+stripis B_Filt_Keyflw -15
+byteis 46 80 49
+echo == part B's bytes of part A's effects (CC 112 FX MODE) on PART B: B's engine byte, not B's buffer (as 1.19.54)
+midi B0 70 03
+wait 100
+byteis 112 0 0
+ebyteis 112 0
+bebyteis 112 3
+midi B0 70 00
+wait 100
+echo == back to the stored values part by part (the marks clear), then BOTH: both parts as 1.19.54
+midi B0 2E 40
+wait 100
+scc 1
+midi B0 2E 40
+wait 100
+editedis 0
+oeditedis 0
+scc 0
+midi B0 2E 21
+wait 100
+byteis 46 33 33
+ebyteis 46 33
+bebyteis 46 33
+editedis 1
+oeditedis 1
+midi B0 2E 40
+wait 100
+editedis 0
+oeditedis 0
+echo == performance controllers keep the engine's routing (CC 1, CC 64 are not patch parameters): no buffer, no mark
+scc 1
+midi B0 01 40
+midi B0 40 7F
+wait 100
+midi B0 40 00
+wait 100
+editedis 0
+oeditedis 0
+echo == part B edited, PART A: a controller edits part A (not edited: its buffer and mark), B untouched
+partedit 1
+wait 300
+midi B0 2E 11
+wait 100
+byteis 46 64 17
+ebyteis 46 17
+bebyteis 46 64
+editedis 0
+oeditedis 1
+midi B0 2E 40
+wait 100
+oeditedis 0
+partedit 0
+wait 300
+echo == 3: SPLIT: the same (BOTH, A, B), the controller is no note: the split point does not matter
+mxmode 2
+wait 300
+scc 0
+midi B0 2E 22
+wait 100
+byteis 46 34 34
+bebyteis 46 34
+scc 1
+midi B0 2E 23
+wait 100
+byteis 46 35 34
+bebyteis 46 34
+scc 2
+midi B0 2E 24
+wait 100
+byteis 46 35 36
+ebyteis 46 35
+bebyteis 46 36
+echo == SPLIT, PART B: part B's value through its SAVE (to A001, the slot both parts load at power-on) and a reboot
+partedit 1
+wait 300
+byteis 46 36 35
+editedis 1
+tap SAVE
+wait 300
+tap REC
+wait 300
+tap REC
+wait 600
+said Saved
+storedis 1
+edzero
+reboot
+wait 1500
+sccis 2 2
+patchis A001 0 0
+byteis 46 36 36
+storedis 1
+echo == SPLIT, PART A: part A's value alone, through its SAVE and a reboot (B's not saved: as stored)
+scc 1
+wait 2500
+midi B0 2E 2A
+wait 100
+byteis 46 42 36
+editedis 1
+oeditedis 0
+tap SAVE
+wait 300
+tap REC
+wait 300
+tap REC
+wait 300
+tap REC
+wait 600
+said Saved
+storedis 1
+edzero
+reboot
+wait 1500
+sccis 1 1
+byteis 46 42 42
+storedis 1
+echo == 4: no effect in SINGLE (part A, the engine's routing) or CHANNELS (by the channel)
+mxmode 0
+wait 300
+scc 2
+midi B0 2E 2B
+wait 100
+byteis 46 43 42
+ebyteis 46 43
+editedis 1
+midi B0 2E 2A
+wait 100
+editedis 0
+mxmode 3
+chb 2
+wait 300
+midi B0 2E 2C
+wait 100
+byteis 46 44 42
+bebyteis 46 42
+midi B1 2E 2D
+wait 100
+byteis 46 44 45
+bebyteis 46 45
+scc 1
+midi B1 2E 24
+wait 100
+byteis 46 44 36
+bebyteis 46 36
+midi B0 2E 2A
+midi B1 2E 2A
+wait 100
+editedis 0
+oeditedis 0
+echo == 5: CHANNELS: a learned line (CC 74 to Cutoff's line) follows the channel: B's channel edits part B while A is edited
+cmraw 74 41
+cmraw 40 255
+byteis 40 127 127
+wait 10100
+csmsg clr
+midi B1 4A 22
+wait 100
+byteis 40 127 34
+ebyteis 40 127
+bebyteis 40 34
+editedis 0
+oeditedis 1
+stripis B_Cutoff 34
+echo == the reverse: part B edited, a learned line on A's channel edits part A
+partedit 1
+wait 300
+midi B0 4A 21
+wait 100
+byteis 40 34 33
+ebyteis 40 33
+bebyteis 40 34
+echo == and on B's channel: part B, the part edited
+midi B1 4A 0A
+wait 100
+byteis 40 10 33
+midi B1 4A 7F
+midi B0 4A 7F
+wait 100
+partedit 0
+wait 300
+editedis 0
+oeditedis 0
+echo == part A's effects on a learned line, on B's channel: nothing (B has none); on A's channel: part A
+cmraw 75 116
+midi B1 4B 30
+wait 100
+byteis 115 0 0
+bebyteis 115 0
+cmraw 75 0
+echo == the other modes as before: LAYER, part B edited, a learned line on channel 1: the part edited (B)
+mxmode 1
+wait 300
+partedit 1
+wait 300
+midi B0 4A 30
+wait 100
+byteis 40 48 127
+bebyteis 40 48
+ebyteis 40 127
+midi B0 4A 7F
+wait 100
+partedit 0
+wait 300
+mxmode 0
+wait 300
+midi B0 4A 30
+wait 100
+byteis 40 48
+midi B0 4A 7F
+wait 100
+editedis 0
+cmraw 74 0
+cmraw 40 0
+scc 0
+echo == 6: a controller on a block page: its cell alone; the screen as a whole redraw draws it
+wait 10100
+tap SEL
+wait 300
+rowis FILTER_1
+drawnis clr
+midi B0 28 64
+wait 300
+drawnis 0 -
+knobis 1 CUTOFF 100
+frameis 0 -1
+fbdump r6a.fb
+redraw
+wait 100
+fbdump r6b.fb
+fbcmp r6a.fb r6b.fb
+echo == a sweep of 40 values 2 ms apart: no whole redraw, the last value shown
+drawnis clr
+midi B0 28 00
+midi B0 28 01
+midi B0 28 02
+midi B0 28 03
+midi B0 28 04
+midi B0 28 05
+midi B0 28 06
+midi B0 28 07
+midi B0 28 08
+midi B0 28 09
+midi B0 28 0A
+midi B0 28 0B
+midi B0 28 0C
+midi B0 28 0D
+midi B0 28 0E
+midi B0 28 0F
+midi B0 28 10
+midi B0 28 11
+midi B0 28 12
+midi B0 28 13
+midi B0 28 14
+midi B0 28 15
+midi B0 28 16
+midi B0 28 17
+midi B0 28 18
+midi B0 28 19
+midi B0 28 1A
+midi B0 28 1B
+midi B0 28 1C
+midi B0 28 1D
+midi B0 28 1E
+midi B0 28 1F
+midi B0 28 20
+midi B0 28 21
+midi B0 28 22
+midi B0 28 23
+midi B0 28 24
+midi B0 28 25
+midi B0 28 26
+midi B0 28 27
+wait 300
+drawnis 0 -
+knobis 1 CUTOFF 39
+fbdump r6c.fb
+redraw
+wait 100
+fbdump r6d.fb
+fbcmp r6c.fb r6d.fb
+echo == a byte the page does not show (CC 74, LFO1>Osc1; alone, not two-up): nothing drawn but the strip
+wait 10100
+drawnis clr
+midi B0 4A 50
+wait 300
+drawnis 0 0
+fbdump r6e.fb
+redraw
+wait 100
+fbdump r6f.fb
+fbcmp r6e.fb r6f.fb
+midi B0 4A 40
+wait 100
+echo == two controllers held (Cutoff, Resonance): two-up, both cells framed, no whole redraw
+wait 10100
+drawnis clr
+midi B0 28 11
+wait 100
+midi B0 2A 22
+wait 100
+midi B0 28 12
+wait 100
+midi B0 2A 23
+wait 300
+stripis CUT_018_|_RES_035 -
+frameis 1 0
+drawnis 0 -
+fbdump r6g.fb
+redraw
+wait 100
+fbdump r6h.fb
+fbcmp r6g.fb r6h.fb
+echo == CC SHOW OFF: no frame follows, the cell alone drawn (no whole redraw)
+wait 10100
+setpoke cs_off 1
+reboot
+wait 1500
+tap SEL
+wait 300
+rowis FILTER_1
+drawnis clr
+midi B0 2A 30
+wait 300
+drawnis 0 1
+knobis 2 RESO 48
+fbdump r6i.fb
+redraw
+wait 100
+fbdump r6j.fb
+fbcmp r6i.fb r6j.fb
+setpoke cs_off 0
+reboot
+wait 1500
+echo == after a page change (FILTER 2): its cell alone, the same screen as a whole redraw
+tap SEL
+wait 300
+turn SELECT 1
+wait 300
+rowis FILTER_2
+drawnis clr
+midi B0 29 3C
+wait 300
+drawnis 0 -
+fbdump r6k.fb
+redraw
+wait 100
+fbdump r6l.fb
+fbcmp r6k.fb r6l.fb
+echo == a list's byte (CC 51, FILT1 MODE, on FLT MODES): the rows whole, as a knob's turn of a list
+turn SELECT 1
+wait 300
+rowis FLT_MODES
+drawnis clr
+midi B0 33 01
+wait 300
+drawnis 1 -
+tap HOME
+wait 300
+echo == 7: older settings: 0 in the byte (1.19.6 .. 1.19.54) BOTH; a damaged byte BOTH; an object before the map (1.19.5) BOTH
+sccraw 0
+reboot
+wait 1500
+sccis 0 0
+sccraw 9
+reboot
+wait 1500
+sccis 0 9
+scc 2
+wait 2500
+sccis 2 2
+sccraw 2 220
+reboot
+wait 1500
+sccis 0 -

@@ -1,0 +1,3 @@
+#!/bin/sh
+# hcc: the host C compiler for mk.sh (tools/build.py --host): the system cc, the ring publish of the two cores a no-op
+exec ${HOST_CC:-cc} '-DRING_PUBLISH()=do{}while(0)' "$@"

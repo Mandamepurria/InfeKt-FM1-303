@@ -1,0 +1,98 @@
+# requires: nofactory
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.42: the EDIT lists hold only what the menu's blocks do not (the owner: "only additional parameters"). FX's
+# DELAY/REVERB keeps the delay clock alone (in the reverb modes it sets the pre-delay, no block holds it), PHASER its
+# STAGES, FREQ, SPREAD, CHORUS its DELAY, SHAPE; DIST/BOOST and OUTPUT gone; SEL page 1's SATURATION gone (SEL page 2's
+# MIX 2 holds it). eddup: no EDIT knob whose byte a block of its menu holds wherever the knob acts (each FX mode class);
+# edreach: the bytes reachable with a knob that acts, per FX mode class, as 1.19.41's (182 off, 188 a delay, 190 a
+# reverb: the same lists, build/t42/ed_before.txt / ed_after.txt). Then each changed list walked: its lines, each group's
+# rows (one tab a row), the labels as drawn (short) within 53 px
+wait 1500
+listen
+eddup
+edreach 0 182
+edreach 1 188
+edreach 2 190
+lball
+echo == FX (INIT: the delay / reverb off): the EDIT list after LEVEL
+tap FX
+wait 300
+spin SELECT 30
+wait 200
+viewis 3
+spin SELECT -30
+wait 200
+spin SELECT 5
+wait 200
+gcis 0 DELAY/REVERB
+liis 0 DELAY/REVERB
+liis 1 PHASER
+liis 2 CHORUS
+liis 3 EQ
+liis 4 INPUT
+echo == DELAY/REVERB: one row, the clock
+tap REC
+wait 300
+viewis 4
+rowis DLY/REV
+tbis *PG_1
+lbis CLK,-,-,-
+tap HOME
+wait 300
+echo == PHASER: STAGES, FREQ, SPREAD
+spin SELECT 1
+wait 200
+gcis 1 PHASER
+tap REC
+wait 300
+rowis PHASER
+tbis *PG_1
+lbis STG,FREQ,SPRD,-
+tap HOME
+wait 300
+echo == CHORUS: DELAY, SHAPE
+spin SELECT 1
+wait 200
+gcis 2 CHORUS
+tap REC
+wait 300
+rowis CHORUS
+tbis *PG_1
+lbis DLY,SHP,-,-
+tap HOME
+wait 300
+echo == EQ (two rows, as before), INPUT
+spin SELECT 1
+wait 200
+gcis 3 EQ
+tap REC
+wait 300
+tbis *PG_1,PG_2
+tap HOME
+wait 300
+spin SELECT 1
+wait 200
+gcis 4 INPUT
+tap REC
+wait 300
+lbis MODE,SEL,RING,-
+tap HOME
+wait 300
+tap HOME
+wait 300
+tap HOME
+wait 300
+echo == SEL page 1: ENV POLARITY, CUTOFF LINK, KEY BASE (no SATURATION)
+tap SEL
+wait 300
+spin SELECT -9
+wait 200
+rowis FILTER_1
+spin SELECT 4
+wait 200
+viewis 3
+gcis 0 ENV_POLARITY
+lsnis 3
+liis 1 CUTOFF_LINK
+liis 2 KEY_BASE

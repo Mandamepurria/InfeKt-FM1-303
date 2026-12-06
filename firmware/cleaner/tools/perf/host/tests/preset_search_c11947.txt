@@ -1,0 +1,30 @@
+# requires: nofactory shimbt
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 J0KERPACK
+# 1.19.47: PRESET in GLO > BLUETOOTH > SEARCH (the devices' list up) stays locked (1.19.48: silent; 1.19.47 "Preset
+# HOME FIRST"; app.c ps_away:
+# leaving the page ends the search). The Bluetooth two-part build booted with Bluetooth on (its SEARCH line)
+wait 1500
+listen
+echo == kept: GLO > BLUETOOTH > SEARCH (the devices' list up)
+tap GLO
+wait 300
+glopos BLUETOOTH
+tap REC
+wait 200
+glopos SEARCH
+tap REC
+wait 300
+placemark
+turn PRESET 1
+wait 100
+unsaid Preset
+msgis none
+viewis 5
+placeis
+tap HOME
+wait 300
+tap HOME
+wait 300
+tap HOME
+wait 300
