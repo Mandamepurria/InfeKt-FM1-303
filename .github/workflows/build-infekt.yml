@@ -25,14 +25,25 @@ jobs:
         with:
           path: ~/ac79-sdk
           key: ac79-sdk-d179b448-github
-      - name: AC79 SDK with retries
+      - name: AC79 SDK (Gitee tag first, GitHub as fallback)
         if: steps.sdk.outputs.cache-hit != 'true'
+        env:
+          GIT_TERMINAL_PROMPT: "0"
         run: |
-          for i in 1 2 3 4 5 6; do
-            if sh firmware/fm1-base/bsp/tools/get_sdk.sh "$HOME/ac79-sdk"; then exit 0; fi
-            echo "SDK fetch failed (try $i), waiting"; sleep 20
+          TAG=AC79NN_SDK_V1.2.1_2023-12-13
+          rm -rf "$HOME/ac79-full" "$HOME/ac79-sdk"
+          ok=0
+          for url in https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git https://github.com/Jieli-Tech/fw-AC79_AIoT_SDK.git; do
+            for i in 1 2 3; do
+              rm -rf "$HOME/ac79-full"
+              if git clone -q --depth 1 --branch "$TAG" "$url" "$HOME/ac79-full"; then ok=1; break 2; fi
+              echo "clone of $url failed (try $i), waiting"; sleep 15
+            done
           done
-          exit 1
+          [ "$ok" = 1 ] || { echo "no source for the SDK"; exit 1; }
+          git -C "$HOME/ac79-full" rev-parse HEAD
+          # get_sdk.sh checks the revision and the sha256 of the five libraries it needs
+          SDK_URL="$HOME/ac79-full" sh firmware/fm1-base/bsp/tools/get_sdk.sh "$HOME/ac79-sdk"
       - name: Build (two parts, Bluetooth), unmodified
         run: |
           set -o pipefail
