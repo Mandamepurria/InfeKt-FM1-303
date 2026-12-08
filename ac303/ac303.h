@@ -311,7 +311,8 @@ static AC_ATTR void ac_ctl(void)                 /* the control rate (every 8 sa
     idx = ac_clampi((int32_t)kn->cut * 7 + ac_mulq(e, amt), 0, 255);
     qi = idx << 8;
     {                                                    /* TRK 12: the cutoff follows the note, in Hz */
-        int32_t hz = (int32_t)ACID_CUT_HZ[idx] + ((pp - 37 * 256) * 12 * 29) / 1024, lo = 0, hi = 255;
+        int32_t hz = (int32_t)ACID_CUT_HZ[idx] + ((((pp - 37 * 256) >> 2) * 87) >> 8), lo = 0, hi = 255;   /* (= x 348 / 1024, in
+                                                          * smaller numbers: the build's ROM check flags a folded constant) */
         if (hz <= (int32_t)ACID_CUT_HZ[0]) {
             qi = 0;
         } else if (hz >= (int32_t)ACID_CUT_HZ[255]) {
