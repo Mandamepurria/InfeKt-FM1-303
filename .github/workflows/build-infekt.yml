@@ -1,0 +1,53 @@
+name: Build InfeKt firmware
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy Pillow mido fonttools pyserial
+      - name: Unpack fm1-base (the platform sources shipped with the release)
+        run: |
+          mkdir -p firmware/fm1-base
+          tar xzf downloads/infekt-fm1-1.26.0-fm1-base-src.tar.gz -C firmware/fm1-base --strip-components=1
+          ls firmware/fm1-base
+      - name: JieLi toolchain
+        run: sh firmware/fm1-base/tools/get_toolchain.sh
+      - name: Cache the AC79 SDK
+        id: sdk
+        uses: actions/cache@v4
+        with:
+          path: ~/ac79-sdk
+          key: ac79-sdk-d179b448-github
+      - name: AC79 SDK with retries
+        if: steps.sdk.outputs.cache-hit != 'true'
+        run: |
+          for i in 1 2 3 4 5 6; do
+            if sh firmware/fm1-base/bsp/tools/get_sdk.sh "$HOME/ac79-sdk"; then exit 0; fi
+            echo "SDK fetch failed (try $i), waiting"; sleep 20
+          done
+          exit 1
+      - name: Build (two parts, Bluetooth), unmodified
+        run: |
+          set -o pipefail
+          export JIELI_TOOLCHAIN="$HOME/.jieli/toolchain" AC79_SDK="$HOME/ac79-sdk"
+          sh firmware/cleaner/fm1/build_multi_ble.sh --release 1.26.0 2>&1 | tee build.log
+      - name: The memory numbers
+        if: always()
+        run: |
+          grep -i -E "image|RAM|pool|XIP|free|spare|headroom|bytes|over" build.log | tail -60 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: infekt-build
+          path: |
+            build.log
+            firmware/cleaner/fm1/build/*.fwsc
+            firmware/cleaner/fm1/build/*.map
+            firmware/cleaner/fm1/build/*.elf
