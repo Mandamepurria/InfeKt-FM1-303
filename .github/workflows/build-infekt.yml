@@ -1,4 +1,4 @@
-name: Build InfeKt firmware
+name: Build InfeKt firmware (with the 303)
 on:
   workflow_dispatch:
   push:
@@ -17,6 +17,14 @@ jobs:
           mkdir -p firmware/fm1-base
           tar xzf downloads/infekt-fm1-1.26.0-fm1-base-src.tar.gz -C firmware/fm1-base --strip-components=1
           ls firmware/fm1-base
+      - name: AC303 - the 303 voice (host test, then into the app)
+        run: |
+          cc -O1 -std=c99 -Wall -Wextra -Wno-implicit-fallthrough -fsanitize=address,undefined -fno-sanitize-recover=all \
+             -o /tmp/ac303_test ac303/ac303_test.c -lm -Iac303
+          (cd ac303 && /tmp/ac303_test)
+          cp ac303/ac303.h ac303/ac303_tables.h firmware/cleaner/fm1/
+          git apply ac303/app-ac303.patch
+          git diff --stat
       - name: JieLi toolchain
         run: sh firmware/fm1-base/tools/get_toolchain.sh
       - name: Cache the AC79 SDK
