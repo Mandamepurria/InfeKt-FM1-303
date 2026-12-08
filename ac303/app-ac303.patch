@@ -1,0 +1,72 @@
+diff --git a/firmware/cleaner/fm1/app.c b/firmware/cleaner/fm1/app.c
+index 135de47..4ee0cf3 100644
+--- a/firmware/cleaner/fm1/app.c
++++ b/firmware/cleaner/fm1/app.c
+@@ -4758,6 +4758,13 @@ static UI_LATE uint32_t dr_mi_in(uint32_t pkt)   /* audio interrupt: a MIDI pack
+     }
+     return 1;
+ }
++/* (1.26.0 + AC303) a 303 bass voice on its own MIDI channel, beside the parts and the drums (ac303.h; GPL-3.0, the DSP
++ * Smileyface's): its notes and controls never reach a part or a sequencer; heard dry and centred, after the drums.
++ * MIDI ONLY silences it as the drums */
++#ifdef HYB_MULTI
++#define AC_ATTR UI_LATE
++#include "ac303.h"
++#endif
+ #ifdef HYB_MULTI
+ static UI_LATE void sq_panic(void)       /* audio interrupt: all notes off (CC 123): the MIDI notes held in forgotten
+                                           * (both sequencers) */
+@@ -5367,6 +5374,9 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
+         if (st >= 0xF0u && !rt)
+             continue;                    /* (clock and transport to the engine; SysEx and the rest not) */
+         if (dr_mi_in(pkt)) continue;     /* (1.18C31: DRUM CHANNEL's notes, the drums') */
++#ifdef HYB_MULTI
++        if (ac_mi_in(pkt)) continue;     /* (AC303: its channel's notes, controls, Program Change, bend) */
++#endif
+ #ifdef HYB_MULTI
+         if (pc_in(st, pkt >> 16 & 0x7Fu, pkt >> 24 & 0x7Fu)) continue;   /* (1.19.28: Program Change, Bank Select:
+                                           * pc_poll) */
+@@ -5485,10 +5495,24 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
+         nz += z ^ 1u;
+         if (eng.now != EN_MIDI) {
+             dr_render(lr + 2u * i, SY_BLOCK, g);   /* (the drums after it: dry, centred) */
++#ifdef HYB_MULTI
++            ac_render(lr + 2u * i, SY_BLOCK, g);   /* (AC303 after them: dry, centred) */
++#endif
+             if (eng.fade && eng.to == EN_MIDI) eng_ramp(lr + 2u * i);   /* (ENGINE: all fading) */
+-        } else dr.act = S.dr_on = 0;     /* (MIDI ONLY: the drums' hits not heard, now or later) */
++        } else {
++            dr.act = S.dr_on = 0;        /* (MIDI ONLY: the drums' hits not heard, now or later) */
++#ifdef HYB_MULTI
++            ac_all_off();
++            ac.live = 0;
++#endif
++        }
+     }
+-    if (nz || dr.act) {                  /* (1.19.65) the level meter's probe: every 8th frame of the block read back (no
++#ifdef HYB_MULTI
++#define AC_LIVE ac.live
++#else
++#define AC_LIVE 0u
++#endif
++    if (nz || dr.act || AC_LIVE) {        /* (1.19.65) the level meter's probe: every 8th frame of the block read back (no
+                                           * pass of its own over the block: 16 frames of 128), against the level the
+                                           * synth's clamp gives at this gain (i24_out: +-1.0 x g x its volume; the
+                                           * drums alone: g). Reads only: the sound is the same */
+@@ -5554,7 +5578,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
+     {   /* busy for the deferred saves (store_wait): a voice, the drums, the transport, the output heard (the tails).
+          * The output's peak only while none of the others is: not for blocks known to be zeros (the synth's effects at
+          * rest or the synth off, the drums silent), every fourth block else (11 ms against STORE_IDLE_MS) */
+-        if (stat_voices || dr.act || dr.run || SQ_RUNS) st_busy_t = plat_ms();
++        if (stat_voices || dr.act || dr.run || SQ_RUNS || AC_LIVE) st_busy_t = plat_ms();
+         else if (nz && !(blocks & 3u)) {
+             uint32_t k, pk = 0;
+             for (k = 0; k < 2u * n; k++) {
+@@ -6036,6 +6060,7 @@ void app_init(void)
+ #endif
+ #ifdef HYB_MULTI
+     sy_multi_init(&M, &S, &SB, &SH, CH_A, CH_B, SAT_B, 44100.f);   /* (both parts; SINGLE until mx_apply) */
++    ac_init();                           /* (AC303: channel 4, program ACID) */
+ #else
+     sy_init_hz(&S, 44100u);
+ #endif
