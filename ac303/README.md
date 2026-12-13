@@ -4,8 +4,8 @@ A monophonic 303-style voice on its own MIDI channel, beside the two Virus parts
 part: it is a third sound source, dry and centred, added to the mix after the drums (as `dr_render`), so the Virus
 engine is untouched.
 
-- Channel: 4 as shipped (`AC_CH_DEF` in `ac303.h`; 0 = off). Its notes, controls, Program Change and pitch bend never
-  reach a part or a sequencer, so a part set to OMNI does not hear channel 4.
+- Channel: 9 as shipped (`AC_CH_DEF` in `ac303.h`; 0 = off; the host test builds it with 4). Its notes, controls, Program Change and pitch bend never
+  reach a part or a sequencer, so a part set to OMNI does not hear channel 9.
 - Notes: velocity above 110 is accented. A note that starts while another is held slides to it (SLIDE above 0);
   letting go of the newer one while an older is held goes back to it. Pitch bend: +-2 semitones.
 - CC: 74 CUTOFF, 71 RESONANCE, 79 ENV MOD, 72 DECAY, 73 ACCENT, 5 SLIDE, 78 DRIVE, 80 WAVE (0-31 SAW, 32-63 SQR,

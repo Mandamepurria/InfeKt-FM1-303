@@ -24,7 +24,7 @@
 #include "ac303_tables.h"
 
 #ifndef AC_CH_DEF
-#define AC_CH_DEF 4u            /* the MIDI channel as shipped (1 .. 16; 0 off) */
+#define AC_CH_DEF 9u            /* the MIDI channel as shipped (1 .. 16; 0 off): part 4 of the 1,2,10,9 layout */
 #endif
 #define AC_ACC_VEL 110u         /* a velocity above this is an accented note */
 #define AC_HELD 8u              /* the notes held (a stack: the last wins) */

@@ -20,7 +20,7 @@ jobs:
       - name: AC303 - the 303 voice (host test, then into the app)
         run: |
           cc -O1 -std=c99 -Wall -Wextra -Wno-implicit-fallthrough -fsanitize=address,undefined -fno-sanitize-recover=all \
-             -o /tmp/ac303_test ac303/ac303_test.c -lm -Iac303
+             -DAC_CH_DEF=4u -o /tmp/ac303_test ac303/ac303_test.c -lm -Iac303
           (cd ac303 && /tmp/ac303_test)
           cp ac303/ac303.h ac303/ac303_tables.h firmware/cleaner/fm1/
           git apply ac303/app-ac303.patch
@@ -64,7 +64,7 @@ jobs:
           set -o pipefail
           export JIELI_TOOLCHAIN="$HOME/.jieli/toolchain" AC79_SDK="$HOME/ac79-full"
           sh firmware/cleaner/fm1/build_usb.sh 2>&1 | tee build-usb.log
-      - name: Build USB with the 16-bit reverb ring (the base for 3 InfeKt parts), only to read its memory numbers
+      - name: Build USB with the 16-bit reverb ring (two InfeKt parts + the 303 on channel 9, no drums)
         continue-on-error: true
         run: |
           set -o pipefail
@@ -74,6 +74,7 @@ jobs:
           python3 "$HERE/make_engine.py" >/dev/null
           cd firmware/fm1-base
           python3 "$HERE/build_variant.py" --name CLEANER-USB16 --set ram_text_kb=92 --cflag=-DHYB_MULTI --cflag=-DHYB_RV_BITS=16 --cflag=-DSY_OSC_CLEAN=0 -- "$HERE" --no-ble 2>&1 | tee "$GITHUB_WORKSPACE/build-usb16.log"
+          cp "$HERE/build/cleaner-usb16-usb.fwsc" "$HERE/build/infekt-fm1-usb16-303ch9.fwsc"
       - name: The biggest symbols of both builds
         if: always()
         run: |
@@ -98,7 +99,7 @@ jobs:
                   for sz, n, sec in sorted(rows, reverse=True)[:60]:
                       print("  %8d  %-32s %s" % (sz, n, sec))
           PY
-          python3 sym.py firmware/cleaner/fm1/build/cleaner-mble.elf firmware/cleaner/fm1/build/cleaner-usb.elf firmware/cleaner/fm1/build/cleaner-usb16.elf > symbols.txt || true
+          python3 sym.py firmware/cleaner/fm1/build/cleaner-mble.elf firmware/cleaner/fm1/build/cleaner-usb.elf firmware/cleaner/fm1/build/cleaner-usb16-usb.elf > symbols.txt || true
           cat symbols.txt | head -150
       - name: The memory numbers
         if: always()

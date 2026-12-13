@@ -1042,7 +1042,7 @@ typedef struct {
 #define PC_RX() (!(set.ck_fl & CK_FL_PCOFF))   /* PROG CHG RX (1.19.28: MIDI Program Change and Bank Select
                                           * received, docs/program-change.md; the two-part builds alone) */
 #define DC_V1 1u
-#define DR_CH_DEF 10u                    /* DRUM CHANNEL as shipped (GM's drum channel) */
+#define DR_CH_DEF 0u                     /* DRUM CHANNEL as shipped: OFF (this fork: channel 10 is part 3's, no drums) */
 #define OSC_V1 1u
 #define VE_V1 1u
 #define LN_V1 1u                         /* (the table before 1.18C18: modes REP, 1x .. 8x, NO = 0 .. 5, an empty row's default REP) */
