@@ -11,7 +11,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install numpy Pillow mido fonttools pyserial
+      - run: pip install numpy Pillow mido fonttools pyserial pyelftools
       - name: Unpack fm1-base (the platform sources shipped with the release)
         run: |
           mkdir -p firmware/fm1-base
@@ -58,6 +58,38 @@ jobs:
           set -o pipefail
           export JIELI_TOOLCHAIN="$HOME/.jieli/toolchain" AC79_SDK="$HOME/ac79-full"
           sh firmware/cleaner/fm1/build_multi_ble.sh --release 1.26.0 2>&1 | tee build.log
+      - name: Build the USB variant (no Bluetooth), only to read its memory numbers
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          export JIELI_TOOLCHAIN="$HOME/.jieli/toolchain" AC79_SDK="$HOME/ac79-full"
+          sh firmware/cleaner/fm1/build_usb.sh 2>&1 | tee build-usb.log
+      - name: The biggest symbols of both builds
+        if: always()
+        run: |
+          cat > sym.py <<'PY'
+          import sys
+          from elftools.elf.elffile import ELFFile
+          for path in sys.argv[1:]:
+              with open(path, "rb") as f:
+                  e = ELFFile(f)
+                  print("==", path)
+                  secs = {s.name: s["sh_size"] for s in e.iter_sections() if s["sh_size"]}
+                  for n, sz in sorted(secs.items(), key=lambda x: -x[1])[:25]:
+                      print("  section %-24s %8d" % (n, sz))
+                  st = e.get_section_by_name(".symtab")
+                  rows = []
+                  if st:
+                      for s in st.iter_symbols():
+                          if s["st_size"] and s["st_info"]["type"] == "STT_OBJECT":
+                              i = s["st_shndx"]
+                              sec = e.get_section(i).name if isinstance(i, int) and i < e.num_sections() else str(i)
+                              rows.append((s["st_size"], s.name, sec))
+                  for sz, n, sec in sorted(rows, reverse=True)[:60]:
+                      print("  %8d  %-32s %s" % (sz, n, sec))
+          PY
+          python3 sym.py firmware/cleaner/fm1/build/cleaner-mble.elf firmware/cleaner/fm1/build/cleaner-usb.elf > symbols.txt || true
+          cat symbols.txt | head -150
       - name: The memory numbers
         if: always()
         run: |
@@ -68,6 +100,8 @@ jobs:
           name: infekt-build
           path: |
             build.log
+            build-usb.log
+            symbols.txt
             firmware/cleaner/fm1/build/*.fwsc
             firmware/cleaner/fm1/build/*.map
             firmware/cleaner/fm1/build/*.elf
