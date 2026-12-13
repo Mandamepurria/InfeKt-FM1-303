@@ -1,8 +1,6 @@
-diff --git a/firmware/cleaner/fm1/app.c b/firmware/cleaner/fm1/app.c
-index 135de47..4ee0cf3 100644
 --- a/firmware/cleaner/fm1/app.c
 +++ b/firmware/cleaner/fm1/app.c
-@@ -4758,6 +4758,13 @@ static UI_LATE uint32_t dr_mi_in(uint32_t pkt)   /* audio interrupt: a MIDI pack
+@@ -4768,6 +4768,50 @@
      }
      return 1;
  }
@@ -12,21 +10,58 @@ index 135de47..4ee0cf3 100644
 +#ifdef HYB_MULTI
 +#define AC_ATTR UI_LATE
 +#include "ac303.h"
++static UI_SMALL void ac_set_store(void)  /* (the 303's settings into the settings object: saved with them, glo_touch) */
++{
++    set.ac_ok = AC_V1;
++    set.ac[0] = ac.ch;
++    set.ac[1] = ac.prog;
++    set.ac[2] = ac.lvl;
++    set.ac[3] = ac.kn.cut;
++    set.ac[4] = ac.kn.res;
++    set.ac[5] = ac.kn.env;
++    set.ac[6] = ac.kn.dec;
++    set.ac[7] = ac.kn.acc;
++    set.ac[8] = ac.kn.sld;
++    set.ac[9] = ac.kn.drv;
++    set.ac[10] = (uint8_t)(ac.kn.wave | ac.kn.hir << 1);
++}
++static UI_SMALL void ac_set_load(void)   /* (app_init, after ac_init: the stored 303, if any, checked) */
++{
++    if (set.ac_ok != AC_V1 || set.ac[0] > 16u || set.ac[1] > 5u || set.ac[2] > 127u || set.ac[10] > 3u)
++        return;
++    {
++        uint32_t k;
++        for (k = 3; k < 10u; k++)
++            if (set.ac[k] > 31u) return;
++    }
++    ac.ch = set.ac[0];
++    ac_prog_set(set.ac[1]);
++    ac.lvl = set.ac[2];
++    ac.kn.cut = set.ac[3];
++    ac.kn.res = set.ac[4];
++    ac.kn.env = set.ac[5];
++    ac.kn.dec = set.ac[6];
++    ac.kn.acc = set.ac[7];
++    ac.kn.sld = set.ac[8];
++    ac.kn.drv = set.ac[9];
++    ac.kn.wave = (uint8_t)(set.ac[10] & 1u);
++    ac.kn.hir = (uint8_t)(set.ac[10] >> 1 & 1u);
++}
 +#endif
  #ifdef HYB_MULTI
  static UI_LATE void sq_panic(void)       /* audio interrupt: all notes off (CC 123): the MIDI notes held in forgotten
                                            * (both sequencers) */
-@@ -5367,6 +5374,9 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
-         if (st >= 0xF0u && !rt)
+@@ -5378,6 +5422,9 @@
              continue;                    /* (clock and transport to the engine; SysEx and the rest not) */
          if (dr_mi_in(pkt)) continue;     /* (1.18C31: DRUM CHANNEL's notes, the drums') */
-+#ifdef HYB_MULTI
+ #ifdef HYB_MULTI
 +        if (ac_mi_in(pkt)) continue;     /* (AC303: its channel's notes, controls, Program Change, bend) */
 +#endif
- #ifdef HYB_MULTI
++#ifdef HYB_MULTI
          if (pc_in(st, pkt >> 16 & 0x7Fu, pkt >> 24 & 0x7Fu)) continue;   /* (1.19.28: Program Change, Bank Select:
                                            * pc_poll) */
-@@ -5485,10 +5495,24 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
+         if (rt ? set.clk != CLK_EXT || (clk_src_eff() != CS_ANY && (uint32_t)port != CS_PORT[clk_src_eff() & 3u])
+@@ -5495,10 +5542,24 @@
          nz += z ^ 1u;
          if (eng.now != EN_MIDI) {
              dr_render(lr + 2u * i, SY_BLOCK, g);   /* (the drums after it: dry, centred) */
@@ -53,7 +88,7 @@ index 135de47..4ee0cf3 100644
                                            * pass of its own over the block: 16 frames of 128), against the level the
                                            * synth's clamp gives at this gain (i24_out: +-1.0 x g x its volume; the
                                            * drums alone: g). Reads only: the sound is the same */
-@@ -5554,7 +5578,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
+@@ -5564,7 +5625,7 @@
      {   /* busy for the deferred saves (store_wait): a voice, the drums, the transport, the output heard (the tails).
           * The output's peak only while none of the others is: not for blocks known to be zeros (the synth's effects at
           * rest or the synth off, the drums silent), every fourth block else (11 ms against STORE_IDLE_MS) */
@@ -62,11 +97,12 @@ index 135de47..4ee0cf3 100644
          else if (nz && !(blocks & 3u)) {
              uint32_t k, pk = 0;
              for (k = 0; k < 2u * n; k++) {
-@@ -6036,6 +6060,7 @@ void app_init(void)
+@@ -6049,6 +6110,8 @@
  #endif
  #ifdef HYB_MULTI
      sy_multi_init(&M, &S, &SB, &SH, CH_A, CH_B, SAT_B, 44100.f);   /* (both parts; SINGLE until mx_apply) */
-+    ac_init();                           /* (AC303: channel 4, program ACID) */
++    ac_init();                           /* (AC303: channel 9, program ACID) */
++    ac_set_load();                       /* (its stored settings) */
  #else
      sy_init_hz(&S, 44100u);
  #endif

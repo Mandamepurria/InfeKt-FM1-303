@@ -978,6 +978,11 @@ typedef struct {
     uint8_t bv;                          /* (1.19.32, the last byte of 1.19.29's padding: 0 there) GLO > BLOCK VIEW: the
                                           * place under the lit block, BV_DEF0 (the build's default), BV_STACK (the next
                                           * block dim) or BV_TABS (a row of the list's names) */
+#ifdef HYB_MULTI
+    uint8_t ac_ok;                       /* (AC303) AC_V1: ac[] holds the player's 303 settings */
+    uint8_t ac[11];                      /* CHANNEL, PROGRAM, LEVEL, CUT, RES, ENV, DEC, ACC, SLD, DRV, WAVE (bit 0 square,
+                                          * bit 1 high) */
+#endif
 } settings_t;
 #define SET_LEN_V1 8                     /* the first release's settings: magic, oct, patch, lat, ble_off */
 #define SET_LEN_V2 40                    /* the second release's: the device too (its size, padding included) */
@@ -1015,6 +1020,8 @@ typedef struct {
 #define SET_LEN_V19 348                  /* 1.19.7's: VOL A / B too */
 #define SET_LEN_V20 368                  /* 1.19.29's: the USER blocks too (SET_LEN_UB0 + 20) */
 #define SET_LEN_UB0 SET_LEN_V19          /* (the object before the USER blocks) */
+#define SET_LEN_V21 380                  /* (AC303: the 303's settings too) */
+#define AC_V1 1u
 #define PV_V1 1u
 #define CM_V1 2u
 #define CM_NT 254u                       /* the map's lines: 0 .. 119 the controllers' bytes, 128 .. 253 the parameters
@@ -1173,7 +1180,7 @@ _Static_assert(__builtin_offsetof(settings_t, mx_ok) == SET_LEN_V10 && __builtin
                && __builtin_offsetof(settings_t, ln_ok) == SET_LEN_V12 && __builtin_offsetof(settings_t, osc_ok) == SET_LEN_V13
                && __builtin_offsetof(settings_t, ve_ok) == SET_LEN_V14 && __builtin_offsetof(settings_t, dc_ok) == SET_LEN_V15
                && __builtin_offsetof(settings_t, cm_ok) == SET_LEN_V16 && __builtin_offsetof(settings_t, pv_ok) == SET_LEN_V18
-               && __builtin_offsetof(settings_t, ub_ok) == SET_LEN_V19 && sizeof(settings_t) == SET_LEN_V20,
+               && __builtin_offsetof(settings_t, ub_ok) == SET_LEN_V19 && sizeof(settings_t) == SET_LEN_V21,
                "the two parts' settings after the eleventh release's, SEQ B's after them, the launcher's, OSC's, VELOCITY's, "
                "DRUM CHANNEL's, the MIDI CC map, VOL A / B, the USER blocks last");
 _Static_assert(__builtin_offsetof(settings_t, flt_sm) == SET_LEN_V13 + 2u, "FILT KNOBS in OSC's padding (its byte 186, "
@@ -1334,6 +1341,9 @@ static UI_LATE void ub_defaults(settings_t *s)   /* (1.19.29) the USER blocks as
 {
     static const uint8_t D[UB_NB][4] = {{40, 42, 59, 63}, {44, 54, 55, 56}, {67, 128 + 80, 113, 105}, {17, 26, 33, 34}};
     uint32_t u, k;
+#ifdef HYB_MULTI
+    s->ac_ok = 0;
+#endif
     s->ub_ok = UB_V1;
     s->ak = AK_TEMPO;                    /* (1.19.30: ALGO the tempo, MASTER the volume, as before) */
     s->mk = MK_DEF;
@@ -5848,7 +5858,7 @@ static UI_SMALL int settings_load(settings_t *s)
     int n = plat_store_load(OBJ_SETTINGS, s, sizeof *s), ok;
     uint32_t k;
 #ifdef HYB_MULTI
-    ok = (n == (int)sizeof *s || n == SET_LEN_V19 || n == SET_LEN_V18 || n == SET_LEN_V17 || n == SET_LEN_V16 || n == SET_LEN_V15 || n == SET_LEN_V14 || n == SET_LEN_V13 || n == SET_LEN_V12
+    ok = (n == (int)sizeof *s || n == SET_LEN_V20 || n == SET_LEN_V19 || n == SET_LEN_V18 || n == SET_LEN_V17 || n == SET_LEN_V16 || n == SET_LEN_V15 || n == SET_LEN_V14 || n == SET_LEN_V13 || n == SET_LEN_V12
           || n == SET_LEN_V11 || n == SET_LEN_V10 || n == SET_LEN_V9 ||   /* (1.18C26: V14 and V13 too; 1.18C22-C25
                                           * took a V13 object for none, its settings the defaults) */
 #else
@@ -5897,6 +5907,9 @@ static UI_SMALL int settings_load(settings_t *s)
     if (n < SET_LEN_V20 || s->ub_ok != UB_V1)   /* (1.19.29: the USER blocks; an older object's as shipped, its
                                           * quick-access list kept as it was) */
         ub_defaults(s);
+#ifdef HYB_MULTI
+    if (n < SET_LEN_V21 || s->ac_ok != AC_V1) s->ac_ok = 0;   /* (AC303: an older object's 303 as shipped) */
+#endif
     if (n < SET_LEN_V20 || s->bv > BV_TABS) s->bv = BV_DEF0;   /* (1.19.32: BLOCK VIEW, an older object's the default) */
     if (n < SET_LEN_V20) {               /* (1.19.29) an older object whose quick-access list is exactly the one 1.19.28
                                           * and before shipped (FILTER 1, AMP ENV, LFO 1, LFO 2, the rest empty: never
@@ -8434,16 +8447,19 @@ static UI_SMALL UI_LATE void gv_set(uint32_t g, uint32_t i)
         glo_touch();
         return;
     }
-    if (g == G_ACCH) {                   /* (AC303) its channel: its notes off first (the interrupt takes nothing meanwhile) */
-        ac.ch = 0;
-        ac_all_off();
-        ac.ch = (uint8_t)(i > 16u ? 0u : i);
+    if (g >= G_ACCH && g <= G_ACWV) {    /* (AC303) its settings, saved with the others */
+        if (g == G_ACCH) {               /* its channel: its notes off first (the interrupt takes nothing meanwhile) */
+            ac.ch = 0;
+            ac_all_off();
+            ac.ch = (uint8_t)(i > 16u ? 0u : i);
+        } else if (g == G_ACPR) ac_prog_set(i);
+        else if (g == G_ACLV) ac.lvl = (uint8_t)(i > 127u ? 127u : i);
+        else if (g == G_ACWV) { ac.kn.wave = (uint8_t)(i & 1u); ac.kn.hir = (uint8_t)(i >> 1 & 1u); }
+        else *ac_knp(g) = (uint8_t)(i > 31u ? 31u : i);
+        ac_set_store();
+        glo_touch();
         return;
     }
-    if (g == G_ACPR) { ac_prog_set(i); return; }
-    if (g == G_ACLV) { ac.lvl = (uint8_t)(i > 127u ? 127u : i); return; }
-    if (g == G_ACWV) { ac.kn.wave = (uint8_t)(i & 1u); ac.kn.hir = (uint8_t)(i >> 1 & 1u); return; }
-    if (g >= G_ACCU && g <= G_ACDR) { *ac_knp(g) = (uint8_t)(i > 31u ? 31u : i); return; }
     if (g == G_MWP) {                    /* (1.19.69) MOD WHEEL: the next turn of the panel's wheel (mw_send) */
         set.mig = (uint8_t)(i ? set.mig | MW_AONLY : set.mig & ~MW_AONLY);
         glo_touch();
