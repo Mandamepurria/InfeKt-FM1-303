@@ -7489,6 +7489,8 @@ enum { G_NONE, G_TR, G_MIDI, G_BT, G_AUDIO, G_BACK, G_CH, G_THRU, G_CLK, G_PANIC
        G_CCSH,                           /* (1.19.48: MIDI's CC SHOW, ON / OFF: set.cs_off) */
        G_SCC,                            /* (1.19.55: MULTI's SPLIT CC, BOTH / PART A / PART B: set.scc) */
        G_MWP,                            /* (1.19.69: MULTI's MOD WHEEL, A+B / A: set.mig MW_AONLY) */
+       G_AC, G_ACCH, G_ACPR, G_ACLV, G_ACCU, G_ACRE, G_ACEN, G_ACDE, G_ACAC, G_ACSL, G_ACDR, G_ACWV,   /* (AC303: the
+                                          * 303's page: channel, program, level, the eight knobs; not saved) */
 #elif FM1B_BLE
        G_UNI, G_UNIM, G_UAUTO, G_STEAL,  /* (AUDIO's unison settings, in md_pad) */
 #endif
@@ -7504,6 +7506,9 @@ enum { GP_TOP, GP_MIDI, GP_BT, GP_AUDIO, GP_ABOUT, GP_IN, GP_OUT, GP_CLK,
        GP_SEQ,
 #ifdef HYB_VELO
        GP_VELO, GP_VCAL,                 /* (1.18C26: VELOCITY, its CALIBRATE) */
+#endif
+#ifdef HYB_MULTI
+       GP_AC,                            /* (AC303: the 303's page) */
 #endif
        GP_N };
 _Static_assert(SQ_PARP == 1u << (G_SPARP - G_SPARP) && SQ_NLAT == 1u << (G_SKLAT - G_SPARP)
@@ -7537,7 +7542,7 @@ _Static_assert(SQ_PARP == 1u << (G_SPARP - G_SPARP) && SQ_NLAT == 1u << (G_SKLAT
                                           * LIGHTS and AUTO SAVE above ABOUT; part B's channel (B CHANNEL) under MIDI
                                           * after CHANNEL, no longer on MULTI (1.19.1, 1.19.2: dimmed and fixed in
                                           * SINGLE; 1.19.3: SEQ B's channel there too, never dimmed). Nothing stored follows a line's place (ui.gpos is not saved) */
-static const uint8_t GLO_PAGE[GP_N][GLO_PMAX] = {{G_TEMPO, G_TR, G_VELO, G_MULTI, G_MIDI, G_UH_ROW G_BT, G_AUDIO, G_SEQ,
+static const uint8_t GLO_PAGE[GP_N][GLO_PMAX] = {{G_TEMPO, G_TR, G_VELO, G_MULTI, G_AC, G_MIDI, G_UH_ROW G_BT, G_AUDIO, G_SEQ,
                                                   G_KIT, G_KEYL, G_BVIEW, G_ALGO, G_ASAVE, G_ABOUT, G_BACK},
                                                  {G_ACH, G_BCH, G_DRCH, G_INP, G_OUT, G_CLKP, G_CLKO, G_CLKL, G_THRU,
                                                   G_VCC, G_CC, G_CCSH, G_PCHG, G_PANIC, G_BACK},
@@ -7552,8 +7557,10 @@ static const uint8_t GLO_PAGE[GP_N][GLO_PMAX] = {{G_TEMPO, G_TR, G_VELO, G_MULTI
                                                  {G_SPARP, G_SKLAT, G_SRQ, G_SPCNT, G_SBASE, G_SBASEB, G_SDOUT, G_BACK},
                                                  {G_VON, G_VFIX, G_VCRV, G_VSENS, G_VDRUM, G_VCAL, G_BACK},
                                                  {G_VK0, G_VK1, G_VK2, G_VK3, G_VK4, G_VK5, G_VK6, G_VSKIP, G_VNORM,
-                                                  G_VRST, G_BACK}};
-static const uint8_t GLO_PN[GP_N] = {15 + G_UH_N, 15, 5, 13 + G_OSC_N, 6, 4, 2, 3, 13, 3, 3, 8, 7, 11};   /* (1.19.57: MIDI
+                                                  G_VRST, G_BACK},
+                                                 {G_ACCH, G_ACPR, G_ACLV, G_ACCU, G_ACRE, G_ACEN, G_ACDE, G_ACAC,
+                                                  G_ACSL, G_ACDR, G_ACWV, G_BACK}};
+static const uint8_t GLO_PN[GP_N] = {16 + G_UH_N, 15, 5, 13 + G_OSC_N, 6, 4, 2, 3, 13, 3, 3, 8, 7, 11, 12};   /* (1.19.57: MIDI
                                           * 16, USB HOST; 1.19.69, the owner: TEMPO the first line, USB HOST on the
                                           * first page above BLUETOOTH, no longer in MIDI: 16 and 15) */
 #elif FM1B_BLE
@@ -7569,7 +7576,7 @@ static const uint8_t GLO_PN[GP_N] = {13, 9, 5, 9, 6, 4, 3, 3, 6};   /* (AUDIO: U
                                           * no way to refuse the USB audio stream while it runs) */
 #elif defined(HYB_MULTI)   /* the USB build with two parts: VELOCITY and MULTI after TRANSPOSE, its
                                           * page (1.19.1: the order and B CHANNEL as the Bluetooth build's) */
-static const uint8_t GLO_PAGE[GP_N][GLO_PMAX] = {{G_TEMPO, G_TR, G_VELO, G_MULTI, G_MIDI, G_AUDIO, G_SEQ, G_KIT, G_KEYL,
+static const uint8_t GLO_PAGE[GP_N][GLO_PMAX] = {{G_TEMPO, G_TR, G_VELO, G_MULTI, G_AC, G_MIDI, G_AUDIO, G_SEQ, G_KIT, G_KEYL,
                                                   G_BVIEW, G_ALGO, G_ASAVE, G_ABOUT, G_BACK},
                                                  {G_ACH, G_BCH, G_DRCH, G_INP, G_OUT, G_CLKP, G_CLKO, G_CLKL, G_THRU,
                                                   G_VCC, G_CC, G_CCSH, G_PCHG, G_PANIC, G_BACK},
@@ -7584,8 +7591,10 @@ static const uint8_t GLO_PAGE[GP_N][GLO_PMAX] = {{G_TEMPO, G_TR, G_VELO, G_MULTI
                                                  {G_SPARP, G_SKLAT, G_SRQ, G_SPCNT, G_SBASE, G_SBASEB, G_SDOUT, G_BACK},
                                                  {G_VON, G_VFIX, G_VCRV, G_VSENS, G_VDRUM, G_VCAL, G_BACK},
                                                  {G_VK0, G_VK1, G_VK2, G_VK3, G_VK4, G_VK5, G_VK6, G_VSKIP, G_VNORM,
-                                                  G_VRST, G_BACK}};
-static const uint8_t GLO_PN[GP_N] = {14, 15, 1, 13 + G_OSC_N, 6, 3, 2, 3, 12, 3, 3, 8, 7, 11};
+                                                  G_VRST, G_BACK},
+                                                 {G_ACCH, G_ACPR, G_ACLV, G_ACCU, G_ACRE, G_ACEN, G_ACDE, G_ACAC,
+                                                  G_ACSL, G_ACDR, G_ACWV, G_BACK}};
+static const uint8_t GLO_PN[GP_N] = {15, 15, 1, 13 + G_OSC_N, 6, 3, 2, 3, 12, 3, 3, 8, 7, 11, 12};
 #else   /* the USB build (no Bluetooth): no BLUETOOTH page (GP_BT stays, out of reach), no BT port in */
 static const uint8_t GLO_PAGE[GP_N][GLO_PMAX] = {{G_TEMPO, G_TR, G_MIDI, G_AUDIO, G_KEYL, G_BVIEW, G_ALGO, G_ASAVE, G_SEQ,
                                                   G_KIT, G_ABOUT, G_BACK},
@@ -7598,11 +7607,11 @@ static const uint8_t GLO_PN[GP_N] = {12, 9, 1, 5, 6, 3, 3, 3, 6};
 #endif
 #ifdef HYB_MULTI
 static const uint8_t GLO_OPEN[GP_N] = {G_NONE, G_MIDI, G_BT, G_AUDIO, G_ABOUT, G_INP, G_OUT, G_CLKP, G_MULTI, G_ACH,
-                                       G_BCH, G_SEQ, G_VELO, G_VCAL};
+                                       G_BCH, G_SEQ, G_VELO, G_VCAL, G_AC};
 static const uint8_t GLO_UP[GP_N] = {GP_TOP, GP_TOP, GP_TOP, GP_TOP, GP_TOP, GP_MIDI, GP_MIDI, GP_MIDI, GP_TOP, GP_MIDI,
-                                     GP_MIDI, GP_TOP, GP_TOP, GP_VELO};
+                                     GP_MIDI, GP_TOP, GP_TOP, GP_VELO, GP_TOP};
 static const char *const GLO_TITLE[GP_N] = {"GLOBAL", "MIDI", "BLUETOOTH", "AUDIO", "ABOUT", "MIDI IN", "MIDI OUT",
-                                            "CLOCK", "MULTI", "A CHANNEL", "B CHANNEL", "SEQ", "VELOCITY", "CALIBRATE"};
+                                            "CLOCK", "MULTI", "A CHANNEL", "B CHANNEL", "SEQ", "VELOCITY", "CALIBRATE", "303"};
 #else
 static const uint8_t GLO_OPEN[GP_N] = {G_NONE, G_MIDI, G_BT, G_AUDIO, G_ABOUT, G_INP, G_OUT, G_CLKP, G_SEQ};   /* the
                                           * line that opens a page */
@@ -7639,6 +7648,8 @@ static const char *const G_NAME[G_N] = {"", "TRANSPOSE", "MIDI", "BLUETOOTH", "A
                                         "C#5", "D5", "D#5", "E5", "F5", "F#5", "G5", "CHECK", "RESET", "SKIP KEY",
                                         "DRUM CHANNEL", "OUT", "A CHANNEL", "B CHANNEL", "CLK OFFSET",
                                         "CLK LOCK", "USB LEVEL", "PROG CHG", "CC SHOW", "SPLIT CC", "MOD WHEEL",
+                                        "303", "CHANNEL", "PROGRAM", "LEVEL", "CUTOFF", "RESONANCE", "ENV MOD", "DECAY",
+                                        "ACCENT", "SLIDE", "DRIVE", "WAVE",
 #elif FM1B_BLE
                                         "UNISON MAX", "MONO UNI MAX", "UNISON AUTO", "STEAL",
 #endif
@@ -8250,8 +8261,31 @@ static UI_LATE const u_param_t *ub_lp(uint32_t i);
 static UI_LATE uint32_t ub_lcode(uint32_t i);
 static UI_LATE uint32_t ub_lidx(uint32_t c);
 static UI_LATE void ub_fix_name(uint32_t i, char *t, const char *none);
+#ifdef HYB_MULTI
+static UI_LATE uint8_t *ac_knp(uint32_t g)       /* (AC303's page: the knob a line turns, 0 .. 31) */
+{
+    switch (g) {
+    case G_ACCU: return &ac.kn.cut;
+    case G_ACRE: return &ac.kn.res;
+    case G_ACEN: return &ac.kn.env;
+    case G_ACDE: return &ac.kn.dec;
+    case G_ACAC: return &ac.kn.acc;
+    case G_ACSL: return &ac.kn.sld;
+    default: return &ac.kn.drv;
+    }
+}
+static const char *const AC_PNAME[6] = {"ACID", "SQUELCH", "ROUND SQR", "DRIVEN", "SLIDER", "DEEP"};
+static const char *const AC_WNAME[4] = {"SAW", "SQUARE", "SAW HI", "SQR HI"};
+#endif
 static UI_LATE uint32_t gv_n(uint32_t g)
 {
+#ifdef HYB_MULTI
+    if (g == G_ACCH) return 17u;         /* (AC303: OFF, 1 .. 16) */
+    if (g == G_ACPR) return 6u;
+    if (g == G_ACLV) return 128u;
+    if (g == G_ACWV) return 4u;
+    if (g >= G_ACCU && g <= G_ACDR) return 32u;
+#endif
     if (g == G_ALGO) return ub_ln();     /* (1.19.30: ALGO KNOB, the USER knobs' list with TEMPO for its NONE) */
     if (g == G_TEMPO) return 128u;       /* (1.19.31: the tempo's byte 0 .. 127, 63 .. 190 BPM, ARP > GROOVE's knob) */
     if (g == G_RVQ || g == G_SPCNT) return 3u;   /* (REVERB: FULL, HALF, AUTO; PRECOUNT: OFF, 1 BAR, 2 BARS) */
@@ -8304,6 +8338,11 @@ static UI_LATE uint32_t gv_get(uint32_t g)
     if (g == G_PCHG) return PC_RX();
     if (g == G_SCC) return set.scc;      /* (1.19.55: BOTH, PART A, PART B; gv_n's 3) */
     if (g == G_MWP) return MW_A1();      /* (1.19.69: A+B, A) */
+    if (g == G_ACCH) return ac.ch;
+    if (g == G_ACPR) return ac.prog;
+    if (g == G_ACLV) return ac.lvl;
+    if (g == G_ACWV) return (uint32_t)(ac.kn.wave | ac.kn.hir << 1);
+    if (g >= G_ACCU && g <= G_ACDR) return *ac_knp(g);
     if (g == G_VFIX) return set.ve_fix - 1u;
     if (g == G_VCRV) return set.ve_crv;
     if (g == G_VSENS) return (uint32_t)(set.ve_sens + VE_SENS_MAX);
@@ -8395,6 +8434,16 @@ static UI_SMALL UI_LATE void gv_set(uint32_t g, uint32_t i)
         glo_touch();
         return;
     }
+    if (g == G_ACCH) {                   /* (AC303) its channel: its notes off first (the interrupt takes nothing meanwhile) */
+        ac.ch = 0;
+        ac_all_off();
+        ac.ch = (uint8_t)(i > 16u ? 0u : i);
+        return;
+    }
+    if (g == G_ACPR) { ac_prog_set(i); return; }
+    if (g == G_ACLV) { ac.lvl = (uint8_t)(i > 127u ? 127u : i); return; }
+    if (g == G_ACWV) { ac.kn.wave = (uint8_t)(i & 1u); ac.kn.hir = (uint8_t)(i >> 1 & 1u); return; }
+    if (g >= G_ACCU && g <= G_ACDR) { *ac_knp(g) = (uint8_t)(i > 31u ? 31u : i); return; }
     if (g == G_MWP) {                    /* (1.19.69) MOD WHEEL: the next turn of the panel's wheel (mw_send) */
         set.mig = (uint8_t)(i ? set.mig | MW_AONLY : set.mig & ~MW_AONLY);
         glo_touch();
@@ -8610,6 +8659,10 @@ static UI_SMALL UI_LATE void gv_text(uint32_t g, uint32_t i, char *t)
     if (g == G_PCHG) { text_cat(t, i ? "RX" : "OFF"); return; }
     if (g == G_SCC) { text_cat(t, i == SCC_B ? "PART B" : i ? "PART A" : "BOTH"); return; }
     if (g == G_MWP) { text_cat(t, i ? "A" : "A+B"); return; }
+    if (g == G_ACCH) { if (i) put_sint(t, (int32_t)i, 0); else text_cat(t, "OFF"); return; }
+    if (g == G_ACPR) { text_cat(t, AC_PNAME[i < 6u ? i : 0u]); return; }
+    if (g == G_ACWV) { text_cat(t, AC_WNAME[i & 3u]); return; }
+    if (g == G_ACLV || (g >= G_ACCU && g <= G_ACDR)) { put_sint(t, (int32_t)i, 0); return; }
     if (g == G_VFIX) { put_sint(t, (int32_t)i + 1, 0); return; }
     if (g == G_VCRV) {
         static const char *const VC_NAME[VC_N] = {"SOFT2", "SOFT", "NORMAL", "HARD", "HARD2"};
@@ -8643,7 +8696,8 @@ static UI_LATE int glo_value(uint32_t g)         /* a value with its list */
 {
 #ifdef HYB_MULTI
     if ((g >= G_MMODE && g <= G_MVCB) || G_IS_OSC(g) || g == G_FLT || g == G_VFIX || g == G_VCRV || g == G_VSENS || g == G_DRCH
-        || g == G_BOUT || g == G_CLKO || g == G_USBL || g == G_PCHG || g == G_SCC || g == G_MWP)
+        || g == G_BOUT || g == G_CLKO || g == G_USBL || g == G_PCHG || g == G_SCC || g == G_MWP
+        || (g >= G_ACCH && g <= G_ACWV))
         return 1;
 #elif FM1B_BLE
     if (g >= G_UNI && g <= G_STEAL) return 1;
@@ -8672,6 +8726,7 @@ static UI_LATE UI_SMALL void glo_val(uint32_t g, char *v)   /* a line's value ("
     }
 #ifdef HYB_MULTI
     if (g == G_MULTI) { text_cat(v, MX_NAME[set.mx_mode < SY_M_N ? set.mx_mode : 0u]); return; }   /* (its page's summary) */
+    if (g == G_AC) { text_cat(v, "CH "); gv_text(G_ACCH, ac.ch, v + text_len(v)); return; }   /* (AC303's page: its channel) */
     if (g == G_ACH || g == G_BCH) {      /* (1.19.4: "OMNI>1": IN > OUT) */
         gv_text(g == G_ACH ? G_CH : G_MCHB, gv_get(g == G_ACH ? G_CH : G_MCHB), v);
         text_cat(v, ">");
