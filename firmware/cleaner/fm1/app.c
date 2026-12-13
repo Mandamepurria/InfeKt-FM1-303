@@ -4849,6 +4849,10 @@ static UI_LATE int sq_midi_in(uint32_t st, uint32_t d1, uint32_t d2)   /* audio 
     uint32_t to, run, k, rec, pv = 0, s = 0;
     if (t == 0xB0u && d1 == 123u) sq_panic();
     if (t != 0x80u && t != 0x90u) return 0;
+    if (M.mode == SY_M_CHANNELS && set.clk == CLK_EXT)   /* (the clock and transport from MIDI in, the parts by channel: a
+                                          * host's Start runs the sequencers, whose input these notes would be; they
+                                          * play the part of their channel, as with the sequencers off) */
+        return 0;
     to = sq_parts_in(st, d1);
     rec = sr_mi_in(t, d1, d2, to);       /* (1.18C31: RECORD armed on a part: recorded and heard there alone, as
                                           * RECORD's keys: not its input, not the other part's in LAYER) */
