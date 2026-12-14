@@ -982,6 +982,10 @@ typedef struct {
     uint8_t ac_ok;                       /* (AC303) AC_V1: ac[] holds the player's 303 settings */
     uint8_t ac[11];                      /* CHANNEL, PROGRAM, LEVEL, CUT, RES, ENV, DEC, ACC, SLD, DRV, WAVE (bit 0 square,
                                           * bit 1 high) */
+    uint8_t mp_ok;                       /* MP_V1: mp[] holds the player's saved multis */
+    uint8_t mp[8][20];                   /* the eight multis: used (MP_V1), MODE, SPLIT, B CHANNEL, VOICES, B SEND, ALLOC, A
+                                          * IN, the parts' IN flags (set.mo), the 303's eleven; 0 in the first byte: empty */
+    uint8_t mp_pad[3];
 #endif
 } settings_t;
 #define SET_LEN_V1 8                     /* the first release's settings: magic, oct, patch, lat, ble_off */
@@ -1021,6 +1025,9 @@ typedef struct {
 #define SET_LEN_V20 368                  /* 1.19.29's: the USER blocks too (SET_LEN_UB0 + 20) */
 #define SET_LEN_UB0 SET_LEN_V19          /* (the object before the USER blocks) */
 #define SET_LEN_V21 380                  /* (AC303: the 303's settings too) */
+#define SET_LEN_V22 544                  /* (the eight multis) */
+#define MP_V1 1u
+#define MP_N 8u
 #define AC_V1 1u
 #define PV_V1 1u
 #define CM_V1 2u
@@ -1180,7 +1187,7 @@ _Static_assert(__builtin_offsetof(settings_t, mx_ok) == SET_LEN_V10 && __builtin
                && __builtin_offsetof(settings_t, ln_ok) == SET_LEN_V12 && __builtin_offsetof(settings_t, osc_ok) == SET_LEN_V13
                && __builtin_offsetof(settings_t, ve_ok) == SET_LEN_V14 && __builtin_offsetof(settings_t, dc_ok) == SET_LEN_V15
                && __builtin_offsetof(settings_t, cm_ok) == SET_LEN_V16 && __builtin_offsetof(settings_t, pv_ok) == SET_LEN_V18
-               && __builtin_offsetof(settings_t, ub_ok) == SET_LEN_V19 && sizeof(settings_t) == SET_LEN_V21,
+               && __builtin_offsetof(settings_t, ub_ok) == SET_LEN_V19 && sizeof(settings_t) == SET_LEN_V22,
                "the two parts' settings after the eleventh release's, SEQ B's after them, the launcher's, OSC's, VELOCITY's, "
                "DRUM CHANNEL's, the MIDI CC map, VOL A / B, the USER blocks last");
 _Static_assert(__builtin_offsetof(settings_t, flt_sm) == SET_LEN_V13 + 2u, "FILT KNOBS in OSC's padding (its byte 186, "
@@ -1343,6 +1350,11 @@ static UI_LATE void ub_defaults(settings_t *s)   /* (1.19.29) the USER blocks as
     uint32_t u, k;
 #ifdef HYB_MULTI
     s->ac_ok = 0;
+    s->mp_ok = MP_V1;
+    {
+        uint32_t q;
+        for (q = 0; q < sizeof s->mp; q++) ((uint8_t *)s->mp)[q] = 0;
+    }
 #endif
     s->ub_ok = UB_V1;
     s->ak = AK_TEMPO;                    /* (1.19.30: ALGO the tempo, MASTER the volume, as before) */
@@ -5862,7 +5874,7 @@ static UI_SMALL int settings_load(settings_t *s)
     int n = plat_store_load(OBJ_SETTINGS, s, sizeof *s), ok;
     uint32_t k;
 #ifdef HYB_MULTI
-    ok = (n == (int)sizeof *s || n == SET_LEN_V20 || n == SET_LEN_V19 || n == SET_LEN_V18 || n == SET_LEN_V17 || n == SET_LEN_V16 || n == SET_LEN_V15 || n == SET_LEN_V14 || n == SET_LEN_V13 || n == SET_LEN_V12
+    ok = (n == (int)sizeof *s || n == SET_LEN_V21 || n == SET_LEN_V20 || n == SET_LEN_V19 || n == SET_LEN_V18 || n == SET_LEN_V17 || n == SET_LEN_V16 || n == SET_LEN_V15 || n == SET_LEN_V14 || n == SET_LEN_V13 || n == SET_LEN_V12
           || n == SET_LEN_V11 || n == SET_LEN_V10 || n == SET_LEN_V9 ||   /* (1.18C26: V14 and V13 too; 1.18C22-C25
                                           * took a V13 object for none, its settings the defaults) */
 #else
@@ -5913,6 +5925,11 @@ static UI_SMALL int settings_load(settings_t *s)
         ub_defaults(s);
 #ifdef HYB_MULTI
     if (n < SET_LEN_V21 || s->ac_ok != AC_V1) s->ac_ok = 0;   /* (AC303: an older object's 303 as shipped) */
+    if (n < SET_LEN_V22 || s->mp_ok != MP_V1) {   /* (the multis: none) */
+        uint32_t q;
+        s->mp_ok = MP_V1;
+        for (q = 0; q < sizeof s->mp; q++) ((uint8_t *)s->mp)[q] = 0;
+    }
 #endif
     if (n < SET_LEN_V20 || s->bv > BV_TABS) s->bv = BV_DEF0;   /* (1.19.32: BLOCK VIEW, an older object's the default) */
     if (n < SET_LEN_V20) {               /* (1.19.29) an older object whose quick-access list is exactly the one 1.19.28
@@ -7507,7 +7524,8 @@ enum { G_NONE, G_TR, G_MIDI, G_BT, G_AUDIO, G_BACK, G_CH, G_THRU, G_CLK, G_PANIC
        G_SCC,                            /* (1.19.55: MULTI's SPLIT CC, BOTH / PART A / PART B: set.scc) */
        G_MWP,                            /* (1.19.69: MULTI's MOD WHEEL, A+B / A: set.mig MW_AONLY) */
        G_AC, G_ACCH, G_ACPR, G_ACLV, G_ACCU, G_ACRE, G_ACEN, G_ACDE, G_ACAC, G_ACSL, G_ACDR, G_ACWV,   /* (AC303: the
-                                          * 303's page: channel, program, level, the eight knobs; not saved) */
+                                          * 303's page: channel, program, level, the eight knobs) */
+       G_MPR, G_MPS,                     /* (MULTI's RECALL and STORE: the eight multis) */
 #elif FM1B_BLE
        G_UNI, G_UNIM, G_UAUTO, G_STEAL,  /* (AUDIO's unison settings, in md_pad) */
 #endif
@@ -7569,7 +7587,7 @@ static const uint8_t GLO_PAGE[GP_N][GLO_PMAX] = {{G_TEMPO, G_TR, G_VELO, G_MULTI
                                                  {G_VER, G_BY, G_KOFI, G_DIAG, G_TRSD, G_BACK}, {G_IUSB, G_ITRS, G_IBT, G_BACK},
                                                  {G_OTO, G_BACK}, {G_CLK, G_CSRC, G_BACK},
                                                  {G_MMODE, G_MEDIT, G_MSPLIT, G_MDYN, G_MVOI, G_MSEND, G_MVOA, G_MVOB,
-                                                  G_MVCA, G_MVCB, G_SCC, G_MWP, G_BACK},
+                                                  G_MVCA, G_MVCB, G_SCC, G_MWP, G_MPR, G_MPS, G_BACK},
                                                  {G_CH, G_OCH, G_BACK}, {G_MCHB, G_BOUT, G_BACK},
                                                  {G_SPARP, G_SKLAT, G_SRQ, G_SPCNT, G_SBASE, G_SBASEB, G_SDOUT, G_BACK},
                                                  {G_VON, G_VFIX, G_VCRV, G_VSENS, G_VDRUM, G_VCAL, G_BACK},
@@ -7577,7 +7595,7 @@ static const uint8_t GLO_PAGE[GP_N][GLO_PMAX] = {{G_TEMPO, G_TR, G_VELO, G_MULTI
                                                   G_VRST, G_BACK},
                                                  {G_ACCH, G_ACPR, G_ACLV, G_ACCU, G_ACRE, G_ACEN, G_ACDE, G_ACAC,
                                                   G_ACSL, G_ACDR, G_ACWV, G_BACK}};
-static const uint8_t GLO_PN[GP_N] = {16 + G_UH_N, 15, 5, 13 + G_OSC_N, 6, 4, 2, 3, 13, 3, 3, 8, 7, 11, 12};   /* (1.19.57: MIDI
+static const uint8_t GLO_PN[GP_N] = {16 + G_UH_N, 15, 5, 13 + G_OSC_N, 6, 4, 2, 3, 15, 3, 3, 8, 7, 11, 12};   /* (1.19.57: MIDI
                                           * 16, USB HOST; 1.19.69, the owner: TEMPO the first line, USB HOST on the
                                           * first page above BLUETOOTH, no longer in MIDI: 16 and 15) */
 #elif FM1B_BLE
@@ -7603,7 +7621,7 @@ static const uint8_t GLO_PAGE[GP_N][GLO_PMAX] = {{G_TEMPO, G_TR, G_VELO, G_MULTI
                                                  {G_VER, G_BY, G_KOFI, G_DIAG, G_TRSD, G_BACK}, {G_IUSB, G_ITRS, G_BACK},
                                                  {G_OTO, G_BACK}, {G_CLK, G_CSRC, G_BACK},
                                                  {G_MMODE, G_MEDIT, G_MSPLIT, G_MDYN, G_MVOI, G_MSEND, G_MVOA, G_MVOB,
-                                                  G_MVCA, G_MVCB, G_SCC, G_MWP, G_BACK},
+                                                  G_MVCA, G_MVCB, G_SCC, G_MWP, G_MPR, G_MPS, G_BACK},
                                                  {G_CH, G_OCH, G_BACK}, {G_MCHB, G_BOUT, G_BACK},
                                                  {G_SPARP, G_SKLAT, G_SRQ, G_SPCNT, G_SBASE, G_SBASEB, G_SDOUT, G_BACK},
                                                  {G_VON, G_VFIX, G_VCRV, G_VSENS, G_VDRUM, G_VCAL, G_BACK},
@@ -7611,7 +7629,7 @@ static const uint8_t GLO_PAGE[GP_N][GLO_PMAX] = {{G_TEMPO, G_TR, G_VELO, G_MULTI
                                                   G_VRST, G_BACK},
                                                  {G_ACCH, G_ACPR, G_ACLV, G_ACCU, G_ACRE, G_ACEN, G_ACDE, G_ACAC,
                                                   G_ACSL, G_ACDR, G_ACWV, G_BACK}};
-static const uint8_t GLO_PN[GP_N] = {15, 15, 1, 13 + G_OSC_N, 6, 3, 2, 3, 12, 3, 3, 8, 7, 11, 12};
+static const uint8_t GLO_PN[GP_N] = {15, 15, 1, 13 + G_OSC_N, 6, 3, 2, 3, 14, 3, 3, 8, 7, 11, 12};
 #else   /* the USB build (no Bluetooth): no BLUETOOTH page (GP_BT stays, out of reach), no BT port in */
 static const uint8_t GLO_PAGE[GP_N][GLO_PMAX] = {{G_TEMPO, G_TR, G_MIDI, G_AUDIO, G_KEYL, G_BVIEW, G_ALGO, G_ASAVE, G_SEQ,
                                                   G_KIT, G_ABOUT, G_BACK},
@@ -7666,7 +7684,7 @@ static const char *const G_NAME[G_N] = {"", "TRANSPOSE", "MIDI", "BLUETOOTH", "A
                                         "DRUM CHANNEL", "OUT", "A CHANNEL", "B CHANNEL", "CLK OFFSET",
                                         "CLK LOCK", "USB LEVEL", "PROG CHG", "CC SHOW", "SPLIT CC", "MOD WHEEL",
                                         "303", "CHANNEL", "PROGRAM", "LEVEL", "CUTOFF", "RESONANCE", "ENV MOD", "DECAY",
-                                        "ACCENT", "SLIDE", "DRIVE", "WAVE",
+                                        "ACCENT", "SLIDE", "DRIVE", "WAVE", "RECALL", "STORE",
 #elif FM1B_BLE
                                         "UNISON MAX", "MONO UNI MAX", "UNISON AUTO", "STEAL",
 #endif
@@ -8049,6 +8067,12 @@ static int glo_save(int all)
         s.pv_st[1] = set.pv_st[1];
     }
 #endif
+#ifdef HYB_MULTI
+    s.ac_ok = set.ac_ok;                 /* (AC303: the 303's settings) */
+    for (k = 0; k < sizeof s.ac; k++) s.ac[k] = set.ac[k];
+    s.mp_ok = set.mp_ok;                 /* (the saved multis) */
+    for (k = 0; k < sizeof s.mp; k++) ((uint8_t *)s.mp)[k] = ((const uint8_t *)set.mp)[k];
+#endif
     s.ub_ok = UB_V1;                     /* (1.19.29: the USER blocks) */
     for (k = 0; k < sizeof s.ub; k++) ((uint8_t *)s.ub)[k] = ((const uint8_t *)set.ub)[k];
     s.ak = set.ak;                       /* (1.19.30: ALGO KNOB, PLAY mode's MASTER) */
@@ -8279,6 +8303,9 @@ static UI_LATE uint32_t ub_lcode(uint32_t i);
 static UI_LATE uint32_t ub_lidx(uint32_t c);
 static UI_LATE void ub_fix_name(uint32_t i, char *t, const char *none);
 #ifdef HYB_MULTI
+static uint8_t mp_sel[2];              /* RECALL's and STORE's slot (0: "--", none) */
+#endif
+#ifdef HYB_MULTI
 static UI_LATE uint8_t *ac_knp(uint32_t g)       /* (AC303's page: the knob a line turns, 0 .. 31) */
 {
     switch (g) {
@@ -8298,6 +8325,7 @@ static UI_LATE uint32_t gv_n(uint32_t g)
 {
 #ifdef HYB_MULTI
     if (g == G_ACCH) return 17u;         /* (AC303: OFF, 1 .. 16) */
+    if (g == G_MPR || g == G_MPS) return MP_N + 1u;
     if (g == G_ACPR) return 6u;
     if (g == G_ACLV) return 128u;
     if (g == G_ACWV) return 4u;
@@ -8355,6 +8383,7 @@ static UI_LATE uint32_t gv_get(uint32_t g)
     if (g == G_PCHG) return PC_RX();
     if (g == G_SCC) return set.scc;      /* (1.19.55: BOTH, PART A, PART B; gv_n's 3) */
     if (g == G_MWP) return MW_A1();      /* (1.19.69: A+B, A) */
+    if (g == G_MPR || g == G_MPS) return mp_sel[g == G_MPS];
     if (g == G_ACCH) return ac.ch;
     if (g == G_ACPR) return ac.prog;
     if (g == G_ACLV) return ac.lvl;
@@ -8451,6 +8480,7 @@ static UI_SMALL UI_LATE void gv_set(uint32_t g, uint32_t i)
         glo_touch();
         return;
     }
+    if (g == G_MPS || g == G_MPR) { mp_sel[g == G_MPS] = (uint8_t)(i > MP_N ? 0u : i); return; }   /* (the slot chosen: REC does it, mp_act) */
     if (g >= G_ACCH && g <= G_ACWV) {    /* (AC303) its settings, saved with the others */
         if (g == G_ACCH) {               /* its channel: its notes off first (the interrupt takes nothing meanwhile) */
             ac.ch = 0;
@@ -8679,6 +8709,12 @@ static UI_SMALL UI_LATE void gv_text(uint32_t g, uint32_t i, char *t)
     if (g == G_PCHG) { text_cat(t, i ? "RX" : "OFF"); return; }
     if (g == G_SCC) { text_cat(t, i == SCC_B ? "PART B" : i ? "PART A" : "BOTH"); return; }
     if (g == G_MWP) { text_cat(t, i ? "A" : "A+B"); return; }
+    if (g == G_MPR || g == G_MPS) {
+        if (!i) { text_cat(t, "--"); return; }
+        put_sint(t, (int32_t)i, 0);
+        if (g == G_MPR && i <= MP_N && set.mp[i - 1u][0] != MP_V1) text_cat(t, " EMPTY");
+        return;
+    }
     if (g == G_ACCH) { if (i) put_sint(t, (int32_t)i, 0); else text_cat(t, "OFF"); return; }
     if (g == G_ACPR) { text_cat(t, AC_PNAME[i < 6u ? i : 0u]); return; }
     if (g == G_ACWV) { text_cat(t, AC_WNAME[i & 3u]); return; }
@@ -8717,7 +8753,7 @@ static UI_LATE int glo_value(uint32_t g)         /* a value with its list */
 #ifdef HYB_MULTI
     if ((g >= G_MMODE && g <= G_MVCB) || G_IS_OSC(g) || g == G_FLT || g == G_VFIX || g == G_VCRV || g == G_VSENS || g == G_DRCH
         || g == G_BOUT || g == G_CLKO || g == G_USBL || g == G_PCHG || g == G_SCC || g == G_MWP
-        || (g >= G_ACCH && g <= G_ACWV))
+        || (g >= G_ACCH && g <= G_ACWV) || g == G_MPR || g == G_MPS)
         return 1;
 #elif FM1B_BLE
     if (g >= G_UNI && g <= G_STEAL) return 1;
@@ -8950,6 +8986,48 @@ static void cc_item(uint32_t i, char *t, char *pre, uint32_t *fl)   /* "74  Cuto
     if (n != c && (n < 128u || c < 128u)) *fl |= LS_DOT;   /* (moved, or a number given) */
 }
 #ifdef HYB_MULTI
+#ifdef HYB_MULTI
+static UI_SMALL UI_LATE void mp_act(uint32_t g)   /* REC on RECALL / STORE's slot: the multi put back, or the one now written there */
+{
+    static const uint8_t MP_G[7] = {G_MMODE, G_MSPLIT, G_MCHB, G_MVOI, G_MSEND, G_MDYN, G_CH};   /* (saved by the
+                                      * values the lines show, put back through their own setters) */
+    uint8_t *m;
+    char b[20];
+    uint32_t k;
+    const uint32_t i = mp_sel[g == G_MPS];
+    if (i == 0u || i > MP_N) return;
+    m = set.mp[i - 1u];
+    b[0] = 0;
+    put_sint(b, (int32_t)i, 0);
+    if (g == G_MPS) {
+        ac_set_store();
+        m[0] = MP_V1;
+        for (k = 0; k < 7u; k++) m[1 + k] = (uint8_t)gv_get(MP_G[k]);
+        for (k = 0; k < 11u; k++) m[8 + k] = set.ac[k];
+        set.mp_ok = MP_V1;
+        text_cat(b, " STORED");
+        app_say("Multi", b);
+        glo_touch();
+        return;
+    }
+    {
+        uint32_t ok = m[0] == MP_V1 && m[8] <= 16u && m[9] <= 5u && m[10] <= 127u && m[18] <= 3u;
+        for (k = 0; k < 7u; k++) if (m[1 + k] >= gv_n(MP_G[k])) ok = 0;
+        for (k = 11; k < 18u; k++) if (m[k] > 31u) ok = 0;
+        if (!ok) { text_cat(b, " EMPTY"); app_say("Multi", b); return; }
+    }
+    for (k = 0; k < 7u; k++) gv_set(MP_G[k], m[1 + k]);   /* (MODE first: its notes off) */
+    ac.ch = 0;
+    ac_all_off();
+    for (k = 0; k < 11u; k++) set.ac[k] = m[8 + k];
+    set.ac_ok = AC_V1;
+    ac_set_load();
+    text_cat(b, " RECALLED");
+    app_say("Multi", b);
+    glo_touch();
+    return;
+}
+#endif
 static UI_LATE void glo_up(void);
 static UI_LATE void cm_set(uint32_t n)           /* (1.19.6) the line on the cursor to number n (128 none), said */
 {
@@ -9074,6 +9152,9 @@ static UI_LATE UI_SMALL void glo_rec(void)                /* REC on the cursor's
 #endif
         return;
     }
+#ifdef HYB_MULTI
+    if (ui.gch == G_MPR || ui.gch == G_MPS) { mp_act(ui.gch); ui.gch = G_NONE; return; }   /* (REC on a slot: done) */
+#endif
     if (ui.gch) { ui.gch = G_NONE; return; }   /* (the value kept) */
     g = GLO_PAGE[ui.gpage][ui.gpos];
     if (glo_page_of(g) != GP_TOP) {      /* (a page) */
